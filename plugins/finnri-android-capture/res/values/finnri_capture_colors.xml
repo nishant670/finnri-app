@@ -39,6 +39,6 @@
   <color name="finnri_widget_surface">#EBFFFFFF</color>
   <color name="finnri_widget_hint">#B32D2D2D</color>
   <color name="finnri_widget_circle">#F3E6E9</color>
-  <color name="finnri_logo_fill">#2D2D2D</color>
-  <color name="finnri_logo_ink">#FFFFFF</color>
+  <color name="finnri_logo_fill">#FF8865</color>
+  <color name="finnri_logo_ink">#2D2D2D</color>
 </resources>
