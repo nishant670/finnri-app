@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 
 import { getMoodColors, type AppMoodSettings } from '@/constants/theme';
+import { BRAND } from '@/constants/brand';
 
 type ModeColors = ReturnType<typeof getMoodColors>['light'];
 
@@ -29,7 +30,7 @@ export type NativePalette = {
 /** Both halves, picked by the phone's dark mode where the native view is drawn. */
 export type NativeTheme = { day: NativePalette; night: NativePalette };
 
-const paletteFor = (colors: ModeColors, mode: 'light' | 'dark'): NativePalette => ({
+const paletteFor = (colors: ModeColors): NativePalette => ({
   background: colors.background,
   card: colors.card,
   text: colors.text,
@@ -38,9 +39,10 @@ const paletteFor = (colors: ModeColors, mode: 'light' | 'dark'): NativePalette =
   selectedFill: colors.selectedFill,
   accent: colors.accent,
   onAccent: colors.onAccent,
-  // The f mark is ink on a tile of text colour (boards R14-Widget, -Dark).
-  logoFill: colors.text,
-  logoInk: mode === 'light' ? colors.card : colors.background,
+  // The Finnri mark keeps its brand colours in every mood and mode, like the
+  // launcher icon: charcoal mark on a coral tile.
+  logoFill: BRAND.coral,
+  logoInk: BRAND.charcoal,
 });
 
 /**
@@ -50,8 +52,8 @@ const paletteFor = (colors: ModeColors, mode: 'light' | 'dark'): NativePalette =
  */
 export function nativeTheme({ themeColor, appearance }: Pick<AppMoodSettings, 'themeColor' | 'appearance'>): NativeTheme {
   const colors = getMoodColors(themeColor);
-  const light = paletteFor(colors.light, 'light');
-  const dark = paletteFor(colors.dark, 'dark');
+  const light = paletteFor(colors.light);
+  const dark = paletteFor(colors.dark);
   if (appearance === 'light') return { day: light, night: light };
   if (appearance === 'dark') return { day: dark, night: dark };
   return { day: light, night: dark };

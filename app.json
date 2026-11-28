@@ -22,7 +22,7 @@
       "package": "com.finnri.app",
       "allowBackup": false,
       "adaptiveIcon": {
-        "backgroundColor": "#2D2D2D",
+        "backgroundColor": "#FF8865",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -89,8 +89,9 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#2D2D2D",
+          "backgroundColor": "#FF8865",
           "dark": {
+            "image": "./assets/images/splash-icon-dark.png",
             "backgroundColor": "#2D2D2D"
           }
         }

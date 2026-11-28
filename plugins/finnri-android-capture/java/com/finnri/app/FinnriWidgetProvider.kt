@@ -131,7 +131,7 @@ class FinnriWidgetProvider : AppWidgetProvider() {
         return
       }
       tint(R.id.widget_logo, "setBackgroundTintList") { it.logoFill }
-      views.setColorInt(R.id.widget_logo, "setTextColor", day.logoInk, night.logoInk)
+      tint(R.id.widget_logo, "setImageTintList") { it.logoInk }
       views.setColorInt(R.id.widget_prompt, "setTextColor", day.hint, night.hint)
     }
 
