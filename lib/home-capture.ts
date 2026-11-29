@@ -42,6 +42,8 @@ export type CreditActionState = {
   message: string;
   actionLabel: string;
   action: 'upgrade' | 'login';
+  /** Why AI was refused, when it was: picks the plans sheet's headline. */
+  reason?: BlockedAIReason;
 };
 
 const DRAFT_NOTE_MAX = 200;

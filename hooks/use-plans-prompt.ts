@@ -13,6 +13,7 @@ import {
   recordPlansPrompt,
   shouldShowPlansPrompt,
   type BlockedAIReason,
+  type PlansPromptReason,
   type PlansSheetReason,
 } from '@/lib/plans-prompt';
 import { track } from '@/lib/analytics';
@@ -104,13 +105,16 @@ export function usePlansPrompt({
    * the feedback that asked for this put it as "show the popup to purchase
    * the AI credits" at the moment it is needed, not days later after a save.
    *
+   * Also what a tapped "View plans" opens: asked for in the same way, so it
+   * skips the cool-down too (credits nearly gone pass `low_credits`).
+   *
    * Resolves false when there is nothing honest to offer, so the caller can
    * say something plainer instead: a guest (they sign in, they do not buy), a
    * build that cannot sell, or someone with a pass running — another one would
    * queue behind it and add nothing today.
    */
   const offerForBlockedAI = useCallback(
-    async (blocked: BlockedAIReason): Promise<boolean> => {
+    async (blocked: BlockedAIReason | PlansPromptReason): Promise<boolean> => {
       if (!token || isGuest) return false;
       if (!CHECKOUT_LINK_ENABLED && !IN_APP_PURCHASE_ENABLED) return false;
       try {
