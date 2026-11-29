@@ -43,6 +43,7 @@ import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
+import type { PlansSheetReason } from '@/lib/plans-prompt';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Screen } from '@/components/ui/theme-primitives';
 import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
@@ -453,6 +454,19 @@ export default function HomeScreen() {
     [billingStatus, user?.is_guest]
   );
   const shownCreditAction = creditGate ?? creditAction;
+  /**
+   * "View plans" on the capture card opens the plans sheet, where a pass is
+   * two taps away, rather than the long Plans & credits page, whose plans sit
+   * below the fold behind a "No active plan" the card has already said. The
+   * page stays the fallback for when the sheet has nothing to offer (a pass
+   * already running, a build that can't sell, plans that won't load).
+   */
+  const openPlans = useCallback(
+    async (reason: PlansSheetReason) => {
+      if (!(await offerPlansForBlockedAI(reason))) router.push('/billing');
+    },
+    [offerPlansForBlockedAI, router]
+  );
   const totalCreditsLeft = billingStatus?.credits.total_credits_remaining ?? 0;
   const captureCreditBlock: CaptureCreditBlock | null = shownCreditAction
     ? {
@@ -460,8 +474,13 @@ export default function HomeScreen() {
         message: shownCreditAction.message,
         footnote: totalCreditsLeft > 0 ? `${totalCreditsLeft} total credits left` : null,
         actionLabel: shownCreditAction.actionLabel,
-        onAction: () =>
-          router.push(shownCreditAction.action === 'login' ? '/auth?mode=link' : '/billing'),
+        onAction: () => {
+          if (shownCreditAction.action === 'login') {
+            router.push('/auth?mode=link');
+            return;
+          }
+          void openPlans(shownCreditAction.reason ?? 'out_of_credits');
+        },
         // Only a refusal can be put away: a gate holds until credits return.
         onDismiss: creditGate ? undefined : () => setCreditAction(null),
       }
@@ -471,7 +490,10 @@ export default function HomeScreen() {
       ? {
           text: `${dailyCreditsRemaining} of ${dailyCreditLimit} AI credits left today`,
           actionLabel: user?.is_guest ? 'Sign in for more' : 'View plans',
-          onAction: () => router.push(user?.is_guest ? '/auth?mode=link' : '/billing'),
+          onAction: () => {
+            if (user?.is_guest) router.push('/auth?mode=link');
+            else void openPlans(dailyCreditsRemaining <= 0 ? 'daily_limit' : 'low_credits');
+          },
         }
       : null;
 
