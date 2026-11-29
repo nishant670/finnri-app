@@ -1,3 +1,4 @@
+import { track } from './analytics';
 import { API_BASE_URL } from './transactions';
 import { ApiFieldErrors, readApiError } from './api-error';
 import { getClientTimeZone } from './datetime';
@@ -635,7 +636,27 @@ export const saveAccount = async (token: string, payload: AccountPayload): Promi
     throw await readAccountError(response, 'Unable to save account right now.');
   }
 
-  return response.json();
+  const saved = await response.json();
+  // A pay-later line is not a card. Never which card, bank or digits.
+  if (
+    (payload.type === 'credit_card' || payload.type === 'debit_card') &&
+    payload.credit_kind !== 'pay_later'
+  ) {
+    track(
+      'card_added',
+      payload.auto_created ? 'shortcut' : payload.type === 'credit_card' ? 'credit' : 'debit'
+    );
+  }
+  noteCardPicked('', payload.card_product_id);
+  return saved;
+};
+
+/**
+ * Counts a card being chosen from the catalogue: on a new account, or when an
+ * edit changes which card it is. Which card is not recorded.
+ */
+export const noteCardPicked = (before?: string | null, after?: string | null) => {
+  if (after && after !== (before ?? '')) track('card_picked');
 };
 
 export const updateAccount = async (

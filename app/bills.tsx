@@ -62,6 +62,7 @@ import {
   takeBillPhotos,
   type BillPhotoOrigin,
 } from '@/lib/bill-batch-store';
+import { track } from '@/lib/analytics';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { captureCreditsFor } from '@/lib/credit-gate';
 import { haptics } from '@/lib/haptics';
@@ -88,6 +89,7 @@ import {
   type TraySaveRequest,
   type UnconfirmedSave,
 } from '@/lib/tray-save';
+import { createTrayEvents, type TraySaveKind } from '@/lib/tray-events';
 
 /** How long a saved row shows its tick before it folds away (board R20-Motion). */
 const SAVED_FOLD_MS = 420;
@@ -154,6 +156,9 @@ export default function BillsScreen() {
   /** Bills saved and their money; `asOne` while the only save is one total. */
   const saved = useRef({ count: 0, total: 0, asOne: false });
   const recorded = useRef(new Set<string>());
+  const [events] = useState(createTrayEvents);
+  /** An earlier run saved some of this tray; only what's left came back. */
+  const savedBefore = useRef(false);
   /** Credits used by bills no longer in the list (saved and folded away, or dropped). */
   const goneCredits = useRef(0);
   const closing = useRef(false);
@@ -196,6 +201,7 @@ export default function BillsScreen() {
           return;
         }
         unconfirmed.current = stored.unconfirmed ?? [];
+        savedBefore.current = !!stored.savedAny;
         setBatchId(stored.batchId);
         setPhase(stored.phase);
         setOrigin(stored.origin);
@@ -217,7 +223,15 @@ export default function BillsScreen() {
       await clearBillBatch();
       return true;
     }
-    return saveBillBatch({ batchId, owner, phase, origin, items: kept, unconfirmed: unconfirmed.current });
+    return saveBillBatch({
+      batchId,
+      owner,
+      phase,
+      origin,
+      items: kept,
+      unconfirmed: unconfirmed.current,
+      savedAny: savedBefore.current || saved.current.count > 0,
+    });
   }, [batchId, origin, owner, phase, ready]);
 
   useEffect(() => {
@@ -254,6 +268,8 @@ export default function BillsScreen() {
       );
     }
     const unsure = unconfirmed.current.length > 0;
+    // Leaving the picker is not leaving a tray: nothing has been read yet.
+    if (phase === 'tray') events.closed('receipt', !savedBefore.current && done.count === 0 && !unsure);
     if (done.count > 0 || unsure) notifyTransactionsChanged();
     router.back();
     // The record goes with the tray, so it must not go quietly.
@@ -264,7 +280,7 @@ export default function BillsScreen() {
         tone: 'warning',
       });
     }
-  }, [dialog, router]);
+  }, [dialog, events, phase, router]);
 
   const handleClose = useCallback(async () => {
     // Closing now would drop the tray before its save says how it went.
@@ -375,6 +391,7 @@ export default function BillsScreen() {
     haptics.select();
     setItems(chosen);
     setPhase('tray');
+    track('tray_opened', 'receipt');
   }, [affordable, router]);
 
   /* ---- Tray: reading ----------------------------------------------------- */
@@ -460,18 +477,23 @@ export default function BillsScreen() {
     if (index < 0 || itemsRef.current[index].status === 'reading') return;
     haptics.removed();
     goneCredits.current += itemsRef.current[index].creditsCharged ?? 0;
+    events.rowRemoved(key, 'receipt');
     setUndo({ item: itemsRef.current[index], index });
     setItems((current) => current.filter((item) => item.key !== key));
-  }, []);
+  }, [events]);
 
   useEffect(() => {
     if (!undo) return undefined;
-    const timer = setTimeout(() => setUndo(null), UNDO_MS);
+    const timer = setTimeout(() => {
+      events.keepRemoval();
+      setUndo(null);
+    }, UNDO_MS);
     return () => clearTimeout(timer);
-  }, [undo]);
+  }, [events, undo]);
 
   const restoreDropped = useCallback(() => {
     if (!undo) return;
+    events.forgetRemoval();
     goneCredits.current -= undo.item.creditsCharged ?? 0;
     setItems((current) => {
       const next = [...current];
@@ -479,7 +501,7 @@ export default function BillsScreen() {
       return next;
     });
     setUndo(null);
-  }, [undo]);
+  }, [events, undo]);
 
   /* ---- Tray: saving ------------------------------------------------------ */
 
@@ -500,6 +522,7 @@ export default function BillsScreen() {
     itemsRef.current = itemsRef.current.map(tick);
     setItems((current) => current.map(tick));
     // A dropped bill that is now saved must not come back as unsaved.
+    events.forgetRemoval(done);
     setUndo((current) => (current && done.has(current.item.key) ? null : current));
     setTimeout(() => {
       if (!mounted.current) return;
@@ -508,7 +531,7 @@ export default function BillsScreen() {
       }
       setItems((current) => current.filter((item) => !done.has(item.key)));
     }, SAVED_FOLD_MS);
-  }, []);
+  }, [events]);
 
   const requestFor = useCallback(
     (form: EntryForm, item: BillItem): TraySaveRequest => ({
@@ -541,7 +564,7 @@ export default function BillsScreen() {
   }, []);
 
   const send = useCallback(
-    async (request: TraySaveRequest, askAboutDuplicate: boolean) => {
+    async (request: TraySaveRequest, askAboutDuplicate: boolean, kind: TraySaveKind) => {
       if (!token) throw new Error('Please sign in again before saving.');
       await sendTraySave({
         token,
@@ -554,8 +577,9 @@ export default function BillsScreen() {
           ? (match) => dialog.confirm(describeLikelyDuplicate(match))
           : undefined,
       });
+      events.saved(kind, 'receipt');
     },
-    [batchId, dialog, onSaved, persist, token]
+    [batchId, dialog, events, onSaved, persist, token]
   );
 
   /** Finishes any earlier save holding one of these bills (`lib/tray-save.ts`). */
@@ -589,8 +613,9 @@ export default function BillsScreen() {
             finishSoonIfDone();
             return;
           }
-          await send(total, false);
+          await send(total, false, 'one');
         } catch (error) {
+          events.saveFailed('receipt');
           void dialog.alert({
             title: "Couldn't save",
             message: error instanceof Error ? error.message : 'Try again in a moment.',
@@ -615,6 +640,7 @@ export default function BillsScreen() {
           return;
         }
       } catch (error) {
+        events.saveFailed('receipt');
         void dialog.alert({
           title: "Couldn't save",
           message: error instanceof Error ? error.message : 'Try again in a moment.',
@@ -622,12 +648,14 @@ export default function BillsScreen() {
         });
         return;
       }
+      let failed = false;
       for (const item of ready) {
-        if (!mounted.current) return;
+        if (!mounted.current) break;
         update(item.key, (current) => ({ ...current, status: 'saving', saveError: undefined }));
         try {
-          await send(requestFor(item.form as EntryForm, item), false);
+          await send(requestFor(item.form as EntryForm, item), false, 'separate');
         } catch (error) {
+          failed = true;
           update(item.key, (current) => ({
             ...current,
             status: 'read',
@@ -636,6 +664,8 @@ export default function BillsScreen() {
         }
         await wait(SAVE_STAGGER_MS);
       }
+      if (failed) events.saveFailed('receipt');
+      if (!mounted.current) return;
       await wait(SAVED_FOLD_MS);
       if (saved.current.count > 0) haptics.saved();
       if (trayIsFinished(itemsRef.current)) finish();
@@ -645,6 +675,7 @@ export default function BillsScreen() {
     }
   }, [
     dialog,
+    events,
     finish,
     finishFirst,
     finishSoonIfDone,
@@ -687,7 +718,7 @@ export default function BillsScreen() {
           finishSoonIfDone();
           return;
         }
-        await send(request, true);
+        await send(request, true, isTotal ? 'one' : 'separate');
         haptics.saved();
         setOpenKey(null);
         const leftOver =
@@ -696,11 +727,15 @@ export default function BillsScreen() {
         if (leftOver) setSaveMode('separate');
         if (isTotal && !leftOver) finish();
         else if (!isTotal) finishSoonIfDone();
+      } catch (error) {
+        // Choosing not to save a likely duplicate is not a failure.
+        if (!(error instanceof DuplicateSaveCancelled)) events.saveFailed('receipt');
+        throw error;
       } finally {
         saving.current = false;
       }
     },
-    [finish, finishFirst, finishSoonIfDone, openKey, requestFor, send, totalRequestFor]
+    [events, finish, finishFirst, finishSoonIfDone, openKey, requestFor, send, totalRequestFor]
   );
 
   const keepDraft = useCallback(

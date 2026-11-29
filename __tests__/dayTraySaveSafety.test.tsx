@@ -12,7 +12,8 @@ import React from 'react';
 
 import DayBatchScreen from '@/app/batch';
 import type { EntryForm } from '@/components/transactions/TransactionFormModal';
-import { loadDayBatch, saveDayBatch } from '@/lib/batch-store';
+import { queuedAnalyticsEvents, resetAnalyticsForTest } from '@/lib/analytics';
+import { loadDayBatch, putDayBatch, saveDayBatch } from '@/lib/batch-store';
 import { createDefaultEntryForm } from '@/lib/home-capture';
 import type { ParseBatchItem } from '@/lib/parse';
 import type { DayItem } from '@/lib/voice-batch';
@@ -75,6 +76,29 @@ jest.mock('@/components/transactions/TransactionFormModal', () => {
             )
           )
         : null,
+  };
+});
+
+/** Rows are removed by swiping, which a test can't do: a button stands in. */
+jest.mock('@/components/tray/TrayParts', () => {
+  const actual = jest.requireActual('@/components/tray/TrayParts');
+  const rn = jest.requireActual('react-native');
+  const react = jest.requireActual('react');
+  return {
+    ...actual,
+    TrayRowShell: (props: any) =>
+      react.createElement(
+        rn.View,
+        null,
+        react.createElement(actual.TrayRowShell, props),
+        props.canDrop
+          ? react.createElement(
+              rn.Pressable,
+              { onPress: props.onRemove },
+              react.createElement(rn.Text, null, 'swipe away')
+            )
+          : null
+      ),
   };
 });
 
@@ -174,6 +198,7 @@ beforeEach(async () => {
   mockDialog.alert.mockClear();
   mockForm.edit = {};
   mockForm.error = null;
+  resetAnalyticsForTest();
 });
 
 jest.setTimeout(30000);
@@ -543,5 +568,130 @@ describe('spoken day tray: what was left open after ENG-13', () => {
     await saveWhatIsLeft(ui);
     expect(ledger.total()).toBe(300);
     expect(mockRouter.back).toHaveBeenCalled();
+  });
+});
+
+/** What analytics heard about the tray, oldest first. */
+const trayEvents = () =>
+  queuedAnalyticsEvents()
+    .filter((event) => event.name.startsWith('tray_'))
+    .map((event) => [event.name, event.label].join(' '));
+
+const removeFirstRow = async (ui: UI) => {
+  await fireEvent.press(ui.getAllByText('swipe away')[0]);
+  await settle(50);
+};
+const close = async (ui: UI) => {
+  await fireEvent.press(ui.getByLabelText('Close'));
+  await settle(100);
+};
+
+describe('spoken day tray: what analytics hears (GRW-7)', () => {
+  it('counts a new tray as opened, once, and not again when it comes back from disk', async () => {
+    putDayBatch({
+      batch: { stage: 'batch', kind: 'batch', source_text: 'chai 30', items: [
+        { stage: 'draft', type: 'expense', title: 'Chai', amount: 30, currency: 'INR', mode: 'UPI',
+          category: 'Food & Drinks', date: '2026-11-18', source_text: 'chai 30' } as ParseBatchItem,
+      ] },
+      inputSource: 'voice',
+    });
+    let ui = await openStoredTray();
+    expect(trayEvents()).toEqual(['tray_opened voice']);
+    ui = await restart(ui);
+    expect(trayEvents()).toEqual(['tray_opened voice']);
+  });
+
+  it('counts a tray closed with nothing saved as discarded, but not one kept open', async () => {
+    const ui = await openTray(twoWays());
+    mockDialog.confirm.mockResolvedValue(false);
+    await close(ui);
+    expect(trayEvents()).toEqual([]);
+    mockDialog.confirm.mockResolvedValue(true);
+    await close(ui);
+    expect(trayEvents()).toEqual(['tray_discarded text']);
+  });
+
+  it('counts saving rows separately once, however many rows', async () => {
+    const ui = await openTray(twoWays());
+    await pressSave(ui);
+    expect(ledger.entries()).toHaveLength(3);
+    expect(trayEvents()).toEqual(['tray_saved_separate text']);
+  });
+
+  it('counts a total, then what failed, then the rows saved after it', async () => {
+    const ui = await openTray(twoWays());
+    await switchToTotal(ui);
+    await perWay(ui);
+    ledger.next('ok', 'offline');
+    await pressSave(ui);
+    expect(trayEvents()).toEqual(['tray_saved_one text', 'tray_save_failed text']);
+    await saveWhatIsLeft(ui);
+    expect(ledger.total()).toBe(300);
+    expect(trayEvents()).not.toContain('tray_discarded text');
+  });
+
+  it('counts one failure for a Save in which every row fails, and no save', async () => {
+    const ui = await openTray(twoWays());
+    ledger.next('offline', 'offline', 'offline');
+    await pressSave(ui);
+    expect(trayEvents()).toEqual(['tray_save_failed text']);
+  });
+
+  it('does not call a partly saved tray discarded, even after a restart', async () => {
+    let ui = await openTray(twoWays());
+    ledger.next('ok', 'invalid', 'invalid');
+    await pressSave(ui);
+    ui = await restart(ui);
+    await close(ui);
+    expect(mockRouter.back).toHaveBeenCalled();
+    expect(trayEvents()).toEqual(['tray_saved_separate text', 'tray_save_failed text']);
+  });
+
+  it('does not call a tray discarded while a save is unconfirmed', async () => {
+    const ui = await openTray(twoWays());
+    await switchToTotal(ui);
+    ledger.next('lost-response');
+    await pressSave(ui);
+    await close(ui);
+    expect(mockRouter.back).toHaveBeenCalled();
+    expect(trayEvents()).toEqual(['tray_save_failed text']);
+  });
+
+  it('counts saves made from the form, and a form save that fails', async () => {
+    const ui = await openTray(twoWays());
+    await fireEvent.press(ui.getByLabelText(/^Groceries, /));
+    await settle(50);
+    ledger.next('invalid');
+    await fireEvent.press(ui.getByTestId('form-save'));
+    await settle();
+    expect(trayEvents()).toEqual(['tray_save_failed text']);
+    await fireEvent.press(ui.getByTestId('form-save'));
+    await settle();
+    expect(trayEvents()).toEqual(['tray_save_failed text', 'tray_saved_separate text']);
+  });
+
+  it('counts a removed row only once it can no longer be undone', async () => {
+    const ui = await openTray(twoWays());
+    await removeFirstRow(ui);
+    expect(trayEvents()).toEqual([]);
+    await press(ui, 'Undo');
+    await settle(4200);
+    expect(trayEvents()).toEqual([]);
+    await removeFirstRow(ui);
+    await settle(4200);
+    expect(trayEvents()).toEqual(['tray_row_removed text']);
+  });
+
+  it('counts a removal that the next one, or closing, makes final', async () => {
+    const ui = await openTray(twoWays());
+    await removeFirstRow(ui);
+    await removeFirstRow(ui);
+    expect(trayEvents()).toEqual(['tray_row_removed text']);
+    await close(ui);
+    expect(trayEvents()).toEqual([
+      'tray_row_removed text',
+      'tray_row_removed text',
+      'tray_discarded text',
+    ]);
   });
 });

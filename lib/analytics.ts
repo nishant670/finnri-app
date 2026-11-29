@@ -32,6 +32,15 @@ export const PRODUCT_EVENTS = [
   'checkout_started',
   'invite_created',
   'invite_accepted',
+  'tray_opened',
+  'tray_row_removed',
+  'tray_saved_separate',
+  'tray_saved_one',
+  'tray_save_failed',
+  'tray_discarded',
+  'card_added',
+  'card_picked',
+  'recurring_income_created',
 ] as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENTS)[number];
