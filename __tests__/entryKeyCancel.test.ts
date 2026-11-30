@@ -20,6 +20,15 @@ describe('cancelEntryKey', () => {
     expect(await cancelEntryKey('t', 'k')).toEqual({ state: 'cancelled' });
   });
 
+  // Saved, then deleted from another screen or phone: not "cancelled", or the
+  // tray would save the money again under a new key.
+  it('reads a key whose entry was deleted', async () => {
+    answer(200, { saved: false, cancelled: false, deleted: true });
+    expect(await cancelEntryKey('t', 'k')).toEqual({ state: 'deleted' });
+    answer(200, { saved: false, cancelled: true, deleted: true });
+    expect(await cancelEntryKey('t', 'k')).toEqual({ state: 'unknown' });
+  });
+
   // "Cancelled" lets the tray forget a save, so nothing else may read as it.
   it('treats everything else as unknown', async () => {
     for (const [status, body] of [
