@@ -16,6 +16,8 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMotion } from '@/hooks/use-motion';
 
 interface FinnriSplashScreenProps {
+  /** Its first frame is on screen: the native splash can go. */
+  onFirstFrame?: () => void;
   onAnimationComplete?: () => void;
 }
 
@@ -44,7 +46,7 @@ const HOLD_MS = 650;
  * from the mark instead and the mark turns from coral to charcoal on it.
  * Reduced motion shows the finished frame at once.
  */
-export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenProps) {
+export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: FinnriSplashScreenProps) {
   const theme = Colors[useColorScheme() ?? 'light'];
   // The native splash follows the phone, not the app's own appearance setting.
   const nativeDark = useSystemColorScheme() === 'dark';
@@ -78,6 +80,26 @@ export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenPr
     // Waits for the first layout: every position below comes from it, and
     // starting on the window's guess could shift the mark mid-move.
     if (!size) return undefined;
+    // Laid out, so this frame draws the native splash's picture. Hide the
+    // native one behind it, then move from the frame after.
+    let done: ReturnType<typeof setTimeout> | undefined;
+    let next = 0;
+    const first = requestAnimationFrame(() => {
+      onFirstFrame?.();
+      next = requestAnimationFrame(() => {
+        done = start();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(next);
+      if (done) clearTimeout(done);
+    };
+    // Runs once per launch, as soon as the size is known.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size !== null]);
+
+  const start = () => {
     const settle = motion.enter('intro');
     coverScale.value = withTiming(tileScale, settle);
     markScale.value = withTiming(markEnd, settle);
@@ -93,11 +115,8 @@ export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenPr
     footer.value = withDelay(after + motion.stagger(2, 'intro'), withTiming(1, reveal));
 
     const total = after + motion.stagger(2, 'intro') + motion.duration('base') + HOLD_MS;
-    const done = setTimeout(() => onAnimationComplete?.(), total);
-    return () => clearTimeout(done);
-    // Runs once per launch, as soon as the size is known.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size !== null]);
+    return setTimeout(() => onAnimationComplete?.(), total);
+  };
 
   const coverStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: lift.value }, { scale: coverScale.value }],
