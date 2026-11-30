@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -21,6 +21,7 @@ import {
   fetchAccountProviders,
   fetchAccounts,
   normalizeAccountType,
+  noteCardPicked,
   saveAccount,
   setAccountBalance,
   toAccountPayload,
@@ -111,6 +112,8 @@ export default function ManageAccountScreen() {
   // Credit cards: the exact card from the catalogue (plan §6), or "isn't
   // listed", and the network printed on it.
   const [cardProduct, setCardProduct] = useState<CardProductSummary | null>(null);
+  /** The catalogue card the account being edited already had. */
+  const savedProductId = useRef('');
   const [cardNotListed, setCardNotListed] = useState(false);
   const [cardNetwork, setCardNetwork] = useState<CardNetwork | ''>('');
 
@@ -202,6 +205,7 @@ export default function ManageAccountScreen() {
         setAnnualFee(account.annual_fee ? String(account.annual_fee) : '');
         setFeeWaiverSpend(account.fee_waiver_spend ? String(account.fee_waiver_spend) : '');
         setCardProduct(account.card_product ?? null);
+        savedProductId.current = account.card_product?.id ?? account.card_product_id ?? '';
         setCardNetwork(account.card_network ?? '');
         setIsDefault(Boolean(account.is_default));
       })
@@ -404,6 +408,7 @@ export default function ManageAccountScreen() {
       };
       if (isEditing && accountId !== null) {
         await updateAccount(token, accountId, payload);
+        noteCardPicked(savedProductId.current, payload.card_product_id);
         haptics.saved();
         router.back();
       } else {

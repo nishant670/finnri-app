@@ -3,12 +3,15 @@ import React from 'react';
 
 import ManageAccountScreen from '@/app/accounts/manage';
 import * as accountsLib from '@/lib/accounts';
+import { queuedAnalyticsEvents, resetAnalyticsForTest } from '@/lib/analytics';
 import { fetchCardProducts } from '@/lib/card-products';
 
+/** Empty to add an account; an `id` edits that one. */
+const mockParams: { current: Record<string, string> } = { current: {} };
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn() },
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams.current,
 }));
 jest.mock('@/hooks/use-auth-store', () => ({
   useAuthStore: () => ({ token: 'test-token', user: { username: 'Asha Rao' } }),
@@ -35,6 +38,8 @@ async function startCard(ui: Awaited<ReturnType<typeof render>>, bank: string) {
 describe("Add card picks the product (plan §6)", () => {
   beforeEach(() => {
     jest.restoreAllMocks();
+    mockParams.current = {};
+    resetAnalyticsForTest();
     jest.spyOn(accountsLib, 'fetchAccountProviders').mockResolvedValue(issuers);
     mockedProducts.mockImplementation(async (_token, issuer) => (issuer === 'hdfc' ? (products as never) : []));
   });
@@ -112,6 +117,29 @@ describe("Add card picks the product (plan §6)", () => {
     await fireEvent.press(ui.getByTestId('account-save'));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0][1]).toMatchObject({ credit_kind: 'pay_later', card_product_id: '', card_network: '' });
+  });
+
+  it.each([
+    ['gives an existing card its product', undefined, ['card_picked']],
+    ['saves the product the card already had', products[0], []],
+  ])('counts a pick only when an edit %s (GRW-7)', async (_what, had, events) => {
+    mockParams.current = { id: '9' };
+    jest.spyOn(accountsLib, 'fetchAccounts').mockResolvedValue([
+      {
+        id: 9, type: 'credit_card', name: 'My HDFC', color: '#000000', provider: 'HDFC Bank',
+        provider_id: 'hdfc', last4: '4321', card_product: had,
+        card_product_id: had ? 'hdfc-millennia' : '',
+      },
+    ] as never);
+    const update = jest.spyOn(accountsLib, 'updateAccount').mockResolvedValue({ id: 9 } as never);
+    const ui = await render(<ManageAccountScreen />);
+    // The saved card is on screen once the account has loaded.
+    await ui.findByTestId('card-product-hdfc-millennia');
+    if (!had) await fireEvent.press(ui.getByTestId('card-product-hdfc-millennia'));
+    await fireEvent.press(ui.getByTestId('account-save'));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][2]).toMatchObject({ card_product_id: 'hdfc-millennia' });
+    await waitFor(() => expect(queuedAnalyticsEvents().map((event) => event.name)).toEqual(events));
   });
 });
 

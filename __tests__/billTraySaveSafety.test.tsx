@@ -7,6 +7,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 
 import BillsScreen from '@/app/bills';
 import type { EntryForm } from '@/components/transactions/TransactionFormModal';
+import { queuedAnalyticsEvents, resetAnalyticsForTest } from '@/lib/analytics';
 import type { BillItem } from '@/lib/bill-batch';
 import { saveBillBatch } from '@/lib/bill-batch-store';
 import { createDefaultEntryForm } from '@/lib/home-capture';
@@ -169,6 +170,7 @@ beforeEach(async () => {
   mockRouter.back.mockClear();
   mockDialog.confirm.mockReset().mockResolvedValue(true);
   mockDialog.alert.mockClear();
+  resetAnalyticsForTest();
 });
 
 jest.setTimeout(30000);
@@ -310,5 +312,81 @@ describe('bill tray: what the review found', () => {
     await press(ui, 'form save');
     expect(ledger.entries()).toHaveLength(0);
     expect(mockRouter.back).not.toHaveBeenCalled();
+  });
+});
+
+/** What analytics heard about the tray, oldest first. */
+const trayEvents = () =>
+  queuedAnalyticsEvents()
+    .filter((event) => event.name.startsWith('tray_'))
+    .map((event) => [event.name, event.label].join(' '));
+const close = async (ui: UI) => {
+  await fireEvent.press(ui.getByLabelText('Close'));
+  await settle(100);
+};
+const picked = async (count: number) => {
+  await saveBillBatch({
+    batchId: 'bills-test',
+    phase: 'pick',
+    origin: 'library',
+    items: threeBills()
+      .slice(0, count)
+      .map((item) => ({ ...item, status: 'waiting' as const, form: undefined })),
+  });
+  return openStoredTray();
+};
+
+describe('bill tray: what analytics hears (GRW-7)', () => {
+  it('counts the tray as opened when several bills start reading', async () => {
+    const ui = await picked(2);
+    expect(trayEvents()).toEqual([]);
+    await press(ui, /^Read 2 bills/);
+    expect(trayEvents()).toEqual(['tray_opened receipt']);
+  });
+
+  it('counts no tray for one bill, which Home reads, or for leaving the picker', async () => {
+    let ui = await picked(1);
+    await press(ui, /^Read 1 bill/);
+    await ui.unmount();
+    ui = await picked(2);
+    await close(ui);
+    expect(trayEvents()).toEqual([]);
+  });
+
+  it('counts a tray closed with nothing saved as discarded', async () => {
+    const ui = await openTray();
+    await close(ui);
+    expect(trayEvents()).toEqual(['tray_discarded receipt']);
+  });
+
+  it('counts bills saved separately once', async () => {
+    const ui = await openTray();
+    await pressSave(ui);
+    expect(ledger.entries()).toHaveLength(3);
+    expect(trayEvents()).toEqual(['tray_saved_separate receipt']);
+  });
+
+  it('counts One total as saved as one', async () => {
+    const ui = await openTray();
+    await switchToTotal(ui);
+    await pressSave(ui);
+    expect(trayEvents()).toEqual(['tray_saved_one receipt']);
+  });
+
+  it('counts a Save with a bill that failed, and no discard afterwards', async () => {
+    let ui = await openTray();
+    ledger.next('ok', 'invalid', 'invalid');
+    await pressSave(ui);
+    ui = await restart(ui);
+    await close(ui);
+    expect(trayEvents()).toEqual(['tray_saved_separate receipt', 'tray_save_failed receipt']);
+  });
+
+  it('counts a total that fails', async () => {
+    const ui = await openTray();
+    await switchToTotal(ui);
+    ledger.next('offline');
+    await pressSave(ui);
+    expect(trayEvents()).toEqual(['tray_save_failed receipt']);
   });
 });
