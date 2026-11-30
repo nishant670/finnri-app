@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 
 import { FinnriLogoMark } from '@/components/FinnriLogoMark';
+import { FinnriWordmark } from '@/components/FinnriWordmark';
 
 interface FinnriSplashScreenProps {
   onAnimationComplete?: () => void;
@@ -76,11 +77,9 @@ export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenPr
         </Animated.View>
       </Animated.View>
 
-      {/* Footer / Powered by */}
+      {/* Footer: the outlined wordmark (the brand never types the name). */}
       <View style={styles.footer}>
-         <Text style={[styles.footerText, { color: theme.text, opacity: 0.3 }]}>
-            FINNRI
-         </Text>
+        <FinnriWordmark height={16} color={theme.text} style={{ opacity: 0.35 }} />
       </View>
     </View>
   );
@@ -101,18 +100,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   // Size, radius and ground come from the mark itself; what is left here is
-  // only what this screen adds on top of it.
+  // only what this screen adds on top of it. No shadow: the brand rules keep
+  // the mark flat.
   logoContainer: {
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 20,
-    elevation: 5,
     marginBottom: 24,
-  },
-  logo: {
-    height: 60,
-    width: 60,
-    tintColor: '#FFF',
   },
   tagline: {
     fontSize: 18,
@@ -120,12 +111,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   footer: {
-      position: 'absolute',
-      bottom: 50,
+    position: 'absolute',
+    bottom: 50,
   },
-  footerText: {
-      fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 4,
-  }
 });
