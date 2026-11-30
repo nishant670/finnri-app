@@ -14,7 +14,7 @@ export const release1_4: WhatsNewRelease = {
     {
       kind: 'ui',
       title: 'The new Finnri mark',
-      body: 'An F drawn from the ₹ sign, on a coral tile. You’ll see it on your home screen, the widget, the splash and the sign-in screen.',
+      body: 'An F drawn from the ₹ sign. You’ll see it on your home screen, the widget, the splash and the sign-in screen.',
     },
     {
       kind: 'fix',
