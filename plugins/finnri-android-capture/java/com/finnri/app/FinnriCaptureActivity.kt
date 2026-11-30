@@ -151,7 +151,8 @@ class FinnriCaptureActivity : Activity() {
       setImageResource(R.drawable.finnri_mark)
       imageTintList = ColorStateList.valueOf(palette.logoInk)
       background = rounded(palette.logoFill, 7f)
-      setPadding(dp(2), dp(2), dp(2), dp(2))
+      // Mark at half the tile's height, the brand's one ratio.
+      setPadding(dp(2.7f), dp(2.7f), dp(2.7f), dp(2.7f))
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     header.addView(mark, LinearLayout.LayoutParams(dp(28), dp(28)))

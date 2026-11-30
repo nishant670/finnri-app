@@ -44,7 +44,7 @@ beforeEach(() => {
 
 describe('Motion tokens', () => {
   it('holds the values the design vocabulary specifies', () => {
-    expect(Motion.duration).toEqual({ instant: 120, base: 220, sheet: 320 });
+    expect(Motion.duration).toEqual({ instant: 120, base: 220, sheet: 320, intro: 600 });
     expect(Motion.ease.standard).toEqual([0.22, 1, 0.36, 1]);
     expect(Motion.ease.exit).toEqual([0.4, 0, 1, 1]);
     expect(Motion.spring.press).toEqual({ damping: 18, stiffness: 260 });

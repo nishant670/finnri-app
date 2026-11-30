@@ -25,7 +25,7 @@
       android:layout_height="36dp"
       android:background="@drawable/widget_logo"
       android:importantForAccessibility="no"
-      android:padding="3dp"
+      android:padding="3.4dp"
       android:src="@drawable/finnri_mark"/>
 
     <TextView
