@@ -626,6 +626,12 @@ export const Motion = {
     base: 220,
     /** Bottom sheets, modals, screen pushes. */
     sheet: 320,
+    /**
+     * The launch intro: the splash's coral drawing itself into the logo tile.
+     * The one brand moment, so it gets longer than a sheet, and only once per
+     * launch.
+     */
+    intro: 600,
   },
   ease: {
     /** Anything entering or moving. Cubic-bezier control points. */
@@ -651,6 +657,8 @@ export const Motion = {
      * has stopped being feedback and started being a wait.
      */
     fields: { step: 40, max: 6 },
+    /** The launch intro's lines after the tile settles: tagline halves, then the wordmark. */
+    intro: { step: 140, max: 3 },
   },
 } as const;
 

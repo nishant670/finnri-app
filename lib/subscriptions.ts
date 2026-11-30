@@ -1,3 +1,4 @@
+import { track } from './analytics';
 import { API_BASE_URL } from './transactions';
 
 export type SubscriptionStatus = 'active' | 'paused' | 'cancelled';
@@ -239,7 +240,11 @@ export const createSubscription = async (
   if (!response.ok) {
     throw new Error(await readSubscriptionError(response, 'Unable to save this subscription.'));
   }
-  return (await response.json()) as Subscription;
+  const created = (await response.json()) as Subscription;
+  // A resend with the same key gets the first item back; it was counted then.
+  const replayed = response.headers?.get?.('Idempotency-Replayed') === 'true';
+  if (payload.kind === 'income' && !replayed) track('recurring_income_created');
+  return created;
 };
 
 export const updateSubscription = async (

@@ -74,6 +74,8 @@ export type StoredBillBatch = {
   owner?: string;
   /** Requests sent but not seen to finish; see `lib/tray-save.ts`. */
   unconfirmed?: UnconfirmedSave[];
+  /** Some of the tray is saved already, so closing the rest isn't a discard. */
+  savedAny?: boolean;
   savedAt: number;
 };
 

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { FinnriLogoMark } from '@/components/FinnriLogoMark';
+import { FinnriWordmark } from '@/components/FinnriWordmark';
 import { MockCard, MockTile, MOCK_TILES, useBubbleFill } from '@/components/onboarding/onboarding-ui';
 import { ThemedText } from '@/components/themed-text';
 import { PressableView } from '@/components/ui/PressableView';
@@ -146,7 +147,7 @@ export const AuthScreen1 = ({
       showsVerticalScrollIndicator={false}>
       <View style={styles.logoRow}>
         <FinnriLogoMark size={40} />
-        <ThemedText style={styles.wordmark}>finnri</ThemedText>
+        <FinnriWordmark height={24} />
       </View>
 
       {heroHeight > 0 ? (
@@ -317,12 +318,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-  },
-  wordmark: {
-    fontSize: 24,
-    lineHeight: 30,
-    fontWeight: '800',
-    letterSpacing: -0.3,
   },
   panel: {
     marginTop: 24,

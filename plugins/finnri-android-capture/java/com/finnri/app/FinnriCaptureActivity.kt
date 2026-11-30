@@ -142,18 +142,17 @@ class FinnriCaptureActivity : Activity() {
       bottomMargin = dp(10)
     })
 
-    // Header: the f mark, the name of the surface, and a way out.
+    // Header: the Finnri mark, the name of the surface, and a way out.
     val header = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
     }
-    val mark = TextView(this).apply {
-      text = "f"
-      textSize = 15f
-      gravity = Gravity.CENTER
-      setTypeface(typeface, Typeface.BOLD)
-      setTextColor(palette.logoInk)
-      background = rounded(palette.logoFill, 9f)
+    val mark = ImageView(this).apply {
+      setImageResource(R.drawable.finnri_mark)
+      imageTintList = ColorStateList.valueOf(palette.logoInk)
+      background = rounded(palette.logoFill, 7f)
+      // Mark at half the tile's height, the brand's one ratio.
+      setPadding(dp(2.7f), dp(2.7f), dp(2.7f), dp(2.7f))
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     header.addView(mark, LinearLayout.LayoutParams(dp(28), dp(28)))

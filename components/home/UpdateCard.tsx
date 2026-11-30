@@ -27,11 +27,22 @@ export function UpdateCard() {
 
   if (offer.kind !== 'card') return null;
 
-  const name = offer.release?.versionName ? `Finnri ${offer.release.versionName}` : 'A new Finnri';
+  const named = offer.release?.versionName ? `Finnri ${offer.release.versionName}` : null;
   const downloading = download.phase === 'downloading';
   const downloaded = download.phase === 'downloaded';
   const percent = downloading ? Math.round(download.progress * 100) : 0;
-  const title = downloaded ? `${name} is downloaded` : downloading ? `Downloading ${name}` : `${name} is ready`;
+  const title = downloaded
+    ? `${named ?? 'A new Finnri'} is downloaded`
+    : downloading
+      ? `Downloading ${named ?? 'a new Finnri'}`
+      : `${named ?? 'A new Finnri'} is ready`;
+  /*
+   * "What's new" describes the build on offer, and only the API knows what
+   * that is. With no notes published for it, the page could only show this
+   * build's own notes: the release the person already has, presented as the
+   * one they're about to get. Better no button than the wrong notes.
+   */
+  const hasNotes = offer.release !== null;
   const body = downloaded
     ? 'Restart to finish. It takes a few seconds, and everything you’ve logged stays.'
     : downloading
@@ -89,13 +100,15 @@ export function UpdateCard() {
       ) : null}
 
       <View style={styles.actions}>
-        <Button
-          variant="outline"
-          label="What’s new"
-          height={44}
-          style={styles.action}
-          onPress={() => router.push('/whats-new')}
-        />
+        {hasNotes ? (
+          <Button
+            variant="outline"
+            label="What’s new"
+            height={44}
+            style={styles.action}
+            onPress={() => router.push({ pathname: '/whats-new', params: { version: String(offer.versionCode) } })}
+          />
+        ) : null}
         {downloaded ? (
           <PrimaryButton label="Restart" icon="restart" height={44} style={styles.action} onPress={restart} />
         ) : (

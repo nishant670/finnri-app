@@ -41,6 +41,15 @@ initCrashReporting();
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
+// The in-app intro's first frame repeats the native splash exactly, so the
+// native one goes at once. A fade showed both marks at the same time.
+// `fade` is iOS-only; Android fades for `duration` ms (400 by default), so the
+// zero is what does it there. Not a motion timing: it removes one.
+// eslint-disable-next-line no-restricted-syntax
+SplashScreen.setOptions({ fade: false, duration: 0 });
+
+/** Longest the native splash may stay if the intro never reports its first frame. */
+const NATIVE_SPLASH_BACKSTOP_MS = 3000;
 
 /**
  * One frame's grace on top of a transition's own duration. The transition is
@@ -155,13 +164,19 @@ export default function RootLayout() {
     }, motion.exitDuration('sheet') + FRAME_MS);
   }, [motion, router]);
 
+  /**
+   * The native splash goes only once the intro has drawn its first frame,
+   * which repeats it exactly; hiding it on "ready" left a frame with neither.
+   * The timer is a backstop so a launch can never stay on the native splash.
+   */
+  const hideNativeSplash = useCallback(() => {
+    void SplashScreen.hideAsync();
+  }, []);
   useEffect(() => {
-    if (isAppReady) {
-      // Hide native splash once the app is "ready"
-      // (the custom splash will be visible on top)
-      SplashScreen.hideAsync();
-    }
-  }, [isAppReady]);
+    if (!isAppReady) return undefined;
+    const backstop = setTimeout(hideNativeSplash, NATIVE_SPLASH_BACKSTOP_MS);
+    return () => clearTimeout(backstop);
+  }, [hideNativeSplash, isAppReady]);
 
   // After the session guard's effect below would be too late to matter and
   // before it is harmless: the queue only sends once somebody is signed in.
@@ -255,7 +270,9 @@ export default function RootLayout() {
           calendar, never the platform dialog. See `DatePickerProvider`. */}
       <DatePickerProvider>
       <TransactionDeleteProvider>
-      {showCustomSplash && <FinnriSplashScreen onAnimationComplete={handleCustomSplashComplete} />}
+      {showCustomSplash && (
+        <FinnriSplashScreen onFirstFrame={hideNativeSplash} onAnimationComplete={handleCustomSplashComplete} />
+      )}
       <Stack
         screenOptions={{
           headerShown: false,

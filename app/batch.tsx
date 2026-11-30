@@ -25,6 +25,7 @@ import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { withAlpha } from '@/constants/theme';
 import { fetchAccounts, type Account } from '@/lib/accounts';
+import { track } from '@/lib/analytics';
 import {
   clearDayBatch,
   loadDayBatch,
@@ -52,6 +53,7 @@ import {
   type TraySaveRequest,
   type UnconfirmedSave,
 } from '@/lib/tray-save';
+import { createTrayEvents, type TraySaveKind } from '@/lib/tray-events';
 import {
   MAX_ITEMS_PER_PROMPT,
   alreadyLoggedLabel,
@@ -155,6 +157,9 @@ export default function DayBatchScreen() {
   /** What was saved, for the toast and for Undo (P115). */
   const saved = useRef({ count: 0, out: 0, in: 0, ids: [] as number[], extras: false });
   const recorded = useRef(new Set<string>());
+  const [events] = useState(createTrayEvents);
+  /** An earlier run saved some of this tray; only what's left came back. */
+  const savedBefore = useRef(false);
 
   useEffect(
     () => () => {
@@ -203,6 +208,7 @@ export default function DayBatchScreen() {
           return;
         }
         unconfirmed.current = stored.unconfirmed ?? [];
+        savedBefore.current = !!stored.savedAny;
         setBatch(stored.batch);
         setInputSource(stored.inputSource);
         setBatchId(stored.batchId);
@@ -235,6 +241,7 @@ export default function DayBatchScreen() {
       setInputSource(intake.inputSource);
       setItems(rows);
       setReady(true);
+      track('tray_opened', intake.inputSource);
       void flagLedgerDuplicates(rows);
     })();
     return () => {
@@ -264,7 +271,15 @@ export default function DayBatchScreen() {
       await clearDayBatch();
       return true;
     }
-    return saveDayBatch({ batchId, owner, batch, inputSource, items: kept, unconfirmed: unconfirmed.current });
+    return saveDayBatch({
+      batchId,
+      owner,
+      batch,
+      inputSource,
+      items: kept,
+      unconfirmed: unconfirmed.current,
+      savedAny: savedBefore.current || saved.current.count > 0,
+    });
   }, [batch, batchId, inputSource, owner, ready]);
 
   useEffect(() => {
@@ -313,6 +328,7 @@ export default function DayBatchScreen() {
       });
     }
     const unsure = unconfirmed.current.length > 0;
+    events.closed(inputSource, !savedBefore.current && done.count === 0 && !unsure);
     if (done.count > 0 || unsure) notifyTransactionsChanged();
     router.back();
     // The record goes with the tray, so it must not go quietly.
@@ -323,7 +339,7 @@ export default function DayBatchScreen() {
         tone: 'warning',
       });
     }
-  }, [dialog, router]);
+  }, [dialog, events, inputSource, router]);
 
   const handleClose = useCallback(async () => {
     // Closing now would drop the tray before its save says how it went.
@@ -393,25 +409,30 @@ export default function DayBatchScreen() {
     const index = itemsRef.current.findIndex((item) => item.key === key);
     if (index < 0 || itemsRef.current[index].status !== 'ready') return;
     haptics.removed();
+    events.rowRemoved(key, inputSource);
     setUndo({ item: itemsRef.current[index], index });
     setItems((current) => current.filter((item) => item.key !== key));
-  }, []);
+  }, [events, inputSource]);
 
   useEffect(() => {
     if (!undo) return undefined;
-    const timer = setTimeout(() => setUndo(null), UNDO_MS);
+    const timer = setTimeout(() => {
+      events.keepRemoval();
+      setUndo(null);
+    }, UNDO_MS);
     return () => clearTimeout(timer);
-  }, [undo]);
+  }, [events, undo]);
 
   const restoreDropped = useCallback(() => {
     if (!undo) return;
+    events.forgetRemoval();
     setItems((current) => {
       const next = [...current];
       next.splice(Math.min(undo.index, next.length), 0, undo.item);
       return next;
     });
     setUndo(null);
-  }, [undo]);
+  }, [events, undo]);
 
   /* ---- More than ten: read the rest as text (P114) ----------------------- */
 
@@ -491,13 +512,14 @@ export default function DayBatchScreen() {
       itemsRef.current = itemsRef.current.map(tick);
       setItems((current) => current.map(tick));
       // A dropped row that is now saved must not come back as unsaved.
+      events.forgetRemoval(done);
       setUndo((current) => (current && done.has(current.item.key) ? null : current));
       setTimeout(() => {
         if (!mounted.current) return;
         setItems((current) => current.filter((item) => !done.has(item.key)));
       }, SAVED_FOLD_MS);
     },
-    [record]
+    [events, record]
   );
 
   const requestFor = useCallback(
@@ -534,7 +556,7 @@ export default function DayBatchScreen() {
   );
 
   const send = useCallback(
-    async (request: TraySaveRequest, askAboutDuplicate: boolean) => {
+    async (request: TraySaveRequest, askAboutDuplicate: boolean, kind: TraySaveKind | null) => {
       if (!token) throw new Error('Please sign in again before saving.');
       await sendTraySave({
         token,
@@ -545,8 +567,9 @@ export default function DayBatchScreen() {
         onSaved,
         confirmDuplicate: askAboutDuplicate ? (match) => dialog.confirm(describeLikelyDuplicate(match)) : undefined,
       });
+      if (kind) events.saved(kind, inputSource);
     },
-    [batchId, dialog, onSaved, persist, token]
+    [batchId, dialog, events, inputSource, onSaved, persist, token]
   );
 
   /** Finishes any earlier save holding one of these rows (`lib/tray-save.ts`). */
@@ -575,16 +598,19 @@ export default function DayBatchScreen() {
   }, [finish]);
 
   const saveOne = useCallback(
-    async (item: DayItem) => {
+    /** False: it failed, and the row says why. `kind` is null beside a total. */
+    async (item: DayItem, kind: TraySaveKind | null) => {
       update(item.key, (current) => ({ ...current, status: 'saving', saveError: undefined }));
       try {
-        await send(requestFor(item.form, item), false);
+        await send(requestFor(item.form, item), false, kind);
+        return true;
       } catch (error) {
         update(item.key, (current) => ({
           ...current,
           status: 'ready',
           saveError: error instanceof Error ? error.message : "Couldn't save. Tap to try again.",
         }));
+        return false;
       }
     },
     [requestFor, send, update]
@@ -619,8 +645,9 @@ export default function DayBatchScreen() {
           finishSoonIfDone();
           return;
         }
-        for (const total of totals) await send(total, false);
+        for (const total of totals) await send(total, false, 'one');
       } catch (error) {
+        events.saveFailed(inputSource);
         void dialog.alert({
           title: "Couldn't save",
           message: error instanceof Error ? error.message : 'Try again in a moment.',
@@ -628,11 +655,14 @@ export default function DayBatchScreen() {
         });
         return;
       }
+      let failed = false;
       for (const item of alone) {
-        if (!mounted.current) return;
-        await saveOne(item);
+        if (!mounted.current) break;
+        if (!(await saveOne(item, saveMode === 'one' ? null : 'separate'))) failed = true;
         await wait(SAVE_STAGGER_MS);
       }
+      if (failed) events.saveFailed(inputSource);
+      if (!mounted.current) return;
       await wait(SAVED_FOLD_MS);
       if (saved.current.count > 0) haptics.saved();
       if (dayTrayIsFinished(itemsRef.current)) finish();
@@ -644,8 +674,10 @@ export default function DayBatchScreen() {
     }
   }, [
     dialog,
+    events,
     finish,
     finishFirst,
+    inputSource,
     finishSoonIfDone,
     oneMode,
     requestFor,
@@ -686,6 +718,7 @@ export default function DayBatchScreen() {
         throw new Error("What's in this total changed while it was open. Close it and open it again.");
       }
       saving.current = true;
+      let failed = false;
       try {
         if (isTotal) setSaveMode('one');
         const first = await finishFirst([request, ...income.map((row) => requestFor(row.form, row))]);
@@ -696,17 +729,24 @@ export default function DayBatchScreen() {
           finishSoonIfDone();
           return;
         }
-        await send(request, true);
+        await send(request, true, isTotal ? 'one' : 'separate');
         setOpenKey(null);
-        for (const row of income) await saveOne(row);
+        for (const row of income) {
+          if (!(await saveOne(row, null))) failed = true;
+        }
         if (isTotal && !dayTrayIsFinished(itemsRef.current)) setSaveMode('separate');
         haptics.saved();
         finishSoonIfDone();
+      } catch (error) {
+        // Choosing not to save a likely duplicate is not a failure.
+        if (!(error instanceof DuplicateSaveCancelled)) failed = true;
+        throw error;
       } finally {
+        if (failed) events.saveFailed(inputSource);
         saving.current = false;
       }
     },
-    [finishFirst, finishSoonIfDone, openKey, requestFor, saveOne, send, totalRequestFor]
+    [events, finishFirst, finishSoonIfDone, inputSource, openKey, requestFor, saveOne, send, totalRequestFor]
   );
 
   const keepDraft = useCallback(
