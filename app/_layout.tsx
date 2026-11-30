@@ -41,6 +41,9 @@ initCrashReporting();
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
+// The in-app intro's first frame repeats the native splash exactly, so the
+// native one goes at once. A fade showed both marks at the same time.
+SplashScreen.setOptions({ fade: false });
 
 /**
  * One frame's grace on top of a transition's own duration. The transition is

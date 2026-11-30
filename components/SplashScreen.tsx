@@ -57,10 +57,10 @@ export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenPr
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const width = size?.width ?? window.width;
   const height = size?.height ?? window.height;
+  const tileScale = TILE / (Math.max(width, height) * 2.4);
 
   // A rounded square big enough that its corners sit off-screen at full size.
   const cover = Math.max(width, height) * 2.4;
-  const tileScale = TILE / cover;
   // The mark starts at the native splash's size and ends at the tile's ratio.
   const markEnd = (TILE * FINNRI_TILE_MARK_RATIO) / SPLASH_MARK_HEIGHT_DP;
   const markBox = SPLASH_MARK_HEIGHT_DP / FINNRI_TILE_MARK_RATIO;
@@ -75,6 +75,9 @@ export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenPr
   const footer = useSharedValue(0);
 
   useEffect(() => {
+    // Waits for the first layout: every position below comes from it, and
+    // starting on the window's guess could shift the mark mid-move.
+    if (!size) return undefined;
     const settle = motion.enter('intro');
     coverScale.value = withTiming(tileScale, settle);
     markScale.value = withTiming(markEnd, settle);
@@ -92,9 +95,9 @@ export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenPr
     const total = after + motion.stagger(2, 'intro') + motion.duration('base') + HOLD_MS;
     const done = setTimeout(() => onAnimationComplete?.(), total);
     return () => clearTimeout(done);
-    // Runs once per launch; the values above are fixed for it.
+    // Runs once per launch, as soon as the size is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [size !== null]);
 
   const coverStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: lift.value }, { scale: coverScale.value }],
