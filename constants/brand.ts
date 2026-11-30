@@ -15,6 +15,35 @@ export const FINNRI_MARK_PATH =
   'M22.7 21A1.3 1.3 0 0 1 24 19.7L69 19.7A1.3 1.3 0 0 1 70.025 20.2L79.619 32.5A1.3 1.3 0 0 1 78.594 34.6L24 34.6A1.3 1.3 0 0 1 22.7 33.3ZM22.7 40.5A1.3 1.3 0 0 1 24 39.2L55 39.2A1.3 1.3 0 0 1 56.025 39.7L65.619 52A1.3 1.3 0 0 1 64.594 54.1L24 54.1A1.3 1.3 0 0 1 22.7 52.8ZM22.7 21A1.3 1.3 0 0 1 24 19.7L37.5 19.7A1.3 1.3 0 0 1 38.8 21L38.8 52.353L59.741 79.2A1.3 1.3 0 0 1 58.716 81.3L41.595 81.3A1.3 1.3 0 0 1 40.57 80.8L22.975 58.242A1.3 1.3 0 0 1 22.7 57.442Z';
 
 /**
+ * THE ratio (owner, 30 Nov 2026): wherever the mark sits on a tile, it is half
+ * the tile's height, centred, with the rest as breathing room. The launcher
+ * icon, the in-app mark, the widget and the website all use it; only favicons
+ * of 48 px and below keep a larger mark so it still reads.
+ */
+export const FINNRI_TILE_MARK_RATIO = 0.5;
+
+/** The mark's bounding box on its 100 × 100 grid. */
+const MARK_BOX = { x: 22.7, y: 19.7, width: 56.919, height: 61.6 } as const;
+
+/**
+ * SVG transform that centres the mark on a 100 × 100 tile at `heightRatio` of
+ * the tile's height.
+ */
+export const finnriMarkTransform = (heightRatio: number = FINNRI_TILE_MARK_RATIO) => {
+  const scale = (100 * heightRatio) / MARK_BOX.height;
+  const cx = MARK_BOX.x + MARK_BOX.width / 2;
+  const cy = MARK_BOX.y + MARK_BOX.height / 2;
+  return `translate(50 50) scale(${scale.toFixed(4)}) translate(${(-cx).toFixed(3)} ${(-cy).toFixed(3)})`;
+};
+
+/**
+ * The bare mark on the native splash is this tall in dp (`splash-icon.png`
+ * draws it at 0.48 of its 200 dp image; docs/brand/src/build.mjs, SPLASH_F).
+ * The in-app intro starts from exactly this, so the hand-off is invisible.
+ */
+export const SPLASH_MARK_HEIGHT_DP = 96;
+
+/**
  * The "finnri" wordmark: Mukta ExtraBold (SIL OFL 1.1), always lowercase and
  * always outlined, so it never depends on a font the phone may not have.
  * Baseline at y = 0. Generated from docs/brand/src/wordmark.json.
