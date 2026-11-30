@@ -22,7 +22,7 @@
       "package": "com.finnri.app",
       "allowBackup": false,
       "adaptiveIcon": {
-        "backgroundColor": "#FF8865",
+        "backgroundColor": "#2D2D2D",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
