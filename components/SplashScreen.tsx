@@ -71,7 +71,7 @@ export function FinnriSplashScreen({ onAnimationComplete }: FinnriSplashScreenPr
         {/* Tagline */}
         <Animated.View style={{ transform: [{ translateY: slideAnim }] }}>
           <Text style={[styles.tagline, { color: theme.text, fontFamily: Fonts.title }]}>
-            money, made intelligent
+            Track money. Save money.
           </Text>
         </Animated.View>
       </Animated.View>
