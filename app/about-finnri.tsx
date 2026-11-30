@@ -3,6 +3,8 @@ import { useRouter } from 'expo-router';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { FinnriLogoMark } from '@/components/FinnriLogoMark';
+import { FinnriWordmark } from '@/components/FinnriWordmark';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/themed-text';
 import { ListRow } from '@/components/ui/ListRow';
@@ -71,11 +73,9 @@ export default function AboutFinnriScreen() {
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <View style={styles.identity}>
-          <View style={[styles.mark, { backgroundColor: colors.text }]}>
-            <ThemedText style={[styles.markLetter, { color: colors.background }]}>f</ThemedText>
-          </View>
-          <View>
-            <ThemedText style={[styles.name, { color: colors.text }]}>Finnri</ThemedText>
+          <FinnriLogoMark size={56} />
+          <View style={styles.identityText}>
+            <FinnriWordmark height={22} />
             {/* Read from the manifest, with the build number, so two builds can
                 be told apart from this screen (a fix on board R8-About). */}
             <ThemedText tone="muted" style={styles.caption}>
@@ -85,8 +85,8 @@ export default function AboutFinnriScreen() {
         </View>
 
         <ThemedText style={[styles.intro, { color: colors.text }]}>
-          Your money, easier to read. Finnri helps you log spending fast, see where it goes, and keep bills,
-          budgets and splits in one place.
+          Track money. Save money. Finnri helps you log what comes in and goes out, find where it leaks, and
+          keep bills, budgets and splits in one place.
         </ThemedText>
 
         <View style={[styles.card, styles.whatsNew, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -147,22 +147,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  mark: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  markLetter: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '800',
-  },
-  name: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '700',
+  identityText: {
+    gap: 6,
   },
   caption: {
     fontSize: 13,
