@@ -43,7 +43,10 @@ initCrashReporting();
 SplashScreen.preventAutoHideAsync();
 // The in-app intro's first frame repeats the native splash exactly, so the
 // native one goes at once. A fade showed both marks at the same time.
-SplashScreen.setOptions({ fade: false });
+// `fade` is iOS-only; Android fades for `duration` ms (400 by default), so the
+// zero is what does it there. Not a motion timing: it removes one.
+// eslint-disable-next-line no-restricted-syntax
+SplashScreen.setOptions({ fade: false, duration: 0 });
 
 /**
  * One frame's grace on top of a transition's own duration. The transition is
