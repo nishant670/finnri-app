@@ -1,5 +1,7 @@
 # Accounts Deferred Backlog
 
+> **✅ COMPLETE** — moved to `docs/completed/` on 2026-11-30. All four deferred items shipped by Sep 2026 (account suggestions from transactions, the provider catalogue with logos, and the rest). The "Last updated" line below is stale.
+
 Last updated: 2026-08-06
 
 This backlog captures accounts work intentionally deferred after the manual account setup UX pass. The current implementation improves the manual UI flow only; the items below require transaction-capture changes, backend/API changes, or notification/reminder work.

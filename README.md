@@ -1,31 +1,24 @@
-# Welcome to your Expo app 👋
+# Finnri app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Track money. Save money.** Finnri is an Indian money app: log what you spend and earn by voice, text, a bill scan or a tap, see where your salary leaks, get back what friends owe you, and save towards your goals. No bank login, no loans, no ads.
+
+This repo is the Expo / React Native app (Android first, `com.finnri.app` on Google Play). The API is `finnri-api` and the website and dashboard are `finnri-web`. Agent and contributor rules are in [CLAUDE.md](CLAUDE.md).
 
 ## Get started
 
-1. Install dependencies
+```bash
+npm install
+npm start
+```
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
+`npm start` runs Expo with `--clear`. Use `npm run android` for an Android device or emulator.
 
 ## Google login
 
-Google OAuth does not work in Expo Go. Expo Go redirects with an `exp://...`
-URL, and Google rejects that redirect before the app can receive a token. Test
-Google login from a Finnri development build instead:
+Google OAuth does not work in Expo Go. Expo Go redirects with an `exp://...` URL, and Google rejects that redirect before the app can receive a token. Test Google login from a Finnri development build instead:
 
 ```bash
 npx expo run:android
-# or
-npx expo run:ios
 ```
 
 Set a mobile OAuth client ID before starting the development build:
@@ -34,40 +27,23 @@ Set a mobile OAuth client ID before starting the development build:
 EXPO_PUBLIC_GOOGLE_MOBILE_CLIENT_ID=your-mobile-client-id
 ```
 
-`EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`,
-`EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, or the legacy
-`EXPO_PUBLIC_GOOGLE_CLIENT_ID` are also accepted. The backend must include the
-same client ID in `GOOGLE_CLIENT_IDS` so it can verify the returned ID token.
+`EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, or the legacy `EXPO_PUBLIC_GOOGLE_CLIENT_ID` are also accepted. The backend must include the same client ID in `GOOGLE_CLIENT_IDS` so it can verify the returned ID token.
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Checks
 
 ```bash
-npm run reset-project
+npm test
+npx tsc --noEmit
+npm run lint
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## Builds
 
-## Learn more
+EAS profiles are `development`, `preview` (Finnri Preview, `com.finnri.app.preview`, against staging) and `production`. Builds are started only when the owner asks. Each release needs its notes in `lib/whats-new/<version>.ts` (checked by `npm run release-notes:check`).
 
-To learn more about developing your project with Expo, look at the following resources:
+## Docs
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- [CLAUDE.md](CLAUDE.md): product summary, brand tokens and repo rules.
+- [docs/SHARED_TRANSACTION_COMPOSER.md](docs/SHARED_TRANSACTION_COMPOSER.md): the one transaction form every flow uses.
+- [docs/KEYBOARD_REGRESSION_CHECKLIST.md](docs/KEYBOARD_REGRESSION_CHECKLIST.md): screens to check after an Expo or React Native upgrade.
+- Product plans live in the shared `finnri/docs/` folder beside this repo (not in git), starting at `PRODUCT_BRIEF.md`.
