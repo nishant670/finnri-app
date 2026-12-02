@@ -97,7 +97,10 @@ export function TransactionDateSheet({
               ]}
               pressedStyle={styles.pressed}>
               <ThemedText
-                style={[styles.chipLabel, { color: colors.text, fontWeight: selected ? '700' : '500' }]}>
+                style={[
+                  styles.chipLabel,
+                  { color: colors.text, fontWeight: selected ? '700' : '500' },
+                ]}>
                 {label}
               </ThemedText>
             </PressableView>
@@ -105,7 +108,14 @@ export function TransactionDateSheet({
         })}
       </View>
 
-      <CalendarMonth value={value} onSelect={pickDay} month={month} onMonthChange={setMonth} />
+      <CalendarMonth
+        // Reopening starts on the days, not the year grid it was left on.
+        key={visible ? 'open' : 'closed'}
+        value={value}
+        onSelect={pickDay}
+        month={month}
+        onMonthChange={setMonth}
+      />
 
       <View style={[styles.timeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <LabelRow label="Time" value={timeLabel} onPress={openTime} testID="date-sheet-time" />
