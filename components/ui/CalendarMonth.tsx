@@ -79,8 +79,20 @@ export const YEARS_PER_PAGE = 12;
 /**
  * The first year of the page that opens around `year`: it sits near the end,
  * since people mostly go back (a start date, an old bill), with a year ahead.
+ * The page then slides to stay inside the allowed range, so a future-only
+ * date (a due date) opens on the years ahead, not on ten greyed-out ones.
+ * `year` itself always stays on the page.
  */
-export const yearPageStart = (year: number) => year - (YEARS_PER_PAGE - 2);
+export const yearPageStart = (
+  year: number,
+  minimumDate?: Date | null,
+  maximumDate?: Date | null
+) => {
+  let start = year - (YEARS_PER_PAGE - 2);
+  if (maximumDate) start = Math.min(start, maximumDate.getFullYear() - (YEARS_PER_PAGE - 1));
+  if (minimumDate) start = Math.max(start, minimumDate.getFullYear());
+  return Math.min(Math.max(start, year - (YEARS_PER_PAGE - 1)), year);
+};
 
 /** Whether any day of `year` (or of `month` in it) falls inside the range. */
 export const isPeriodAllowed = (
@@ -129,7 +141,9 @@ export function CalendarMonth({
   const [view, setView] = useState<CalendarView>('days');
   // The year shown by the month grid, and the first year of the year grid.
   const [pickYear, setPickYear] = useState(month.getFullYear());
-  const [pageStart, setPageStart] = useState(yearPageStart(month.getFullYear()));
+  const [pageStart, setPageStart] = useState(() =>
+    yearPageStart(month.getFullYear(), minimumDate, maximumDate)
+  );
 
   // Whenever the month on show changes (a quick pick, reopening the sheet on
   // another date), the days are what to show.
@@ -156,7 +170,7 @@ export function CalendarMonth({
           goBack: () => onMonthChange(previous),
           goForward: () => onMonthChange(next),
           toggle: () => {
-            setPageStart(yearPageStart(month.getFullYear()));
+            setPageStart(yearPageStart(month.getFullYear(), minimumDate, maximumDate));
             setView('years');
           },
         }
@@ -171,7 +185,7 @@ export function CalendarMonth({
             goBack: () => setPickYear(pickYear - 1),
             goForward: () => setPickYear(pickYear + 1),
             toggle: () => {
-              setPageStart(yearPageStart(pickYear));
+              setPageStart(yearPageStart(pickYear, minimumDate, maximumDate));
               setView('years');
             },
           }

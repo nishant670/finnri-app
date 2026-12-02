@@ -95,8 +95,8 @@ describe('the one themed date picker', () => {
       maximumDate: new Date(2026, 11, 2),
     });
     await fireEvent.press(screen.getByTestId('calendar-month-year-toggle'));
-    // A year past the latest allowed day is not offered.
-    expect(screen.getByTestId('calendar-year-2027').props.accessibilityState).toMatchObject({
+    // Nothing past the latest allowed day to page to.
+    expect(screen.getByLabelText('Later years').props.accessibilityState).toMatchObject({
       disabled: true,
     });
     await fireEvent.press(screen.getByTestId('calendar-year-2023'));
@@ -134,5 +134,23 @@ describe('the one themed date picker', () => {
     expect(screen.getByTestId('calendar-month-3').props.accessibilityState).toMatchObject({
       disabled: false,
     });
+  });
+
+  it('opens the year grid on the years ahead for a date that must be ahead', async () => {
+    const { screen } = await setup({
+      value: new Date(2026, 11, 2),
+      minimumDate: new Date(2026, 11, 2),
+    });
+    await fireEvent.press(screen.getByTestId('calendar-month-year-toggle'));
+    expect(screen.getByText('2026 – 2037')).toBeTruthy();
+  });
+
+  it('keeps the latest allowed year on the page for a date that cannot be ahead', async () => {
+    const { screen } = await setup({
+      value: new Date(2026, 11, 2),
+      maximumDate: new Date(2026, 11, 2),
+    });
+    await fireEvent.press(screen.getByTestId('calendar-month-year-toggle'));
+    expect(screen.getByText('2015 – 2026')).toBeTruthy();
   });
 });
