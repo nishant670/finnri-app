@@ -15,6 +15,7 @@ import {
   recurringKindTotal,
   RecurringKindTiles,
 } from '@/components/money/RecurringList';
+import { RecurringSwipeRow } from '@/components/money/RecurringSwipeRow';
 import { RecurringCandidatesCard } from '@/components/money/RecurringCandidatesCard';
 import { AppHeader } from '@/components/navigation/AppHeader';
 import { ThemedText } from '@/components/themed-text';
@@ -45,7 +46,7 @@ import {
 import { fetchMerchantSuggestions, type MerchantSuggestion } from '@/lib/merchant-suggestions';
 import { formatMoney } from '@/lib/money';
 import type { MoneyPanelProps } from '@/components/money/BudgetsPanel';
-import { fetchRecurring, kindOf, loanTypeOptions, recurringKindMeta, recurringKinds, type RecurringCardEMI, type RecurringFilter, type RecurringSummary } from '@/lib/recurring';
+import { fetchRecurring, isIncomeKind, kindOf, loansLeftTotal, loanTypeOptions, recurringKindMeta, recurringKinds, type RecurringCardEMI, type RecurringFilter, type RecurringSummary } from '@/lib/recurring';
 import {
   BillingInterval,
   LoanType,
@@ -810,6 +811,17 @@ export function SubscriptionsPanel({
       items: liveItems.filter((item) => kindOf(item) === kind),
     }))
     .filter((section) => section.emis.length > 0 || section.items.length > 0);
+  // A section's heading: its monthly total, and for Loans & EMIs what is
+  // still to pay across them (P76), when any of it can be worked out.
+  const sectionTotal = (section: (typeof sections)[number]) => {
+    const monthly = overview ? recurringKindTotal(overview, section.kind) : 0;
+    const left = section.kind === 'loan' ? loansLeftTotal(section.items, section.emis) : 0;
+    const parts = [
+      monthly > 0 ? `${formatMoney(monthly)} a month` : '',
+      left > 0 ? `${formatMoney(left)} left` : '',
+    ].filter(Boolean);
+    return parts.length ? parts.join(' · ') : undefined;
+  };
   // 2 Dec device pass: with something tracked, "All" is one tile per kind and
   // a kind's own list opens from its tile. Every payment used to be listed
   // here under the dues that had just listed them.
@@ -920,11 +932,7 @@ export function SubscriptionsPanel({
                 key={section.kind}
                 title={recurringKindMeta[section.kind].plural}
                 onAdd={hasOverview && filter === section.kind ? () => openCreateForm(section.kind) : undefined}
-                total={
-                  overview && recurringKindTotal(overview, section.kind) > 0
-                    ? `${formatMoney(recurringKindTotal(overview, section.kind))} a month`
-                    : undefined
-                }>
+                total={sectionTotal(section)}>
                 {section.emis.map((emi, index) => (
                   <CardEMIRow
                     key={`card-emi-${emi.plan_id}`}
@@ -936,12 +944,21 @@ export function SubscriptionsPanel({
                   />
                 ))}
                 {section.items.map((item, index) => (
-                  <RecurringRow
+                  <RecurringSwipeRow
                     key={item.id}
-                    item={item}
-                    divider={section.emis.length + index > 0}
-                    onPress={() => openActions(item)}
-                  />
+                    markPaidLabel={isIncomeKind(kindOf(item)) ? 'Mark received' : 'Mark paid'}
+                    canMarkPaid={item.status === 'active'}
+                    onMarkPaid={() => openMarkPaid(item)}
+                    onActions={() => openActions(item)}>
+                    {(guardPress) => (
+                      <RecurringRow
+                        item={item}
+                        divider={section.emis.length + index > 0}
+                        onPress={guardPress(() => openActions(item))}
+                        onAddDetails={guardPress(() => editSubscription(item))}
+                      />
+                    )}
+                  </RecurringSwipeRow>
                 ))}
               </RecurringSection>
             ))}
@@ -955,7 +972,16 @@ export function SubscriptionsPanel({
             {showCancelled && cancelledItems.length > 0 ? (
               <RecurringSection title="Cancelled">
                 {cancelledItems.map((item, index) => (
-                  <RecurringRow key={item.id} item={item} divider={index > 0} onPress={() => openActions(item)} />
+                  <RecurringSwipeRow
+                    key={item.id}
+                    markPaidLabel="Mark paid"
+                    canMarkPaid={false}
+                    onMarkPaid={() => undefined}
+                    onActions={() => openActions(item)}>
+                    {(guardPress) => (
+                      <RecurringRow item={item} divider={index > 0} onPress={guardPress(() => openActions(item))} />
+                    )}
+                  </RecurringSwipeRow>
                 ))}
               </RecurringSection>
             ) : null}

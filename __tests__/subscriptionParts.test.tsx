@@ -170,7 +170,8 @@ describe('RecurringRow and its actions (boards R5-RecurringList, R5-RecurringAct
         onPress={jest.fn()}
       />
     );
-    expect(loan.getByText('4 of 12 paid · 8 left')).toBeTruthy();
+    // P76: what is still to pay rides on the same line.
+    expect(loan.getByText(/^4 of 12 paid · 8 left · ₹5,192 to go, ends /)).toBeTruthy();
     expect(loan.getByText('Loan · ICICI Bank · monthly')).toBeTruthy();
   });
 
