@@ -93,7 +93,7 @@ export default function CreditRequestScreen() {
       await load();
       void dialog.alert({
         title: 'Request sent',
-        message: "The Finnri team will look at it soon. We'll send you a notification when they decide.",
+        message: `You asked for ${amount.toLocaleString('en-IN')} credits. You'll get a notification when the team decides.`,
         tone: 'success',
         buttonLabel: 'Done',
       });
