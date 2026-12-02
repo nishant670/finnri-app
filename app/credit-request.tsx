@@ -54,6 +54,7 @@ export default function CreditRequestScreen() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [amountText, setAmountText] = useState('100');
+  const [amountTouched, setAmountTouched] = useState(false);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -228,7 +229,10 @@ export default function CreditRequestScreen() {
                         testID={`credit-amount-${n}`}
                         accessibilityRole="radio"
                         accessibilityState={{ checked: active }}
-                        onPress={() => setAmountText(String(n))}
+                        onPress={() => {
+                          setAmountText(String(n));
+                          setAmountTouched(true);
+                        }}
                         style={[
                           styles.chip,
                           active
@@ -247,7 +251,10 @@ export default function CreditRequestScreen() {
                   testID="credit-request-amount"
                   accessibilityLabel="Credits to ask for"
                   value={amountText}
-                  onChangeText={(text) => setAmountText(text.replace(/[^0-9]/g, '').slice(0, 4))}
+                  onChangeText={(text) => {
+                    setAmountText(text.replace(/[^0-9]/g, '').slice(0, 4));
+                    setAmountTouched(true);
+                  }}
                   keyboardType="number-pad"
                   placeholder={`${limits.min_credits}–${limits.max_credits}`}
                   placeholderTextColor={colors.muted}
@@ -320,7 +327,8 @@ export default function CreditRequestScreen() {
             styles.footer,
             { backgroundColor: colors.background, borderTopColor: colors.border, paddingBottom: footerBottom },
           ]}>
-          {problem && reason.length > 0 ? (
+          {/* Say why Send is off once either field has been touched. */}
+          {problem && (reason.length > 0 || amountTouched) ? (
             <ThemedText tone="muted" style={[styles.small, styles.centered]}>
               {problem}
             </ThemedText>
