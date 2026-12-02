@@ -158,14 +158,76 @@ export function RecurringKindChips({
   );
 }
 
+/**
+ * The catalogue as one tile per kind (2 Dec device pass): how many there are
+ * and what they come to a month. A tile opens its kind's list. Listing every
+ * payment here as well repeated what Bills & dues already shows above.
+ */
+export function RecurringKindTiles({
+  summary,
+  counts,
+  onOpen,
+}: {
+  summary: RecurringSummary;
+  /** Live items per kind; a kind with none gets no tile. */
+  counts: Partial<Record<RecurringKind, number>>;
+  onOpen: (kind: RecurringKind) => void;
+}) {
+  const theme = useThemeTokens();
+  const { colors } = theme;
+  const kinds = recurringKinds.filter((kind) => (counts[kind] ?? 0) > 0);
+  if (kinds.length === 0) return null;
+  return (
+    <View style={styles.tiles}>
+      {kinds.map((kind) => {
+        const visual = recurringVisuals[kind];
+        const tile = categoryTile({ color: visual.hue, bgColor: mixHex('#FFFFFF', visual.hue, 0.14) }, theme.mode);
+        const total = recurringKindTotal(summary, kind);
+        const count = counts[kind] ?? 0;
+        const figure = total > 0 ? `${formatMoney(total)} a month` : '';
+        return (
+          <PressableView
+            key={kind}
+            testID={`recurring-kind-${kind}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${recurringKindMeta[kind].plural}, ${count}${figure ? `, ${figure}` : ''}`}
+            onPress={() => onOpen(kind)}
+            style={[styles.kindTile, { backgroundColor: colors.card, borderColor: colors.border }]}
+            pressedStyle={styles.pressed}>
+            <View style={styles.kindTileHead}>
+              <View style={[styles.kindTileIcon, { backgroundColor: tile.background }]}>
+                <MaterialCommunityIcons name={visual.icon} size={16} color={tile.foreground} />
+              </View>
+              <ThemedText tone="muted" style={styles.caption}>
+                {count}
+              </ThemedText>
+            </View>
+            <ThemedText numberOfLines={1} style={[styles.kindTileTitle, { color: colors.text }]}>
+              {recurringKindMeta[kind].plural}
+            </ThemedText>
+            <ThemedText
+              numberOfLines={1}
+              style={[styles.caption, { color: isIncomeKind(kind) ? colors.positive : colors.muted }]}>
+              {figure || 'Open'}
+            </ThemedText>
+          </PressableView>
+        );
+      })}
+    </View>
+  );
+}
+
 /** A kind's heading over its card, with what it commits a month to. */
 export function RecurringSection({
   title,
   total,
+  onAdd,
   children,
 }: {
   title: string;
   total?: string;
+  /** A kind's own list has its Add here: the summary card and its Add are on "All". */
+  onAdd?: () => void;
   children: ReactNode;
 }) {
   const { colors } = useThemeTokens();
@@ -175,11 +237,25 @@ export function RecurringSection({
         <ThemedText accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>
           {title}
         </ThemedText>
-        {total ? (
-          <ThemedText tone="muted" style={styles.caption}>
-            {total}
-          </ThemedText>
-        ) : null}
+        <View style={styles.sectionTail}>
+          {total ? (
+            <ThemedText tone="muted" style={styles.caption}>
+              {total}
+            </ThemedText>
+          ) : null}
+          {onAdd ? (
+            <PressableView
+              testID="recurring-section-add"
+              accessibilityRole="button"
+              accessibilityLabel={`Add to ${title}`}
+              onPress={onAdd}
+              style={[styles.addPill, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
+              pressedStyle={styles.pressed}>
+              <MaterialCommunityIcons name="plus" size={18} color={colors.text} />
+              <ThemedText style={[styles.addLabel, { color: colors.text }]}>Add</ThemedText>
+            </PressableView>
+          ) : null}
+        </View>
       </View>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>{children}</View>
     </View>
@@ -608,6 +684,39 @@ const styles = StyleSheet.create({
   gapTop: {
     marginTop: 4,
   },
+  tiles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 12,
+    marginHorizontal: SCREEN_GUTTER,
+  },
+  kindTile: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    gap: 2,
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 16,
+  },
+  kindTileHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  kindTileIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kindTileTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
   chipScroll: {
     flexGrow: 0,
     marginTop: 12,
@@ -627,9 +736,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  sectionTail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   sectionHead: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 6,
     marginBottom: 8,

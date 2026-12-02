@@ -1,18 +1,19 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useRef, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { PressableView } from '@/components/ui/PressableView';
-import { withAlpha } from '@/constants/theme';
+import { mixHex, withAlpha } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import type { AccountType, CreditKind } from '@/lib/accounts';
+import { categoryTile } from '@/lib/categories';
 import { typeOptions, type ACCOUNT_DETAIL_COPY, type ProviderOption } from '@/lib/account-form';
 import { styles as formStyles } from './account-form-styles';
 
 type TypeChip = { type: AccountType; creditKind?: CreditKind; label: string };
 
-/** The types most accounts are, in one row (board R16-Account-A). */
+/** Once a type is chosen it can still be changed here: every type, in one row. */
 const MAIN_CHIPS: TypeChip[] = [
   { type: 'bank', label: 'Bank' },
   { type: 'credit_card', label: 'Credit card' },
@@ -28,6 +29,106 @@ const MORE_CHIPS: TypeChip[] = [
 
 const chipId = ({ type, creditKind }: TypeChip) => creditKind || type;
 
+type TypeTile = TypeChip & { line: string };
+
+/**
+ * Every type, grouped by what it is to the user's money. The line under each
+ * is there so nobody has to guess what "Debit card" or "Pay later" means here.
+ */
+const TYPE_GROUPS: { title: string; tiles: TypeTile[] }[] = [
+  {
+    title: 'Where your money sits',
+    tiles: [
+      { type: 'bank', label: 'Bank', line: 'Savings or current account' },
+      { type: 'wallet', label: 'Wallet', line: 'Paytm, Pluxee, Amazon Pay' },
+      { type: 'cash', label: 'Cash', line: 'What you carry' },
+    ],
+  },
+  {
+    title: 'How you pay from your bank',
+    tiles: [
+      { type: 'upi', label: 'UPI', line: 'GPay, PhonePe, any app' },
+      { type: 'debit_card', label: 'Debit card', line: "Your bank's card" },
+    ],
+  },
+  {
+    title: 'Money you borrow',
+    tiles: [
+      { type: 'credit_card', label: 'Credit card', line: 'Its picture, bill and due date' },
+      { type: 'credit_card', creditKind: 'pay_later', label: 'Pay later', line: 'LazyPay, Simpl, CRED flash' },
+    ],
+  },
+  {
+    title: 'Something else',
+    tiles: [{ type: 'other', label: 'Other', line: 'Anything that fits none of these' }],
+  },
+];
+
+/**
+ * The first screen of Add an account: every type as a tile, filling the
+ * screen. It was five chips in a row over an empty page, with three types
+ * off-screen behind a scroll and a More chip (2 Dec device pass).
+ */
+export function AccountTypeGrid({
+  typeError,
+  onSelect,
+}: {
+  typeError: string | null;
+  onSelect: (type: AccountType, kind: CreditKind) => void;
+}) {
+  const themeTokens = useThemeTokens();
+  const theme = themeTokens.colors;
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Account type">
+      <ThemedText testID="account-type-prompt" tone="muted" style={sheetStyles.gridLede}>
+        Pick one to see what to fill in.
+      </ThemedText>
+      {typeError ? <ThemedText style={formStyles.errorText}>{typeError}</ThemedText> : null}
+      {TYPE_GROUPS.map((group) => (
+        <View key={group.title} style={sheetStyles.group}>
+          <ThemedText tone="muted" style={sheetStyles.groupTitle}>
+            {group.title}
+          </ThemedText>
+          <View style={sheetStyles.grid}>
+            {group.tiles.map((item) => {
+              const option = typeOptions.find(
+                (candidate) =>
+                  candidate.key === item.type && (candidate.creditKind ?? '') === (item.creditKind ?? '')
+              );
+              if (!option) return null;
+              const tile = categoryTile(
+                { color: option.color, bgColor: mixHex('#FFFFFF', option.color, 0.14) },
+                themeTokens.mode
+              );
+              return (
+                <PressableView
+                  key={chipId(item)}
+                  testID={`account-type-${chipId(item)}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: false }}
+                  accessibilityLabel={`${item.label}. ${item.line}`}
+                  onPress={() => onSelect(item.type, item.creditKind ?? '')}
+                  style={[sheetStyles.tile, { backgroundColor: theme.card, borderColor: theme.border }]}
+                  pressedStyle={sheetStyles.pressed}>
+                  <View style={[sheetStyles.tileIcon, { backgroundColor: tile.background }]}>
+                    <MaterialCommunityIcons name={option.icon} size={22} color={tile.foreground} />
+                  </View>
+                  <ThemedText numberOfLines={1} style={[sheetStyles.tileLabel, { color: theme.text }]}>
+                    {item.label}
+                  </ThemedText>
+                  <ThemedText tone="muted" numberOfLines={2} style={sheetStyles.tileLine}>
+                    {item.line}
+                  </ThemedText>
+                </PressableView>
+              );
+            })}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function AccountTypeChips({
   selectedType,
   creditKind,
@@ -41,16 +142,12 @@ export function AccountTypeChips({
   onSelect: (type: AccountType, kind: CreditKind) => void;
 }) {
   const theme = useThemeTokens().colors;
-  const [moreOpened, setMoreOpened] = useState(false);
   const rowRef = useRef<ScrollView>(null);
-  const revealMore = useRef(false);
 
   const isSelected = (chip: TypeChip) =>
     chip.type === selectedType && (chip.creditKind ?? '') === creditKind;
-  // An account being edited can already be one of the types behind More.
-  const showMore = moreOpened || MORE_CHIPS.some(isSelected);
 
-  const chip = (item: TypeChip, inMore: boolean) => {
+  const chip = (item: TypeChip) => {
     const selected = isSelected(item);
     const option = typeOptions.find(
       (candidate) =>
@@ -64,7 +161,7 @@ export function AccountTypeChips({
         accessibilityRole="radio"
         accessibilityState={{ selected }}
         onLayout={
-          selected && inMore
+          selected
             ? (event) =>
                 rowRef.current?.scrollTo({
                   x: Math.max(0, event.nativeEvent.layout.x - 24),
@@ -72,10 +169,7 @@ export function AccountTypeChips({
                 })
             : undefined
         }
-        onPress={() => {
-          if (inMore) setMoreOpened(true);
-          onSelect(item.type, item.creditKind ?? '');
-        }}
+        onPress={() => onSelect(item.type, item.creditKind ?? '')}
         style={[
           sheetStyles.chip,
           {
@@ -102,31 +196,9 @@ export function AccountTypeChips({
         accessibilityLabel="Account type"
         keyboardShouldPersistTaps="handled"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={sheetStyles.chips}
-        onContentSizeChange={() => {
-          if (!revealMore.current) return;
-          revealMore.current = false;
-          rowRef.current?.scrollToEnd({ animated: true });
-        }}>
-        {MAIN_CHIPS.map((item) => chip(item, false))}
-        {showMore ? (
-          MORE_CHIPS.map((item) => chip(item, true))
-        ) : (
-          <PressableView
-            testID="account-type-more"
-            accessibilityRole="button"
-            accessibilityLabel="More account types"
-            onPress={() => {
-              revealMore.current = true;
-              setMoreOpened(true);
-            }}
-            style={[sheetStyles.chip, { backgroundColor: theme.card, borderColor: theme.border }]}
-            pressedStyle={sheetStyles.pressed}>
-            <ThemedText style={[sheetStyles.chipLabel, { color: theme.text, fontWeight: '500' }]}>
-              More
-            </ThemedText>
-          </PressableView>
-        )}
+        contentContainerStyle={sheetStyles.chips}>
+        {MAIN_CHIPS.map((item) => chip(item))}
+        {MORE_CHIPS.map((item) => chip(item))}
       </ScrollView>
       {typeError ? <ThemedText style={formStyles.errorText}>{typeError}</ThemedText> : null}
     </View>
@@ -303,6 +375,52 @@ const sheetStyles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '600',
     marginBottom: 8,
+  },
+  gridLede: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  group: {
+    marginTop: 18,
+  },
+  groupTitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  tile: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    minHeight: 112,
+    gap: 2,
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 16,
+  },
+  tileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  tileLabel: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  tileLine: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   chips: {
     flexDirection: 'row',

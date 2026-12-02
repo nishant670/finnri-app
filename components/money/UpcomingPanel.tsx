@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter, useScrollToTop } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -7,11 +8,13 @@ import { DueStatusLine, useDueActions } from '@/components/money/useDueActions';
 import { ThemedText } from '@/components/themed-text';
 import { ListRow, type ListRowTone } from '@/components/ui/ListRow';
 import { StateView } from '@/components/ui/StateView';
+import { RevealScrollView, useScrollReveal, useScrollRevealController } from '@/components/ui/RevealScrollView';
 import { GroupHeader, SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { kindOf } from '@/lib/recurring';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { fetchAccounts, type Account } from '@/lib/accounts';
+import { haptics } from '@/lib/haptics';
 import { formatMoney } from '@/lib/money';
 import { dueAction } from '@/lib/money-overview';
 import { fetchSubscriptions, type Subscription } from '@/lib/subscriptions';
@@ -21,11 +24,18 @@ import {
   dueStatusLabel,
   isIncomingDue,
   isLateDue,
+  sectionDues,
+  summariseDueMonth,
   totalUpcomingAmount,
   type UpcomingDue,
 } from '@/lib/upcoming';
 
-const HORIZON_DAYS = 30;
+/**
+ * This week plus four whole weeks: each "Later" row is named by seven dates,
+ * so the list must reach the last of them (at 30 days the fourth row's total
+ * stopped two days in).
+ */
+const HORIZON_DAYS = 35;
 
 type UpcomingPanelProps = {
   /** Where a recurring payment's row leads, given its subscription id. */
@@ -46,7 +56,12 @@ type UpcomingPanelProps = {
 };
 
 /**
- * One list of everything with a date on it.
+ * Everything with a date on it, in the order it wants attention.
+ *
+ * It leads with how the calendar month stands, then what needs the user this
+ * week (late or due within seven days), then the rest folded into a row per
+ * week, then money coming in. The 30-day list it replaced held every monthly
+ * payment, so it repeated the catalogue under it (2 Dec device pass).
  *
  * A renewal was only visible on Subscriptions and a card statement only on
  * Accounts, so "what leaves my account this week" was a question the app held
@@ -132,15 +147,20 @@ export function UpcomingPanel({
     () => buildUpcomingDues({ subscriptions, accounts, refundables, horizonDays: HORIZON_DAYS }),
     [subscriptions, accounts, refundables]
   );
-
-  // A salary that has not come in yet is not "overdue" money owed; it stays
-  // with the upcoming rows, worded "3 days late".
-  const overdue = useMemo(() => dues.filter(isLateDue), [dues]);
-  const upcoming = useMemo(() => dues.filter((due) => !isLateDue(due)), [dues]);
-  const total = useMemo(() => totalUpcomingAmount(dues), [dues]);
-  const overdueTotal = useMemo(() => totalUpcomingAmount(overdue), [overdue]);
-  const upcomingTotal = useMemo(() => totalUpcomingAmount(upcoming), [upcoming]);
-  const refundCount = dues.filter((due) => due.kind === 'refund').length;
+  const sections = useMemo(() => sectionDues(dues), [dues]);
+  const month = useMemo(() => summariseDueMonth({ subscriptions, accounts }), [subscriptions, accounts]);
+  const overdueTotal = useMemo(() => totalUpcomingAmount(dues.filter(isLateDue)), [dues]);
+  /** The week row, or 'autopay', that is open in place; one at a time. */
+  const [openFold, setOpenFold] = useState<string | null>(null);
+  // An opened fold near the bottom edge is brought into view, by the list
+  // this sits in (Bills & dues) or by its own scroll.
+  const ownReveal = useScrollRevealController();
+  const reveal = useScrollReveal() ?? ownReveal;
+  const toggleFold = (key: string) => {
+    haptics.select();
+    if (openFold !== key) reveal.expect(`due-fold-${key}`, { align: 'end' });
+    setOpenFold((current) => (current === key ? null : key));
+  };
 
   const openDue = (due: UpcomingDue) => {
     if (due.kind === 'card') {
@@ -173,8 +193,9 @@ export function UpcomingPanel({
           ? 'positive'
           : 'warning';
 
-  const renderGroup = (group: UpcomingDue[]) => (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+  /** The rows alone; the caller supplies the card, so a fold can share one. */
+  const renderRows = (group: UpcomingDue[]) => (
+    <>
       {group.map((due, index) => {
         const visual = visualFor(due);
         const isRefund = isIncomingDue(due);
@@ -224,33 +245,152 @@ export function UpcomingPanel({
           />
         );
       })}
-    </View>
+    </>
   );
 
-  const summaryLine = [
-    overdueTotal > 0 ? 'overdue' : null,
-    refundCount > 0 ? `${refundCount} refund${refundCount === 1 ? '' : 's'} expected` : null,
-  ].filter(Boolean);
+  const needsYouTotal = totalUpcomingAmount(sections.needsYou);
+  const autopayTotal = totalUpcomingAmount(sections.autopay);
+  const laterTotal = sections.later.reduce((sum, week) => sum + week.total, 0);
+  const monthTotal = month.leftToPay + month.paid;
+  const paidShare = monthTotal > 0 ? Math.min(1, month.paid / monthTotal) : 0;
+  const countOf = (count: number) => `${count} payment${count === 1 ? '' : 's'}`;
+  const namesOf = (group: UpcomingDue[]) => group.map((due) => due.title).join(', ');
+
+  /** A row that stands for several dues and opens them in place. */
+  const fold = ({
+    foldKey,
+    icon,
+    title,
+    group,
+    total,
+    divider,
+  }: {
+    foldKey: string;
+    icon: keyof typeof MaterialCommunityIcons.glyphMap;
+    title: string;
+    group: UpcomingDue[];
+    total: number;
+    divider: boolean;
+  }) => {
+    const open = openFold === foldKey;
+    return (
+      <View key={foldKey}>
+        <ListRow
+          testID={`due-fold-${foldKey}`}
+          icon={open ? 'chevron-up' : icon}
+          hue={colors.muted}
+          title={title}
+          meta={open ? countOf(group.length) : `${countOf(group.length)} · ${namesOf(group)}`}
+          amount={total > 0 ? formatMoney(total) : undefined}
+          divider={divider}
+          accessibilityLabel={`${title}, ${countOf(group.length)}, ${formatMoney(total)}, ${open ? 'open' : 'closed'}`}
+          onPress={() => toggleFold(foldKey)}
+        />
+        {open ? (
+          <View
+            {...reveal.target(`due-fold-${foldKey}`)}
+            style={[styles.folded, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
+            {renderRows(group)}
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
+  const body = (
+    <>
+      {/* How the calendar month stands, before the list of it. */}
+      <View
+        testID="bills-month"
+        style={[styles.summary, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.summaryHead}>
+          <ThemedText tone="muted" style={styles.eyebrow}>
+            {month.label}
+          </ThemedText>
+          <ThemedText tone="muted" style={styles.caption}>
+            {loading ? '' : `${formatMoney(month.paid)} of ${formatMoney(monthTotal)} paid`}
+          </ThemedText>
+        </View>
+        <ThemedText testID="bills-month-left" style={[styles.total, { color: colors.text }]}>
+          {loading ? '…' : formatMoney(month.leftToPay)}
+          <ThemedText tone="muted" style={styles.caption}>
+            {loading ? '' : '  left to pay'}
+          </ThemedText>
+        </ThemedText>
+        <View style={[styles.bar, { backgroundColor: colors.border }]}>
+          <View
+            style={[styles.barFill, { width: `${Math.round(paidShare * 100)}%`, backgroundColor: colors.positive }]}
+          />
+        </View>
+        {overdueTotal > 0 ? (
+          <ThemedText style={[styles.caption, styles.strong, { color: colors.negative }]}>
+            {`${formatMoney(overdueTotal)} overdue`}
+          </ThemedText>
+        ) : null}
+      </View>
+
+      {sections.needsYou.length > 0 || sections.autopay.length > 0 ? (
+        <>
+          <GroupHeader
+            label="Needs you this week"
+            total={needsYouTotal > 0 ? formatMoney(needsYouTotal) : undefined}
+          />
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {renderRows(sections.needsYou)}
+            {sections.autopay.length > 0
+              ? fold({
+                  foldKey: 'autopay',
+                  icon: 'autorenew',
+                  title: `${sections.autopay.length} on autopay this week`,
+                  group: sections.autopay,
+                  total: autopayTotal,
+                  divider: sections.needsYou.length > 0,
+                })
+              : null}
+          </View>
+        </>
+      ) : !loading && sections.later.length > 0 ? (
+        <ThemedText tone="muted" testID="bills-week-clear" style={styles.clear}>
+          Nothing needs you this week.
+        </ThemedText>
+      ) : null}
+
+      {sections.later.length > 0 ? (
+        <>
+          <GroupHeader label="Later" total={laterTotal > 0 ? formatMoney(laterTotal) : undefined} />
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {sections.later.map((week, index) =>
+              fold({
+                foldKey: week.key,
+                icon: 'calendar-blank-outline',
+                title: week.label,
+                group: week.dues,
+                total: week.total,
+                divider: index > 0,
+              })
+            )}
+          </View>
+        </>
+      ) : null}
+
+      {sections.comingIn.length > 0 ? (
+        <>
+          <GroupHeader label="Coming in" />
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {renderRows(sections.comingIn)}
+          </View>
+        </>
+      ) : null}
+    </>
+  );
 
   if (!scroll) {
-    if (!loading && dues.length === 0) return null;
+    // Nothing until there is something to say: a card reading "…" used to
+    // flash above the empty state while the first load ran.
+    if (dues.length === 0 && monthTotal === 0) return null;
     return (
       <View style={styles.embedded}>
-        {overdue.length > 0 ? (
-          <>
-            <GroupHeader label="Overdue" tone="negative" />
-            {renderGroup(overdue)}
-          </>
-        ) : null}
-        {upcoming.length > 0 ? (
-          <>
-            <GroupHeader
-              label={`Due in the next ${HORIZON_DAYS} days`}
-              total={upcomingTotal > 0 ? formatMoney(upcomingTotal) : undefined}
-            />
-            {renderGroup(upcoming)}
-          </>
-        ) : null}
+        {body}
         {sheet}
       </View>
     );
@@ -258,12 +398,13 @@ export function UpcomingPanel({
 
   return (
     <>
-      <ScrollView
+      <RevealScrollView
         ref={scrollRef}
+        reveal={ownReveal}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1, backgroundColor: colors.background }}
         contentContainerStyle={styles.content}>
-        {!loading && dues.length === 0 ? (
+        {!loading && dues.length === 0 && monthTotal === 0 ? (
           <View style={styles.empty}>
             <StateView
               icon="calendar-check"
@@ -274,60 +415,9 @@ export function UpcomingPanel({
             />
           </View>
         ) : (
-          <>
-            {/* Board R5-Upcoming: what is due, as one figure, before the list of it. */}
-            <View
-              style={[
-                styles.summary,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}>
-              <ThemedText tone="muted" style={styles.eyebrow}>
-                {`Due in the next ${HORIZON_DAYS} days`}
-              </ThemedText>
-              <ThemedText style={[styles.total, { color: colors.text }]}>
-                {loading ? '…' : formatMoney(total)}
-              </ThemedText>
-              <ThemedText tone="muted" style={styles.caption}>
-                {loading ? (
-                  'Checking renewals and card due dates'
-                ) : summaryLine.length > 0 ? (
-                  <>
-                    {overdueTotal > 0 ? 'Includes ' : ''}
-                    {overdueTotal > 0 ? (
-                      <ThemedText
-                        style={[styles.caption, styles.strong, { color: colors.negative }]}>
-                        {`${formatMoney(overdueTotal)} overdue`}
-                      </ThemedText>
-                    ) : null}
-                    {overdueTotal > 0 && refundCount > 0 ? ' · ' : ''}
-                    {refundCount > 0
-                      ? `${refundCount} refund${refundCount === 1 ? '' : 's'} expected`
-                      : ''}
-                  </>
-                ) : (
-                  'Nothing overdue'
-                )}
-              </ThemedText>
-            </View>
-
-            {overdue.length > 0 ? (
-              <>
-                <GroupHeader label="Overdue" tone="negative" />
-                {renderGroup(overdue)}
-              </>
-            ) : null}
-            {upcoming.length > 0 ? (
-              <>
-                <GroupHeader
-                  label={`Next ${HORIZON_DAYS} days`}
-                  total={upcomingTotal > 0 ? formatMoney(upcomingTotal) : undefined}
-                />
-                {renderGroup(upcoming)}
-              </>
-            ) : null}
-          </>
+          body
         )}
-      </ScrollView>
+      </RevealScrollView>
       {sheet}
     </>
   );
@@ -340,6 +430,32 @@ const styles = StyleSheet.create({
   },
   empty: {
     marginTop: 24,
+  },
+  summaryHead: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  bar: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  barFill: {
+    height: 6,
+    borderRadius: 3,
+  },
+  folded: {
+    borderTopWidth: 1,
+  },
+  clear: {
+    marginHorizontal: SCREEN_GUTTER,
+    marginTop: 14,
+    fontSize: 13,
+    lineHeight: 18,
   },
   summary: {
     gap: 2,
