@@ -207,6 +207,25 @@ export default function ProfileScreen() {
           </ThemedText>
         ) : null}
 
+        {/* P38: the two tools people look for in Profile. Calculators also
+            sit on Money and Export in the Transactions ⋯; App mood stays on
+            the header's wand (P35 declined). */}
+        <SettingsSection title="App">
+          <SettingsRow
+            icon="calculator-variant-outline"
+            title="Calculators"
+            subtitle="EMI and SIP"
+            onPress={() => router.push('/tools')}
+          />
+          <SettingsRow
+            icon="tray-arrow-up"
+            title="Export your data"
+            subtitle="All your transactions as a spreadsheet or PDF"
+            onPress={() => router.push({ pathname: '/transactions', params: { export: '1' } })}
+            divider
+          />
+        </SettingsSection>
+
         <SettingsSection title="Security">
           <SettingsRow
             icon="shield-check-outline"
