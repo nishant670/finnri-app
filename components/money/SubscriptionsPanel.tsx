@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter, useScrollToTop } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { recurringVisuals } from '@/components/money/money-visuals';
 import { PanelActionRow } from '@/components/money/PanelActionRow';
@@ -13,6 +13,7 @@ import {
   RecurringSection,
   RecurringSummaryCard,
   recurringKindTotal,
+  RecurringKindTiles,
 } from '@/components/money/RecurringList';
 import { RecurringCandidatesCard } from '@/components/money/RecurringCandidatesCard';
 import { AppHeader } from '@/components/navigation/AppHeader';
@@ -104,7 +105,13 @@ export function SubscriptionsPanel({
   embedded = false,
   header,
   startAdding = false,
+  backRef,
 }: MoneyPanelProps & {
+  /**
+   * Set to a function the host calls on back; it answers true when the panel
+   * used the back itself, to step from a kind's list to the tiles.
+   */
+  backRef?: RefObject<(() => boolean) | null>;
   /** Opens with the add sheet up: "+ Add" on the Money overview. */
   startAdding?: boolean;
   /**
@@ -136,6 +143,29 @@ export function SubscriptionsPanel({
   const [cardEMIs, setCardEMIs] = useState<RecurringCardEMI[]>([]);
   const [overview, setOverview] = useState<RecurringSummary | null>(null);
   const [filter, setFilter] = useState<RecurringFilter>('all');
+  // Back leaves a kind's list for the tiles before it leaves the screen. A
+  // host with its own back (Money: Android's back and the header chevron)
+  // asks through `backRef` first, so the order two handlers were registered
+  // in never decides it; alone on its route, the panel listens itself.
+  const leaveKind = useCallback(() => {
+    if (filter === 'all') return false;
+    setFilter('all');
+    return true;
+  }, [filter]);
+  useEffect(() => {
+    if (!backRef) return undefined;
+    backRef.current = leaveKind;
+    return () => {
+      if (backRef.current === leaveKind) backRef.current = null;
+    };
+  }, [backRef, leaveKind]);
+  useFocusEffect(
+    useCallback(() => {
+      if (backRef || filter === 'all') return undefined;
+      const subscription = BackHandler.addEventListener('hardwareBackPress', leaveKind);
+      return () => subscription.remove();
+    }, [backRef, filter, leaveKind])
+  );
   const [formKind, setFormKind] = useState<RecurringKind>('subscription');
   // Loan details. All optional — the EMI and its date are what schedule it.
   const [loanType, setLoanType] = useState<LoanType | ''>('');
@@ -780,6 +810,22 @@ export function SubscriptionsPanel({
       items: liveItems.filter((item) => kindOf(item) === kind),
     }))
     .filter((section) => section.emis.length > 0 || section.items.length > 0);
+  // 2 Dec device pass: with something tracked, "All" is one tile per kind and
+  // a kind's own list opens from its tile. Every payment used to be listed
+  // here under the dues that had just listed them.
+  const showTiles = filter === 'all' && hasOverview;
+  const kindCounts = Object.fromEntries(
+    recurringKinds.map((kind) => [
+      kind,
+      subscriptions.filter((item) => item.status !== 'cancelled' && kindOf(item) === kind).length +
+        (kind === 'loan' ? cardEMIs.length : 0),
+    ])
+  );
+  const changeFilter = (next: RecurringFilter) => {
+    haptics.select();
+    setFilter(next);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
   const openActions = (item: Subscription) => {
     haptics.select();
     setActionsFor(item);
@@ -809,11 +855,11 @@ export function SubscriptionsPanel({
         />
       )}
 
-      <ScrollView
+      <RevealScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.content, { paddingBottom: embedded ? 40 : 32 }]}>
-        {header
+        {header && filter === 'all'
           ? header({
               reload: () => void load(),
               version: loadVersion,
@@ -824,7 +870,7 @@ export function SubscriptionsPanel({
               },
             })
           : null}
-        {visibleCandidates.length > 0 && (
+        {filter === 'all' && visibleCandidates.length > 0 && (
           <View style={styles.gutter}>
             <RecurringCandidatesCard
               candidates={visibleCandidates}
@@ -839,8 +885,14 @@ export function SubscriptionsPanel({
 
         {hasOverview && overview ? (
           <View>
-            <RecurringSummaryCard summary={overview} onAdd={() => openCreateForm()} />
-            <RecurringKindChips filter={filter} onFilter={setFilter} />
+            {showTiles ? (
+              <>
+                <RecurringSummaryCard summary={overview} onAdd={() => openCreateForm()} />
+                <RecurringKindTiles summary={overview} counts={kindCounts} onOpen={changeFilter} />
+              </>
+            ) : (
+              <RecurringKindChips filter={filter} onFilter={changeFilter} />
+            )}
           </View>
         ) : null}
 
@@ -863,10 +915,11 @@ export function SubscriptionsPanel({
           </View>
         ) : visibleItems.length > 0 || visibleCardEMIs.length > 0 ? (
           <View style={styles.sections}>
-            {sections.map((section) => (
+            {(showTiles ? [] : sections).map((section) => (
               <RecurringSection
                 key={section.kind}
                 title={recurringKindMeta[section.kind].plural}
+                onAdd={hasOverview && filter === section.kind ? () => openCreateForm(section.kind) : undefined}
                 total={
                   overview && recurringKindTotal(overview, section.kind) > 0
                     ? `${formatMoney(recurringKindTotal(overview, section.kind))} a month`
@@ -944,7 +997,7 @@ export function SubscriptionsPanel({
             compact
           />
         ) : null}
-      </ScrollView>
+      </RevealScrollView>
 
       {/* Board R5-NewLoan: one sheet for all four kinds. */}
       <AnimatedBottomSheet
