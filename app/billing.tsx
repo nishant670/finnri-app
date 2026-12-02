@@ -466,6 +466,17 @@ export default function BillingScreen() {
             onPress={() => router.push('/ai-usage')}
             divider
           />
+          {/* A favour, not a plan: kept quiet at the end of this card. */}
+          {token ? (
+            <SettingsRow
+              testID="credit-request-link"
+              icon="hand-heart-outline"
+              title="Ask for free credits"
+              subtitle="Tell the Finnri team what you need"
+              onPress={() => router.push('/credit-request')}
+              divider
+            />
+          ) : null}
         </View>
 
         {/* Someone already on a pass has bought the argument. */}
