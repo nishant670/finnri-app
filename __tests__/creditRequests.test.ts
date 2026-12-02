@@ -70,6 +70,10 @@ describe('creditRequestSummary', () => {
 });
 
 describe('creditRequestWaitLine', () => {
+  it('says nothing about waiting to a guest, who needs an account instead', () => {
+    expect(creditRequestWaitLine(state({ can_request: false, requires_account: true }))).toBeNull();
+  });
+
   it('is silent while the form is open', () => {
     expect(creditRequestWaitLine(state({}))).toBeNull();
   });

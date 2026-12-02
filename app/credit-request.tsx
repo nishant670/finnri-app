@@ -39,8 +39,9 @@ const STATUS_ICONS: Record<CreditRequest['status'], 'timer-sand' | 'gift-outline
 };
 
 /**
- * Ask the Finnri team for free AI credits. Reached from Plans & credits, on
- * purpose one level down: it is a favour the team grants, not a plan.
+ * Ask the Finnri team for free AI credits. Reached by a quiet link under the
+ * passes on Plans & credits: buying a pass comes first, this is a favour.
+ * Guests are pointed at sign-up; the trial is all a guest gets.
  */
 export default function CreditRequestScreen() {
   const router = useRouter();
@@ -99,7 +100,9 @@ export default function CreditRequestScreen() {
       });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
-      if (code === 'credit_request_pending' || code === 'credit_request_too_soon') await load();
+      if (code === 'credit_request_pending' || code === 'credit_request_too_soon' || code === 'login_required_for_credit_request') {
+        await load();
+      }
       void dialog.alert({
         title: "Couldn't send",
         message:
@@ -107,7 +110,9 @@ export default function CreditRequestScreen() {
             ? 'You already have a request waiting for review.'
             : code === 'credit_request_too_soon'
               ? 'You can ask again a week after your last request was decided.'
-              : getFriendlyErrorMessage(error, 'Check your connection and try again. Your message is still here.'),
+              : code === 'login_required_for_credit_request'
+                ? 'Create a free account first, then ask the Finnri team for credits.'
+                : getFriendlyErrorMessage(error, 'Check your connection and try again. Your message is still here.'),
         tone: 'error',
       });
     } finally {
@@ -159,7 +164,24 @@ export default function CreditRequestScreen() {
           </View>
         ) : (
           <>
-            {pending ? (
+            {state?.requires_account ? (
+              <View testID="credit-request-needs-account" style={[cardStyle, styles.message]}>
+                <NeutralTile icon="account-arrow-up-outline" />
+                <ThemedText style={[styles.rowTitle, styles.centered, { color: colors.text }]}>
+                  Free credits need an account
+                </ThemedText>
+                <ThemedText tone="muted" style={[styles.caption, styles.centered]}>
+                  As a guest you get the free trial credits. Create a free account to keep what you log, and then you
+                  can ask the Finnri team for more.
+                </ThemedText>
+                <PrimaryButton
+                  testID="credit-request-create-account"
+                  label="Create account"
+                  onPress={() => router.push('/auth?mode=link')}
+                  style={styles.fullWidth}
+                />
+              </View>
+            ) : pending ? (
               <View testID="credit-request-pending" style={[cardStyle, styles.pendingCard]}>
                 <View style={styles.rowHead}>
                   <NeutralTile icon="timer-sand" />
@@ -329,6 +351,7 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
   message: { alignItems: 'center', gap: 8, padding: 20 },
   retry: { paddingHorizontal: 16, alignSelf: 'flex-start' },
+  fullWidth: { alignSelf: 'stretch', marginTop: 4 },
   pendingCard: { gap: 10, padding: 14 },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },

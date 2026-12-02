@@ -466,17 +466,6 @@ export default function BillingScreen() {
             onPress={() => router.push('/ai-usage')}
             divider
           />
-          {/* A favour, not a plan: kept quiet at the end of this card. */}
-          {token ? (
-            <SettingsRow
-              testID="credit-request-link"
-              icon="hand-heart-outline"
-              title="Ask for free credits"
-              subtitle="Tell the Finnri team what you need"
-              onPress={() => router.push('/credit-request')}
-              divider
-            />
-          ) : null}
         </View>
 
         {/* Someone already on a pass has bought the argument. */}
@@ -601,6 +590,22 @@ export default function BillingScreen() {
             body="Plan changes are not available in this version of the app. Everything above is what your account has right now."
           />
         )}
+
+        {/* The passes come first. Asking the team for free credits is a
+            favour, offered quietly beneath them. */}
+        {token ? (
+          <PressableView
+            testID="credit-request-link"
+            accessibilityRole="link"
+            onPress={() => router.push('/credit-request')}
+            style={styles.requestLink}
+            pressedStyle={styles.pressed}>
+            <ThemedText tone="muted" style={[styles.caption, styles.requestLinkText]}>
+              {"Can't buy a pass right now? "}
+              <ThemedText style={[styles.caption, styles.bold, { color: colors.text }]}>Ask for free credits</ThemedText>
+            </ThemedText>
+          </PressableView>
+        ) : null}
       </ScrollView>
 
       {PLANS_VISIBLE && selectedPlan ? (
@@ -960,6 +965,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     borderTopWidth: 1,
+  },
+  requestLink: {
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 4,
+  },
+  requestLinkText: {
+    textAlign: 'center',
   },
   pressed: {
     opacity: 0.7,

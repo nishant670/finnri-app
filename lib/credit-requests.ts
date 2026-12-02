@@ -4,9 +4,10 @@ import { API_BASE_URL } from './transactions';
 
 /**
  * Asking the Finnri team for free AI credits (Plans & credits → Ask for free
- * credits). The person says how many and why; the team gifts them or declines
- * with a fixed reply. One request waits at a time, and a decided one starts a
- * week's wait before the next.
+ * credits, below the passes). The person says how many and why; the team gifts
+ * them or declines with a fixed reply. One request waits at a time, and a
+ * decided one starts a week's wait before the next. Guests get the free trial
+ * only: asking needs an account.
  */
 
 export type CreditRequestStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
@@ -26,6 +27,8 @@ export type CreditRequest = {
 export type CreditRequestsState = {
   requests: CreditRequest[];
   can_request: boolean;
+  /** A guest: free credits beyond the trial need an account. */
+  requires_account?: boolean;
   next_request_at?: string | null;
   min_credits: number;
   max_credits: number;
