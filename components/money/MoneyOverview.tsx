@@ -24,6 +24,7 @@ import { fetchRefundables, type RefundableEntry } from '@/lib/refundables';
 import { fetchSubscriptions, type Subscription } from '@/lib/subscriptions';
 import {
   buildUpcomingDues,
+  summariseDueMonth,
   dueStatusLabel,
   isIncomingDue,
   totalUpcomingAmount,
@@ -108,7 +109,9 @@ export function MoneyOverview({
     () => buildUpcomingDues({ subscriptions, accounts, refundables, horizonDays: HORIZON_DAYS }),
     [accounts, refundables, subscriptions]
   );
-  const dueTotal = totalUpcomingAmount(dues);
+  // The same figure Bills & dues leads with: left to pay this calendar month.
+  const dueMonth = useMemo(() => summariseDueMonth({ subscriptions, accounts }), [subscriptions, accounts]);
+  const dueTotal = dueMonth.leftToPay;
   const overdueTotal = totalUpcomingAmount(dues.filter((due) => due.state === 'overdue'));
   const shownDues = overviewDues(dues);
   const cards = cardTotalSummary(accounts);
@@ -176,7 +179,7 @@ export function MoneyOverview({
             onPress={() => onOpenList('bills')}
             style={[styles.stat, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <ThemedText tone="muted" style={styles.statLabel}>
-              {`Due in ${HORIZON_DAYS} days`}
+              {`Left to pay in ${dueMonth.label}`}
             </ThemedText>
             <ThemedText
               numberOfLines={1}

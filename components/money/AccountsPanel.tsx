@@ -285,7 +285,9 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
           'Balance'
         : !hasLedgerActivity(account) && !hasOpeningBalance(account)
           ? 'Not used yet'
-          : undefined;
+          : // A bare "₹0" beside rows that say "Balance" read as an empty
+            // account (2 Dec device pass); say which figure it is.
+            'Spent this month';
 
     return (
       <ListRow

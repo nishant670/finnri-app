@@ -100,7 +100,6 @@ describe("Add card picks the product (plan §6)", () => {
     // The network still applies to any card.
     expect(ui.getByTestId('card-network-rupay')).toBeTruthy();
 
-    await fireEvent.press(ui.getByTestId('account-type-more'));
     await fireEvent.press(ui.getByTestId('account-type-pay_later'));
     expect(ui.queryByTestId('card-network-rupay')).toBeNull();
   });
@@ -112,7 +111,6 @@ describe("Add card picks the product (plan §6)", () => {
     const ui = await render(<ManageAccountScreen />);
     await startCard(ui, 'HDFC Bank');
     await fireEvent.press(await ui.findByTestId('card-product-hdfc-millennia'));
-    await fireEvent.press(ui.getByTestId('account-type-more'));
     await fireEvent.press(ui.getByTestId('account-type-pay_later'));
     await fireEvent.press(ui.getByTestId('account-save'));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
