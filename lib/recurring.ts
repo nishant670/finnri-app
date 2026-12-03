@@ -279,3 +279,66 @@ export const solveLoan = (terms: LoanTerms): Partial<Required<LoanTerms>> => {
   }
   return {};
 };
+
+/**
+ * What is still to pay on an EMI (redesign P76): the payments left times the
+ * instalment, and the date of the last one. Worked out from what is stored,
+ * so a loan saved without its schedule has nothing to say (null).
+ */
+export type RecurringLeft = {
+  remaining: number;
+  toGo: number;
+  /** YYYY-MM-DD of the last payment, when it can be known. */
+  lastDate?: string;
+};
+
+const addMonthsISO = (iso: string, months: number): string | undefined => {
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  const monthIndex = Number(match[2]) - 1 + months;
+  const day = Number(match[3]);
+  const target = new Date(Date.UTC(year, monthIndex, 1));
+  // Clamp the day to the target month, so 31 Jan + 1 month is 28 Feb.
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, lastDay));
+  return target.toISOString().slice(0, 10);
+};
+
+export const cardEMILeft = (emi: RecurringCardEMI): RecurringLeft | null => {
+  const remaining = Math.max(0, emi.total_instalments - emi.instalments_paid);
+  if (emi.total_instalments <= 0 || remaining === 0) return null;
+  return {
+    remaining,
+    toGo: Math.round(remaining * emi.monthly_amount),
+    lastDate: emi.next_due_date ? addMonthsISO(emi.next_due_date, remaining - 1) : undefined,
+  };
+};
+
+export const loanLeft = (item: Subscription): RecurringLeft | null => {
+  const schedule = item.schedule;
+  const total = item.total_instalments ?? schedule?.total_instalments ?? 0;
+  if (kindOf(item) !== 'loan' || item.status !== 'active' || total <= 0 || schedule?.completed) return null;
+  const paid = item.instalments_paid ?? schedule?.instalments_paid ?? 0;
+  // The same count the row prints as "N left", so the line agrees with itself.
+  const remaining = Math.max(0, total - paid);
+  if (remaining <= 0) return null;
+  const amount = Number(item.amount) || 0;
+  return {
+    remaining,
+    toGo: Math.round(remaining * amount),
+    lastDate:
+      schedule?.end_date ?? (item.next_due_date ? addMonthsISO(item.next_due_date, remaining - 1) : undefined),
+  };
+};
+
+/** A loan saved without its instalments: the row asks for them (P76). */
+export const loanNeedsDetails = (item: Subscription) =>
+  kindOf(item) === 'loan' &&
+  item.status === 'active' &&
+  !(item.total_instalments ?? item.schedule?.total_instalments);
+
+/** Everything still to pay across Loans & EMIs, for the section heading. */
+export const loansLeftTotal = (loans: Subscription[], emis: RecurringCardEMI[]) =>
+  loans.reduce((sum, item) => sum + (loanLeft(item)?.toGo ?? 0), 0) +
+  emis.reduce((sum, emi) => sum + (cardEMILeft(emi)?.toGo ?? 0), 0);

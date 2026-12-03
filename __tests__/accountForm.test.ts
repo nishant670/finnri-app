@@ -87,8 +87,8 @@ describe('account form config', () => {
     expect(ACCOUNT_DETAIL_COPY.credit_card.balanceLabel).toBe('Opening outstanding');
     // Today's balance, which people know, not what it held before the first
     // logged transaction, which nobody does.
-    expect(ACCOUNT_DETAIL_COPY.bank.balanceLabel).toBe('Current balance');
-    expect(ACCOUNT_DETAIL_COPY.wallet.balanceLabel).toBe('Current balance');
+    expect(ACCOUNT_DETAIL_COPY.bank.balanceLabel).toBe('Balance today');
+    expect(ACCOUNT_DETAIL_COPY.wallet.balanceLabel).toBe('Balance today');
   });
 
   it('asks a pay-later line for a lender, limit and repay day, not card digits', () => {

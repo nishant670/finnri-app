@@ -7,6 +7,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { ThemedText } from '@/components/themed-text';
 import { PrimaryButton } from '@/components/ui/Button';
+import { PressableView } from '@/components/ui/PressableView';
 import { FormDisclosure } from '@/components/ui/FormDisclosure';
 import { KeyboardAvoidingScreen } from '@/components/ui/KeyboardAvoidingScreen';
 import { SheetCloseButton } from '@/components/ui/SheetCloseButton';
@@ -44,7 +45,7 @@ import { styles } from '@/components/accounts/account-form-styles';
 import { AccountStyleFold } from '@/components/accounts/AccountFormStepOne';
 import { AccountFormStepTwo } from '@/components/accounts/AccountFormStepTwo';
 import { AccountFormSuccess } from '@/components/accounts/AccountFormSuccess';
-import { AccountIdentityFields, AccountTypeChips } from '@/components/accounts/AccountSheetFields';
+import { AccountIdentityFields, AccountTypeChips, AccountTypeGrid } from '@/components/accounts/AccountSheetFields';
 import {
   DEFAULT_ACCOUNT_COLORS,
   DEFAULT_ACCOUNT_NAMES,
@@ -87,6 +88,22 @@ export default function ManageAccountScreen() {
   const [typeError, setTypeError] = useState<string | null>(null);
   const [createdAccount, setCreatedAccount] = useState<Account | null>(null);
 
+  // The accounts already there, when adding: the default this one may take
+  // over from, and a twin worth pointing out before it is saved twice.
+  const [existingAccounts, setExistingAccounts] = useState<Account[]>([]);
+  const [existingVersion, setExistingVersion] = useState(0);
+  useEffect(() => {
+    if (!token || isEditing) return;
+    let active = true;
+    void fetchAccounts(token)
+      .then((loaded) => {
+        if (active) setExistingAccounts(loaded);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [existingVersion, isEditing, token]);
   // Step navigation
   const [step, setStep] = useState(1);
 
@@ -339,6 +356,7 @@ export default function ManageAccountScreen() {
     setSaveError(null);
     setTypeError(null);
     setStep(1);
+    setExistingVersion((version) => version + 1);
   };
 
   const handleSave = async () => {
@@ -430,39 +448,82 @@ export default function ManageAccountScreen() {
     }
   };
 
-  const handleSetCreatedDefault = async () => {
-    if (!token || !createdAccount || createdAccount.is_default) return;
+  /** Whoever was the default before this account, to hand it back to. */
+  const previousDefault =
+    existingAccounts.find((account) => account.is_default && account.id !== createdAccount?.id) ?? null;
+
+  /**
+   * The switch on the Account added screen. It used to turn on and lock (2 Dec
+   * device pass); off now hands the default back to the account that had it.
+   */
+  const handleSetCreatedDefault = async (on: boolean) => {
+    if (!token || !createdAccount || Boolean(createdAccount.is_default) === on) return;
+    if (!on && !previousDefault) return;
     setIsSaving(true);
     setSaveError(null);
     try {
-      const updatedAccount = await updateAccount(token, createdAccount.id, {
-        type: normalizeAccountType(createdAccount.type),
-        name: createdAccount.name,
-        color: createdAccount.color,
-        provider: createdAccount.provider,
-        identifier: createdAccount.identifier,
-        provider_id: createdAccount.provider_id,
-        last4: createdAccount.last4,
-        upi_handle: createdAccount.upi_handle,
-        wallet_nickname: createdAccount.wallet_nickname,
-        account_nickname: createdAccount.account_nickname,
-        credit_limit: createdAccount.credit_limit,
-        due_day: createdAccount.due_day,
-        fee_month: createdAccount.fee_month,
-        balance: createdAccount.balance,
-        is_default: true,
-      });
-      setCreatedAccount(updatedAccount);
-      setIsDefault(true);
+      if (on) {
+        const updatedAccount = await updateAccount(
+          token,
+          createdAccount.id,
+          toAccountPayload({ ...createdAccount, is_default: true })
+        );
+        setCreatedAccount(updatedAccount);
+      } else if (previousDefault) {
+        await updateAccount(
+          token,
+          previousDefault.id,
+          toAccountPayload({ ...previousDefault, is_default: true })
+        );
+        setCreatedAccount({ ...createdAccount, is_default: false });
+      }
+      setIsDefault(on);
+      haptics.select();
     } catch (err: unknown) {
-      setSaveError(getFriendlyErrorMessage(err, "Couldn't make this your default. Try again."));
+      setSaveError(
+        getFriendlyErrorMessage(
+          err,
+          on ? "Couldn't make this your default. Try again." : "Couldn't change your default. Try again."
+        )
+      );
     } finally {
       setIsSaving(false);
     }
   };
 
+  // Same kind and same bank, and nothing that tells them apart: most likely
+  // the account they already added (2 Dec: "ICICI Bank" and "ICICI Bank ••8992").
+  // What tells two apart is whatever this type is told apart by: the last 4
+  // digits, a UPI ID, a wallet's nickname. A saved account that has one only
+  // matches once the same one is typed, so a second HDFC card or a second
+  // UPI ID is not called a twin while it is still being filled in.
+  const sameText = (value?: string | null) => (value ?? '').trim().toLowerCase();
+  const twinProvider = sameText(selectedIssuer?.name || issuerQuery);
+  const twinAccount =
+    !isEditing && typeChosen && twinProvider
+      ? (existingAccounts.find((account) => {
+          if (normalizeAccountType(account.type) !== selectedType) return false;
+          if ((account.credit_kind ?? '') !== creditKind) return false;
+          const sameProvider = selectedIssuer?.id
+            ? account.provider_id === selectedIssuer.id
+            : sameText(account.provider) === twinProvider;
+          if (!sameProvider) return false;
+          // Not `identifier`: the server fills that with a display name when
+          // nothing was given, which would read as "has one of its own".
+          const theirs = sameText(
+            selectedType === 'upi'
+              ? account.upi_handle
+              : selectedType === 'wallet'
+                ? account.wallet_nickname
+                : account.last4
+          );
+          return theirs ? theirs === sameText(last4) : true;
+        }) ?? null)
+      : null;
+
   const isCardType =
     (selectedType === 'credit_card' && creditKind !== 'pay_later') || selectedType === 'debit_card';
+  const holdsMoney = selectedType === 'cash' || selectedType === 'bank' || selectedType === 'wallet';
   const identifierIsDigits =
     selectedType === 'bank' || selectedType === 'credit_card' || selectedType === 'debit_card';
   const detailCopy =
@@ -628,21 +689,21 @@ export default function ManageAccountScreen() {
                 what it is, which one, its name, and the rest folded away. */}
             <View style={sheetStyles.header}>
               <ThemedText accessibilityRole="header" style={[sheetStyles.title, { color: theme.text }]}>
-                {isEditing ? 'Edit account' : 'Add an account'}
+                {isEditing ? 'Edit account' : typeChosen ? 'Add an account' : 'What are you adding?'}
               </ThemedText>
               <SheetCloseButton onPress={() => router.back()} />
             </View>
             <KeyboardAvoidingScreen
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.scrollContent}>
-              <AccountTypeChips
-                selectedType={typeChosen ? selectedType : null}
-                creditKind={creditKind}
-                typeError={typeError}
-                onSelect={updateSelectedType}
-              />
               {typeChosen ? (
                 <>
+                  <AccountTypeChips
+                    selectedType={selectedType}
+                    creditKind={creditKind}
+                    typeError={typeError}
+                    onSelect={updateSelectedType}
+                  />
                   <AccountIdentityFields
                     detailCopy={detailCopy}
                     noun={isCardType ? 'card' : 'account'}
@@ -668,8 +729,27 @@ export default function ManageAccountScreen() {
                       pickingProduct ? <CardNetworkChips value={cardNetwork} onChange={setCardNetwork} /> : null
                     }
                   />
-                  {/* How much cash is on you is the one fact a cash account has. */}
-                  {selectedType === 'cash' ? stepTwo(true) : null}
+                  {twinAccount ? (
+                    <View
+                      testID="account-twin-note"
+                      style={[sheetStyles.twin, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                      <ThemedText tone="warning" style={sheetStyles.twinText}>
+                        {`You already have ${twinAccount.name}. Adding the same account twice counts its money twice.`}
+                      </ThemedText>
+                      <PressableView
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${twinAccount.name}`}
+                        onPress={() =>
+                          router.replace({ pathname: '/accounts/[id]', params: { id: String(twinAccount.id) } })
+                        }
+                        pressedStyle={sheetStyles.pressed}>
+                        <ThemedText style={[sheetStyles.twinLink, { color: theme.text }]}>Open it</ThemedText>
+                      </PressableView>
+                    </View>
+                  ) : null}
+                  {/* What it holds is the most useful fact about anything that
+                      holds money, so it is asked here and not inside a fold. */}
+                  {holdsMoney ? <View style={sheetStyles.balance}>{stepTwo(true)}</View> : null}
                   <View style={sheetStyles.more}>
                     <FormDisclosure
                       testID="account-more-details"
@@ -677,7 +757,7 @@ export default function ManageAccountScreen() {
                       summary={moreDetailsSummary(selectedType, creditKind)}
                       expanded={showMoreDetails}
                       onToggle={() => setShowMoreDetails((open) => !open)}>
-                      {selectedType === 'cash' ? null : stepTwo(true)}
+                      {holdsMoney ? null : stepTwo(true)}
                       <ThemedText style={styles.sectionHeaderLabel}>Colour & default</ThemedText>
                       <AccountStyleFold
                         flat
@@ -692,10 +772,7 @@ export default function ManageAccountScreen() {
                   </View>
                 </>
               ) : (
-                <ThemedText tone="muted" testID="account-type-prompt" style={sheetStyles.prompt}>
-                  Pick one to see what to fill in. A credit card gets its picture, bill and due-date
-                  reminders.
-                </ThemedText>
+                <AccountTypeGrid typeError={typeError} onSelect={updateSelectedType} />
               )}
             </KeyboardAvoidingScreen>
             {typeChosen ? (
@@ -724,6 +801,7 @@ export default function ManageAccountScreen() {
             onSaveDetail={saveCreatedDetail}
             createdAccount={createdAccount}
             handleSetCreatedDefault={handleSetCreatedDefault}
+            previousDefaultName={previousDefault?.name ?? null}
             isSaving={isSaving}
             name={name}
             resetNewAccountForm={resetNewAccountForm}
@@ -745,10 +823,28 @@ const sheetStyles = StyleSheet.create({
     paddingLeft: 20,
     paddingRight: 8,
   },
-  prompt: {
-    marginTop: 16,
-    fontSize: 14,
-    lineHeight: 20,
+  balance: {
+    marginTop: 18,
+  },
+  twin: {
+    marginTop: 14,
+    padding: 12,
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 14,
+  },
+  twinText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  twinLink: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  pressed: {
+    opacity: 0.7,
   },
   more: {
     marginTop: 20,

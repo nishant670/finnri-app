@@ -69,6 +69,8 @@ const KINDS: Record<string, NotificationKind> = {
   'split.settlement.confirmed': { icon: 'check', ...HUES.done, action: 'Open Splits' },
   'split.settlement.denied': { icon: 'close-circle-outline', ...HUES.late, action: 'Open Splits' },
   'billing.pass.gifted': { icon: 'gift-outline', ...HUES.done, action: 'See your pass' },
+  'billing.credits.gifted': { icon: 'gift-outline', ...HUES.done, action: 'See your credits' },
+  'billing.credits.request_declined': { icon: 'hand-heart-outline', ...HUES.neutral, action: 'Open your request' },
 };
 
 const FALLBACK: NotificationKind = { icon: 'bell-outline', ...HUES.neutral, action: null };
@@ -86,6 +88,9 @@ const splitInviteTokenFromActionURL = (actionURL?: string) => {
   const path = actionURL.trim().replace(/^(?:finnri|ezmoney):\/\//, '/');
   return path.match(/^\/invite\/split\/([^/?#]+)$/)?.[1] ?? null;
 };
+
+/** Where a declined credit request's notification points (finnri-api). */
+const CREDIT_REQUEST_ACTION_URL = '/billing/credit-request';
 
 const RECURRING: Href = { pathname: '/(tabs)/money', params: { segment: 'subscriptions' } };
 
@@ -122,6 +127,7 @@ export function notificationDestination(
   const reviewMonth = monthFromActionURL(url);
   if (reviewMonth) return { pathname: '/monthly-review', params: { month: reviewMonth } };
 
+  if (url === CREDIT_REQUEST_ACTION_URL) return '/credit-request';
   if (isBillingActionURL(url)) return '/billing';
 
   return null;

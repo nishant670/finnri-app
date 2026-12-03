@@ -51,6 +51,9 @@ export function DatePickerProvider({ children }: { children: React.ReactNode }) 
   const [request, setRequest] = useState<Request | null>(null);
   const [pending, setPending] = useState<Date | null>(null);
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
+  // Each request opens a fresh calendar: on the days, not the year grid the
+  // last one was left on.
+  const [openCount, setOpenCount] = useState(0);
   const requestRef = useRef<Request | null>(null);
 
   const finish = useCallback((date: Date | null) => {
@@ -69,6 +72,7 @@ export function DatePickerProvider({ children }: { children: React.ReactNode }) 
       const value = options.value ?? null;
       setPending(value);
       setMonth(startOfMonth(value ?? options.maximumDate ?? new Date()));
+      setOpenCount((count) => count + 1);
       setRequest(next);
     });
   }, []);
@@ -79,6 +83,7 @@ export function DatePickerProvider({ children }: { children: React.ReactNode }) 
     <DatePickerContext.Provider value={contextValue}>
       {children}
       <DatePickerSheet
+        openCount={openCount}
         request={request}
         pending={pending}
         month={month}
@@ -103,6 +108,7 @@ export function useDatePicker(): DatePickerContextValue {
 }
 
 type DatePickerSheetProps = {
+  openCount: number;
   request: Request | null;
   pending: Date | null;
   month: Date;
@@ -113,6 +119,7 @@ type DatePickerSheetProps = {
 };
 
 function DatePickerSheet({
+  openCount,
   request,
   pending,
   month,
@@ -128,7 +135,9 @@ function DatePickerSheet({
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
   // A future-only date (a due date) offers Tomorrow; anything else Yesterday.
-  const futureOnly = Boolean(minimumDate && isDayAllowed(today, minimumDate) && !isDayAllowed(yesterday, minimumDate));
+  const futureOnly = Boolean(
+    minimumDate && isDayAllowed(today, minimumDate) && !isDayAllowed(yesterday, minimumDate)
+  );
   const quickPicks = [
     { label: 'Today', day: today },
     futureOnly ? { label: 'Tomorrow', day: tomorrow } : { label: 'Yesterday', day: yesterday },
@@ -160,7 +169,10 @@ function DatePickerSheet({
                 ]}
                 pressedStyle={styles.pressed}>
                 <ThemedText
-                  style={[styles.chipLabel, { color: colors.text, fontWeight: selected ? '700' : '500' }]}>
+                  style={[
+                    styles.chipLabel,
+                    { color: colors.text, fontWeight: selected ? '700' : '500' },
+                  ]}>
                   {label}
                 </ThemedText>
               </PressableView>
@@ -170,6 +182,7 @@ function DatePickerSheet({
       ) : null}
 
       <CalendarMonth
+        key={openCount}
         value={pending}
         onSelect={onPick}
         month={month}

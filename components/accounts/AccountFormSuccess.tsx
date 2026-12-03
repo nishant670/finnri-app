@@ -17,7 +17,9 @@ type AccountFormSuccessProps = {
   /** P62: saves one missing detail and shows the account as it now is. */
   onSaveDetail?: (item: AccountSetupItem, value: string) => Promise<void>;
   createdAccount: Account | null;
-  handleSetCreatedDefault: () => Promise<void>;
+  handleSetCreatedDefault: (on: boolean) => Promise<void>;
+  /** The account that was the default before this one, if any: off hands it back. */
+  previousDefaultName?: string | null;
   isSaving: boolean;
   name: string;
   resetNewAccountForm: () => void;
@@ -36,6 +38,7 @@ const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four'];
 export function AccountFormSuccess({
   createdAccount,
   handleSetCreatedDefault,
+  previousDefaultName = null,
   isSaving,
   name,
   resetNewAccountForm,
@@ -127,19 +130,22 @@ export function AccountFormSuccess({
               icon="star-outline"
               title="Make it my default account"
               subtitle={
-                createdAccount.is_default
-                  ? 'Used first when a payment could match more than one. Make another account the default to change it.'
-                  : 'Used first when a payment could match more than one'
+                // Two lines fit on a phone, so each state says one thing.
+                !createdAccount.is_default
+                  ? 'Used first when a payment could match more than one'
+                  : previousDefaultName
+                    ? `Turn off to go back to ${previousDefaultName}`
+                    : 'Your only default so far'
               }
               accessory={
                 <HapticSwitch
+                  testID="account-success-default"
                   value={Boolean(createdAccount.is_default)}
-                  // Only ever turned on here: an account stops being the
-                  // default when another one becomes it.
-                  disabled={isSaving || Boolean(createdAccount.is_default)}
-                  onValueChange={(on) => {
-                    if (on) void handleSetCreatedDefault();
-                  }}
+                  // A real switch (2 Dec device pass: it turned on and locked).
+                  // Off hands the default back; with nobody to hand it to, it
+                  // stays on and says why.
+                  disabled={isSaving || (Boolean(createdAccount.is_default) && !previousDefaultName)}
+                  onValueChange={(on) => void handleSetCreatedDefault(on)}
                   accessibilityLabel="Make it my default account"
                 />
               }
