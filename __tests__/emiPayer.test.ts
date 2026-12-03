@@ -23,6 +23,7 @@ import {
   markEMIDuePaid,
   markEMIDueReceived,
   muteEMIRequest,
+  emiPaymentKeyFor,
   newEMIPaymentKey,
   ordinalDay,
   ownerDueRow,
@@ -567,6 +568,17 @@ describe('the API calls', () => {
     const second = newEMIPaymentKey(101);
     expect(first).toMatch(/^emi-due-101-.{8,}$/);
     expect(second).not.toBe(first);
+  });
+
+  it('keeps an unanswered key for its month, and only for its month', () => {
+    const held = emiPaymentKeyFor(null, 101);
+    expect(held.dueId).toBe(101);
+    // The sheet was closed after a send with no answer, then opened again.
+    expect(emiPaymentKeyFor(held, 101)).toBe(held);
+    // Another month is another payment.
+    const other = emiPaymentKeyFor(held, 102);
+    expect(other.dueId).toBe(102);
+    expect(other.key).not.toBe(held.key);
   });
 
   it('records a nudge on the month', async () => {

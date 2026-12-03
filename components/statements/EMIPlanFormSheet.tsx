@@ -58,8 +58,8 @@ export function EMIPlanFormSheet({
   submitting: boolean;
   error: string | null;
   onClose: () => void;
-  /** `payer` is set when a friend is paying the EMI back. */
-  onSubmit: (payload: EMIPlanPayload, payer?: EMIPlanPayerInput) => void;
+  /** `payer` is set when a friend is paying the EMI back; `payerName` is who. */
+  onSubmit: (payload: EMIPlanPayload, payer?: EMIPlanPayerInput, payerName?: string) => void;
 }) {
   const theme = useThemeTokens().colors;
   const sheetBottom = useBottomInset(32);
@@ -224,7 +224,7 @@ export function EMIPlanFormSheet({
         />
         {friendPays ? (
           <View {...reveal.target('payer')}>
-            <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+            <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
               Each month becomes money they owe you, stays out of your spending, and Finnri reminds
               them once they accept. It’s free.
             </TText>
@@ -283,7 +283,8 @@ export function EMIPlanFormSheet({
               friendPays
                 ? (payerInputFromDraft(payerDraft, { cardMonthlyAmount: preview?.monthlyAmount }) ??
                     undefined)
-                : undefined
+                : undefined,
+              friendPays ? payerDraft.friendName : undefined
             )
           }
           className="mt-6 h-14 items-center justify-center rounded-full"

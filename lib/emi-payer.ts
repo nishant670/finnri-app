@@ -425,6 +425,18 @@ export const newEMIPaymentKey = (dueId: number): string => {
   return `emi-due-${dueId}-${random}`;
 };
 
+/** A payment attempt's key, held until a send for that month gets an answer. */
+export type HeldEMIPaymentKey = { dueId: number; key: string };
+
+/**
+ * The key for a payment on `dueId`. A key still held for the same month is
+ * reused: its last send failed without an answer, so the server may have
+ * written it, and closing and reopening the sheet must not turn that retry
+ * into a second payment. Only a send that was answered lets the key go.
+ */
+export const emiPaymentKeyFor = (held: HeldEMIPaymentKey | null, dueId: number): HeldEMIPaymentKey =>
+  held && held.dueId === dueId ? held : { dueId, key: newEMIPaymentKey(dueId) };
+
 /* ------------------------------------------------------------------ *
  * Display helpers
  * ------------------------------------------------------------------ */

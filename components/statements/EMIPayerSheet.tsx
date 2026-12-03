@@ -104,7 +104,7 @@ export function EMIPayerSheet({
           </TText>
           <SheetCloseButton onPress={onClose} />
         </View>
-        <TText className="text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+        <TText className="text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
           {plan.title}
         </TText>
 
@@ -115,7 +115,7 @@ export function EMIPayerSheet({
           showsVerticalScrollIndicator={false}
           bounces={false}
           style={{ flexGrow: 0, flexShrink: 1 }}>
-          <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+          <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
             {current?.status === 'accepted'
               ? 'A change applies from the next month the card bills. They are told what changed.'
               : 'Each month becomes money they owe you and stays out of your spending. Finnri reminds them once they accept. It’s free.'}
@@ -150,7 +150,7 @@ export function EMIPayerSheet({
           ) : (
             <TText
               className="text-base"
-              style={{ fontFamily: Fonts.title, color: canSubmit ? theme.onAccent : '#94A3B8' }}>
+              style={{ fontFamily: Fonts.title, color: canSubmit ? theme.onAccent : theme.muted }}>
               {current ? 'Save changes' : 'Add to this EMI'}
             </TText>
           )}
