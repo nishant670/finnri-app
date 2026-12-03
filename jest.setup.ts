@@ -16,6 +16,16 @@ jest.mock('@expo/vector-icons', () => {
   };
 });
 
+// Importing the real Sentry SDK starts a five-second interval that nothing ever
+// stops, so every suite that reached `lib/crash-reporting` left a timer running
+// in its Jest worker (QA-9). No suite needs the SDK itself: these are the three
+// calls the app makes, and `crashReporting.test.ts` replaces them with its own.
+jest.mock('@sentry/react-native', () => ({
+  init: jest.fn(),
+  setUser: jest.fn(),
+  captureException: jest.fn(),
+}));
+
 // Reanimated pulls in react-native-worklets, which reaches for a native module
 // the moment it is imported and throws under Jest. The library's own `mock`
 // entry re-exports the real index, so it fails the same way.
