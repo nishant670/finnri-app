@@ -93,6 +93,27 @@ describe('PeoplePickerModal', () => {
     await fireEvent.press(screen.getByLabelText('Add the chosen friends'));
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  it('picks one friend for “Who pays this EMI?”: a tap is the choice, with no Save and no phone book', async () => {
+    const { screen, onToggleFriend, onCreateFriend } = await renderPicker({
+      target: { kind: 'payer' },
+      selectedFriendIds: [usha.id],
+    });
+    expect(screen.getByText('Who pays this EMI?')).toBeTruthy();
+    expect(screen.getByText('Your friends')).toBeTruthy();
+    expect(screen.queryByText('From your contacts')).toBeNull();
+    expect(screen.queryByText('Waseem Ahmad')).toBeNull();
+    expect(screen.queryByLabelText('Save group members')).toBeNull();
+    expect(screen.queryByLabelText('Add the chosen friends')).toBeNull();
+    // The friend already chosen is marked, not turned into a removable chip.
+    expect(screen.queryByLabelText('Remove Usha Rani')).toBeNull();
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+
+    await fireEvent.press(screen.getByText('Biwi'));
+    expect(onToggleFriend).toHaveBeenCalledWith(biwi.id);
+    expect(onCreateFriend).not.toHaveBeenCalled();
+  });
 });
 
 describe('the friend page', () => {

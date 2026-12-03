@@ -9,6 +9,7 @@ import { SheetCloseButton } from '@/components/ui/SheetCloseButton';
 import { mixHex } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { categoryTile } from '@/lib/categories';
+import { firstName } from '@/lib/emi-payer';
 import { formatEMIProgress, type EMIPlan } from '@/lib/emi-plans';
 import { formatMoney } from '@/lib/money';
 
@@ -18,7 +19,8 @@ import { formatMoney } from '@/lib/money';
  * recurring payment is. The ⋯ used to go straight to the delete dialog.
  *
  * There is no Edit or Mark paid: the server cannot change a plan once made,
- * and its instalments are paid through the card's bill.
+ * and its instalments are paid through the card's bill. What can change is who
+ * pays it back: "Add a payer" is for a friend's purchase on the user's card.
  */
 export function EMIPlanActionsSheet({
   plan,
@@ -26,12 +28,15 @@ export function EMIPlanActionsSheet({
   onClose,
   onForeclose,
   onDelete,
+  onEditPayer,
 }: {
   plan: EMIPlan;
   visible: boolean;
   onClose: () => void;
   onForeclose: () => void;
   onDelete: () => void;
+  /** Friend's EMI: add the friend paying this back, or change their terms. */
+  onEditPayer?: () => void;
 }) {
   const theme = useThemeTokens();
   const { colors } = theme;
@@ -40,6 +45,10 @@ export function EMIPlanActionsSheet({
     theme.mode
   );
   const active = plan.status === 'active';
+  const payer = plan.payer && plan.payer.status !== 'ended' ? plan.payer : null;
+  // A new payer is for a plan with months still to come; one already there
+  // can have its terms looked at whatever state the plan is in.
+  const showPayerRow = Boolean(onEditPayer) && (active || Boolean(payer));
   const summary = [
     `${formatMoney(plan.monthly_amount)} a month`,
     formatEMIProgress(plan.progress),
@@ -73,12 +82,26 @@ export function EMIPlanActionsSheet({
           </View>
           <SheetCloseButton onPress={onClose} />
         </View>
+        {showPayerRow && onEditPayer ? (
+          <SettingsRow
+            icon="account-plus-outline"
+            title={payer ? 'Change who pays' : 'Add a payer'}
+            subtitle={
+              payer
+                ? `${firstName(payer.friend_name)} pays this EMI back`
+                : 'A friend bought this on your card and pays you back'
+            }
+            accessibilityLabel={payer ? `Change who pays ${plan.title}` : `Add a payer to ${plan.title}`}
+            onPress={run(onEditPayer)}
+          />
+        ) : null}
         {active ? (
           <SettingsRow
             icon="calendar-remove-outline"
             title="Foreclose plan"
             subtitle="Cancels the instalments still to come and frees the limit"
             accessibilityLabel={`Foreclose ${plan.title}`}
+            divider={showPayerRow}
             onPress={run(onForeclose)}
           />
         ) : null}
@@ -88,7 +111,7 @@ export function EMIPlanActionsSheet({
           title="Delete"
           subtitle="Removes the plan and the instalments it created"
           accessibilityLabel={`Delete ${plan.title}`}
-          divider={active}
+          divider={active || showPayerRow}
           onPress={run(onDelete)}
         />
       </View>

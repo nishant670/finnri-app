@@ -1,5 +1,6 @@
 import { API_BASE_URL } from './transactions';
 import { ApiFieldErrors, readApiError } from './api-error';
+import type { EMIPlanPayer } from './emi-payer';
 
 /**
  * Card EMI plans.
@@ -76,6 +77,11 @@ export type EMIPlan = {
     notes?: string;
     installments?: EMIInstallment[];
     progress: EMIPlanProgress;
+    /**
+     * The friend paying this plan back, when there is one (Friend's EMI). Read
+     * it through `withNormalizedPayer` in `lib/emi-payer.ts`.
+     */
+    payer?: EMIPlanPayer | null;
     created_at?: string;
     updated_at?: string;
 };

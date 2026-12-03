@@ -3,14 +3,24 @@ import { cssInterop } from 'nativewind';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
+import { EMIPayerFields } from '@/components/statements/EMIPayerFields';
 import { DateField, SheetInput, SheetLabel } from '@/components/statements/StatementFormSheet';
 import { ThemedText } from '@/components/themed-text';
 import { AnimatedBottomSheet } from '@/components/ui/AnimatedBottomSheet';
 import { useDatePicker } from '@/components/ui/DatePickerProvider';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { RevealScrollView, useScrollRevealController } from '@/components/ui/RevealScrollView';
+import { Segments } from '@/components/ui/Segments';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
+import type { EMIPlanPayerInput } from '@/lib/emi-payer';
+import {
+  emptyPayerDraft,
+  payerDraftProblem,
+  payerInputFromDraft,
+  type EMIPayerDraft,
+} from '@/lib/emi-payer-form';
 import type { EMIPlanPayload } from '@/lib/emi-plans';
 import { formatMoney } from '@/lib/money';
 import { fromISODate, parseAmountInput, toISODate } from '@/lib/statement-dates';
@@ -29,6 +39,11 @@ const TENURE_OPTIONS = [3, 6, 9, 12, 18, 24];
  * figures before they commit, including the one people are surprised by: the
  * full purchase price is held against their limit from day one, not just the
  * monthly instalment.
+ *
+ * "Who pays this EMI?" is for a purchase a friend made on the user's card
+ * (Friend's EMI). Picking Someone else hands the friend's terms to `onSubmit`
+ * beside the plan; the caller creates the plan first, then adds the friend to
+ * it, because the friend is attached to a plan that has to exist.
  */
 export function EMIPlanFormSheet({
   visible,
@@ -43,10 +58,12 @@ export function EMIPlanFormSheet({
   submitting: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (payload: EMIPlanPayload) => void;
+  /** `payer` is set when a friend is paying the EMI back. */
+  onSubmit: (payload: EMIPlanPayload, payer?: EMIPlanPayerInput) => void;
 }) {
   const theme = useThemeTokens().colors;
   const sheetBottom = useBottomInset(32);
+  const reveal = useScrollRevealController();
 
   const [title, setTitle] = useState('');
   const [principal, setPrincipal] = useState('');
@@ -54,6 +71,8 @@ export function EMIPlanFormSheet({
   const [rate, setRate] = useState('');
   const [purchasedOn, setPurchasedOn] = useState('');
   const { pickDate } = useDatePicker();
+  const [whoPays, setWhoPays] = useState<'me' | 'friend'>('me');
+  const [payerDraft, setPayerDraft] = useState<EMIPayerDraft>(emptyPayerDraft);
 
   useEffect(() => {
     if (!visible) return;
@@ -62,6 +81,8 @@ export function EMIPlanFormSheet({
     setTenure(12);
     setRate('');
     setPurchasedOn(toISODate(new Date()));
+    setWhoPays('me');
+    setPayerDraft(emptyPayerDraft());
   }, [visible]);
 
   const principalValue = parseAmountInput(principal);
@@ -73,7 +94,11 @@ export function EMIPlanFormSheet({
     [principalValue, rateValue, tenure]
   );
 
-  const canSubmit = title.trim().length > 0 && principalValue > 0 && !submitting;
+  const friendPays = whoPays === 'friend';
+  // Shown only once a friend is picked: before that the button is simply off.
+  const payerProblem = friendPays && payerDraft.friendId ? payerDraftProblem(payerDraft) : null;
+  const payerReady = !friendPays || (payerDraft.friendId !== null && !payerProblem);
+  const canSubmit = title.trim().length > 0 && principalValue > 0 && payerReady && !submitting;
 
   return (
     <AnimatedBottomSheet visible={visible} onClose={onClose} avoidKeyboard>
@@ -84,7 +109,14 @@ export function EMIPlanFormSheet({
          * fields read as though they belonged to the page underneath.
          */
         className="rounded-t-[28px] border px-6 pt-5"
-        style={{ backgroundColor: theme.card, borderColor: theme.border, paddingBottom: sheetBottom }}>
+        style={{
+          backgroundColor: theme.card,
+          borderColor: theme.border,
+          paddingBottom: sheetBottom,
+          // With the friend's fields open the form is taller than a phone
+          // with its keyboard up, so the fields scroll and the button stays.
+          flexShrink: 1,
+        }}>
         <View className="mb-4 flex-row items-center justify-between">
           <TText className="text-xl" style={{ fontFamily: Fonts.title, color: theme.text }}>
             Split into EMI
@@ -105,6 +137,12 @@ export function EMIPlanFormSheet({
 
         {error && <ErrorBanner message={error} style={{ marginTop: 12 }} />}
 
+        <RevealScrollView
+          reveal={reveal}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          style={{ flexGrow: 0, flexShrink: 1 }}>
         <SheetLabel>What did you buy?</SheetLabel>
         <SheetInput
           value={title}
@@ -171,6 +209,40 @@ export function EMIPlanFormSheet({
           }}
         />
 
+        <SheetLabel>Who pays this EMI?</SheetLabel>
+        <Segments
+          active={whoPays}
+          options={[
+            { key: 'me', label: 'Me' },
+            { key: 'friend', label: 'Someone else', testID: 'emi-payer-someone-else' },
+          ]}
+          onChange={(next) => {
+            // The friend's fields open under the fold: go to them.
+            if (next === 'friend') reveal.expect('payer', { align: 'top' });
+            setWhoPays(next);
+          }}
+        />
+        {friendPays ? (
+          <View {...reveal.target('payer')}>
+            <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+              Each month becomes money they owe you, stays out of your spending, and Finnri reminds
+              them once they accept. It’s free.
+            </TText>
+            <EMIPayerFields
+              draft={payerDraft}
+              onChange={setPayerDraft}
+              cardMonthlyAmount={preview?.monthlyAmount}
+            />
+            {payerProblem ? (
+              <TText
+                className="mt-3 text-xs"
+                accessibilityLiveRegion="polite"
+                style={{ fontFamily: Fonts.body, color: theme.negative }}>
+                {payerProblem}
+              </TText>
+            ) : null}
+          </View>
+        ) : null}
 
         {preview && (
           <View
@@ -194,18 +266,25 @@ export function EMIPlanFormSheet({
             </TText>
           </View>
         )}
+        </RevealScrollView>
 
         <Pressable
           accessibilityRole="button"
           disabled={!canSubmit}
           onPress={() =>
-            onSubmit({
-              title: title.trim(),
-              principal: principalValue,
-              annual_rate_pct: rateValue,
-              tenure_months: tenure,
-              purchased_on: purchasedOn,
-            })
+            onSubmit(
+              {
+                title: title.trim(),
+                principal: principalValue,
+                annual_rate_pct: rateValue,
+                tenure_months: tenure,
+                purchased_on: purchasedOn,
+              },
+              friendPays
+                ? (payerInputFromDraft(payerDraft, { cardMonthlyAmount: preview?.monthlyAmount }) ??
+                    undefined)
+                : undefined
+            )
           }
           className="mt-6 h-14 items-center justify-center rounded-full"
           style={{ backgroundColor: canSubmit ? theme.accent : theme.secondary }}>

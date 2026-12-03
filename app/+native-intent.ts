@@ -15,6 +15,10 @@
  * destination. `expo-auth-session` still receives it — this only filters what
  * the router does with it.
  *
+ * A friend's-EMI link names one month as `…/dues/<id>`. That month has no
+ * screen of its own: it opens the EMI's screen with the month picked out, so
+ * the tail is turned into a `due` parameter here.
+ *
  * Everything else, `finnri://` split-group invites included, passes through
  * untouched.
  */
@@ -22,6 +26,12 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
   try {
     if (path.includes('oauth2redirect')) {
       return null;
+    }
+    const emiMonth = path.match(
+      /^(.*\/(?:split\/emi-requests|emi-plans)\/\d+)\/dues\/(\d+)\/?(?:[?#].*)?$/
+    );
+    if (emiMonth) {
+      return `${emiMonth[1]}?due=${emiMonth[2]}`;
     }
   } catch {
     // A malformed URL is not worth crashing a cold start over; let the router

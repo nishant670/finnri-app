@@ -2,6 +2,7 @@ import { release1_1 } from './1.1';
 import { release1_2 } from './1.2';
 import { release1_3 } from './1.3';
 import { release1_4 } from './1.4';
+import { release1_5 } from './1.5';
 import type { WhatsNewRelease } from './types';
 
 export type { WhatsNewItem, WhatsNewKind, WhatsNewPreview, WhatsNewRelease } from './types';
@@ -13,7 +14,13 @@ export type { WhatsNewItem, WhatsNewKind, WhatsNewPreview, WhatsNewRelease } fro
  * list. `scripts/publish-release-notes` sends the same file to the API, which
  * is how older builds learn what is coming.
  */
-export const BUNDLED_RELEASES: readonly WhatsNewRelease[] = [release1_4, release1_3, release1_2, release1_1];
+export const BUNDLED_RELEASES: readonly WhatsNewRelease[] = [
+  release1_5,
+  release1_4,
+  release1_3,
+  release1_2,
+  release1_1,
+];
 
 export const findBundledRelease = (versionCode: number) =>
   BUNDLED_RELEASES.find((release) => release.versionCode === versionCode) ?? null;

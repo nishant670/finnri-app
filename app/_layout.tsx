@@ -29,7 +29,13 @@ import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
-import { isNewPushTap, markAppOpen, openPushDestination, pushTapDestination } from '@/lib/push-tap';
+import {
+  isNewPushTap,
+  markAppOpen,
+  markPushTapRead,
+  openPushDestination,
+  pushTapDestination,
+} from '@/lib/push-tap';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -208,6 +214,9 @@ export default function RootLayout() {
       const { identifier, content } = response.notification.request;
       if (!isNewPushTap(identifier)) return;
       openPushDestination(pushTapDestination(content.data), (destination) => router.push(destination));
+      // Tapping a friend's-EMI reminder is seeing it: its row is marked read,
+      // which is what the plan's owner is shown as "Seen".
+      void markPushTapRead(token, content.data).catch(() => undefined);
     };
     void Promise.all([import('expo-notifications'), import('@/lib/push-notifications')])
       .then(([Notifications, { registerForPushNotifications, takeLaunchPushResponse }]) => {
@@ -312,6 +321,7 @@ export default function RootLayout() {
         <Stack.Screen name="statements/review" />
         <Stack.Screen name="statements/[id]" />
         <Stack.Screen name="emi-plans/[id]" />
+        <Stack.Screen name="split/emi-requests/[id]" />
         <Stack.Screen name="auth" options={{ gestureEnabled: false, animation: 'fade' }} />
         <Stack.Screen name="transactions/index" />
         <Stack.Screen name="events/index" />

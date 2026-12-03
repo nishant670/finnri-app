@@ -1,6 +1,7 @@
 import type { Href } from 'expo-router';
 
 import { notificationDestination } from './notification-kinds';
+import { fetchNotifications, markNotificationRead, type AppNotification } from './notifications';
 
 /**
  * Where tapping a push goes: the same screen as tapping that notification in
@@ -55,4 +56,46 @@ export const markAppOpen = (open?: OpenDestination) => {
   const destination = heldDestination;
   heldDestination = null;
   if (destination) open?.(destination);
+};
+
+/**
+ * Pushes whose tap counts as reading the notification. Friend's EMI tells the
+ * plan's owner whether a reminder was seen, and tapping the push is seeing it.
+ */
+const READ_ON_TAP_PREFIX = 'split.emi.';
+
+type ReadOnTapDeps = {
+  fetchUnread: (token: string) => Promise<{ notifications: AppNotification[] }>;
+  markRead: (token: string, id: number) => Promise<unknown>;
+};
+
+const defaultReadOnTapDeps: ReadOnTapDeps = {
+  fetchUnread: (token) => fetchNotifications(token, 'unread'),
+  markRead: markNotificationRead,
+};
+
+/**
+ * Marks the tapped push's notification read.
+ *
+ * A push carries the notification's type and link but not its id, so the row
+ * is found among the unread ones by those two. Every reminder for one month of
+ * an EMI shares a link, and a tap on any of them has seen that month's ask, so
+ * all the matching rows are marked. Returns how many were.
+ */
+export const markPushTapRead = async (
+  token: string | null | undefined,
+  data: unknown,
+  deps: ReadOnTapDeps = defaultReadOnTapDeps
+): Promise<number> => {
+  const payload = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const type = typeof payload.type === 'string' ? payload.type : '';
+  const actionURL = typeof payload.action_url === 'string' ? payload.action_url : '';
+  if (!token || !actionURL || !type.startsWith(READ_ON_TAP_PREFIX)) return 0;
+
+  const { notifications } = await deps.fetchUnread(token);
+  const tapped = notifications.filter(
+    (notification) => notification.type === type && notification.action_url === actionURL
+  );
+  await Promise.all(tapped.map((notification) => deps.markRead(token, notification.id)));
+  return tapped.length;
 };
