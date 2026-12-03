@@ -1,10 +1,11 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
-import { Dimensions, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { Dimensions, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { AnimatedBottomSheet } from '@/components/ui/AnimatedBottomSheet';
 import { PrimaryButton } from '@/components/ui/Button';
+import { CalendarMonth, startOfMonth } from '@/components/ui/CalendarMonth';
 import { PickerOptionList } from '@/components/ui/PickerSheet';
 import { PressableView } from '@/components/ui/PressableView';
 import { SheetCloseButton } from '@/components/ui/SheetCloseButton';
@@ -15,12 +16,7 @@ import { haptics } from '@/lib/haptics';
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export type PeriodPreset =
-  | 'this_month'
-  | 'last_month'
-  | 'last_7_days'
-  | 'last_30_days'
-  | 'last_3_months'
-  | 'custom';
+  'this_month' | 'last_month' | 'last_7_days' | 'last_30_days' | 'last_3_months' | 'custom';
 
 export interface DateRange {
   start: Date | null;
@@ -189,7 +185,12 @@ function PresetsView({
         <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
       </PressableView>
 
-      <PrimaryButton label="Apply" onPress={onApply} disabled={!selectedPreset} style={styles.apply} />
+      <PrimaryButton
+        label="Apply"
+        onPress={onApply}
+        disabled={!selectedPreset}
+        style={styles.apply}
+      />
     </View>
   );
 }
@@ -215,12 +216,13 @@ function CustomRangeView({
   onConfirm: () => void;
 }) {
   const { colors } = useThemeTokens();
-  const months = useMemo(() => {
-    const now = new Date();
-    const m1 = new Date(now.getFullYear(), now.getMonth(), 1);
-    const m2 = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    return [m1, m2];
-  }, []);
+  // One month at a time, in the app's one calendar, so any past month (or
+  // year, through its month/year grid) can be reached. It used to list only
+  // this month and next, so a range in the past could not be chosen at all.
+  const [month, setMonth] = useState(() => startOfMonth(start ?? new Date()));
+  const today = new Date();
+  // Insights reads what was logged; next month is as far ahead as it ever went.
+  const latestDay = new Date(today.getFullYear(), today.getMonth() + 2, 0);
 
   const handleDatePress = (date: Date) => {
     if (!start || (start && end)) {
@@ -278,11 +280,17 @@ function CustomRangeView({
         ))}
       </View>
 
-      <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-        {months.map((m, idx) => (
-          <CalendarMonth key={idx} monthDate={m} start={start} end={end} onPress={handleDatePress} />
-        ))}
-      </ScrollView>
+      <View style={{ flex: 1 }}>
+        <CalendarMonth
+          value={null}
+          range={{ start, end }}
+          onSelect={handleDatePress}
+          month={month}
+          onMonthChange={setMonth}
+          maximumDate={latestDay}
+          testIDPrefix="period-picker-day"
+        />
+      </View>
 
       <PrimaryButton
         label="Confirm"
@@ -290,81 +298,6 @@ function CustomRangeView({
         disabled={!start || !end}
         style={styles.apply}
       />
-    </View>
-  );
-}
-
-function CalendarMonth({
-  monthDate,
-  start,
-  end,
-  onPress,
-}: {
-  monthDate: Date;
-  start: Date | null;
-  end: Date | null;
-  onPress: (date: Date) => void;
-}) {
-  const { colors } = useThemeTokens();
-  const days = useMemo(() => {
-    const year = monthDate.getFullYear();
-    const month = monthDate.getMonth();
-    const firstDay = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-    const arr: (Date | null)[] = [];
-    for (let i = 0; i < firstDay; i++) arr.push(null);
-    for (let i = 1; i <= daysInMonth; i++) arr.push(new Date(year, month, i));
-    return arr;
-  }, [monthDate]);
-
-  const monthName = monthDate.toLocaleString('default', { month: 'long', year: 'numeric' });
-
-  return (
-    <View style={styles.monthContainer}>
-      <ThemedText style={[styles.monthName, { color: colors.text }]}>{monthName}</ThemedText>
-      <View style={styles.weekLabels}>
-        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, index) => (
-          <ThemedText key={`${d}-${index}`} tone="muted" style={styles.weekLabel}>
-            {d}
-          </ThemedText>
-        ))}
-      </View>
-      <View style={styles.daysGrid}>
-        {days.map((d, idx) => {
-          if (!d) return <View key={idx} style={styles.dayCell} />;
-
-          const isStart = Boolean(start && d.toDateString() === start.toDateString());
-          const isEnd = Boolean(end && d.toDateString() === end.toDateString());
-          const isInRange = Boolean(start && end && d > start && d < end);
-
-          return (
-            <Pressable
-              key={idx}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isStart || isEnd }}
-              accessibilityLabel={d.toDateString()}
-              style={styles.dayCell}
-              onPress={() => onPress(d)}>
-              <View
-                style={[
-                  styles.dayDot,
-                  (isStart || isEnd) && { backgroundColor: colors.accent },
-                  isInRange && { backgroundColor: colors.selectedFill },
-                ]}>
-                <ThemedText
-                  style={[
-                    styles.dayText,
-                    { color: isStart || isEnd ? colors.onAccent : colors.text },
-                    (isStart || isEnd) && { fontWeight: '700' },
-                  ]}>
-                  {d.getDate()}
-                </ThemedText>
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
     </View>
   );
 }
@@ -450,46 +383,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
     fontWeight: '600',
-  },
-  monthContainer: {
-    marginBottom: 20,
-  },
-  monthName: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  weekLabels: {
-    flexDirection: 'row',
-    marginBottom: 4,
-  },
-  weekLabel: {
-    width: `${100 / 7}%`,
-    fontSize: 12,
-    lineHeight: 16,
-    textAlign: 'center',
-  },
-  daysGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  dayCell: {
-    width: `${100 / 7}%`,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayDot: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayText: {
-    fontSize: 15,
-    lineHeight: 20,
   },
   pressed: {
     opacity: 0.7,

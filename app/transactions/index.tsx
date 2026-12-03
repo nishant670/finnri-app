@@ -130,6 +130,7 @@ export default function TransactionsScreen() {
     event_id: routeEventIdParam,
     pickFor: pickForParam,
     compose: composeParam,
+    export: exportParam,
   } = useLocalSearchParams<{
     accountId?: string;
     /**
@@ -137,6 +138,8 @@ export default function TransactionsScreen() {
      * there is one (P61: "Add a transaction" on an account's page).
      */
     compose?: string;
+    /** "1" opens the Export sheet (P38: Profile's "Export your data"). */
+    export?: string;
     review?: string;
     start_date?: string;
     end_date?: string;
@@ -570,6 +573,16 @@ export default function TransactionsScreen() {
       }));
     }
   }, [accounts, accountsLoaded, composeParam, openAdd, routeAccountId]);
+
+  // Profile's "Export your data" lands here with every transaction in view,
+  // so the sheet's count is the whole ledger. Opened once per visit.
+  const exportFromRoute = useRef(false);
+  useEffect(() => {
+    if (exportParam !== '1' || exportFromRoute.current) return;
+    exportFromRoute.current = true;
+    setExportError(null);
+    setIsExportOpen(true);
+  }, [exportParam]);
 
   const offerBudgetAlert = useCallback(
     async (budgetNotificationIds: Set<number>) => {

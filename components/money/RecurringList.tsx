@@ -14,12 +14,16 @@ import { mixHex } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { formatMoney } from '@/lib/money';
 import {
+  cardEMILeft,
   isIncomeKind,
   kindOf,
+  loanLeft,
+  loanNeedsDetails,
   recurringKindMeta,
   recurringKinds,
   type RecurringCardEMI,
   type RecurringFilter,
+  type RecurringLeft,
   type RecurringSummary,
 } from '@/lib/recurring';
 import { currentPaymentPeriod, intervalLabel, reminderLabel } from '@/lib/subscription-form';
@@ -158,14 +162,76 @@ export function RecurringKindChips({
   );
 }
 
+/**
+ * The catalogue as one tile per kind (2 Dec device pass): how many there are
+ * and what they come to a month. A tile opens its kind's list. Listing every
+ * payment here as well repeated what Bills & dues already shows above.
+ */
+export function RecurringKindTiles({
+  summary,
+  counts,
+  onOpen,
+}: {
+  summary: RecurringSummary;
+  /** Live items per kind; a kind with none gets no tile. */
+  counts: Partial<Record<RecurringKind, number>>;
+  onOpen: (kind: RecurringKind) => void;
+}) {
+  const theme = useThemeTokens();
+  const { colors } = theme;
+  const kinds = recurringKinds.filter((kind) => (counts[kind] ?? 0) > 0);
+  if (kinds.length === 0) return null;
+  return (
+    <View style={styles.tiles}>
+      {kinds.map((kind) => {
+        const visual = recurringVisuals[kind];
+        const tile = categoryTile({ color: visual.hue, bgColor: mixHex('#FFFFFF', visual.hue, 0.14) }, theme.mode);
+        const total = recurringKindTotal(summary, kind);
+        const count = counts[kind] ?? 0;
+        const figure = total > 0 ? `${formatMoney(total)} a month` : '';
+        return (
+          <PressableView
+            key={kind}
+            testID={`recurring-kind-${kind}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${recurringKindMeta[kind].plural}, ${count}${figure ? `, ${figure}` : ''}`}
+            onPress={() => onOpen(kind)}
+            style={[styles.kindTile, { backgroundColor: colors.card, borderColor: colors.border }]}
+            pressedStyle={styles.pressed}>
+            <View style={styles.kindTileHead}>
+              <View style={[styles.kindTileIcon, { backgroundColor: tile.background }]}>
+                <MaterialCommunityIcons name={visual.icon} size={16} color={tile.foreground} />
+              </View>
+              <ThemedText tone="muted" style={styles.caption}>
+                {count}
+              </ThemedText>
+            </View>
+            <ThemedText numberOfLines={1} style={[styles.kindTileTitle, { color: colors.text }]}>
+              {recurringKindMeta[kind].plural}
+            </ThemedText>
+            <ThemedText
+              numberOfLines={1}
+              style={[styles.caption, { color: isIncomeKind(kind) ? colors.positive : colors.muted }]}>
+              {figure || 'Open'}
+            </ThemedText>
+          </PressableView>
+        );
+      })}
+    </View>
+  );
+}
+
 /** A kind's heading over its card, with what it commits a month to. */
 export function RecurringSection({
   title,
   total,
+  onAdd,
   children,
 }: {
   title: string;
   total?: string;
+  /** A kind's own list has its Add here: the summary card and its Add are on "All". */
+  onAdd?: () => void;
   children: ReactNode;
 }) {
   const { colors } = useThemeTokens();
@@ -175,11 +241,25 @@ export function RecurringSection({
         <ThemedText accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>
           {title}
         </ThemedText>
-        {total ? (
-          <ThemedText tone="muted" style={styles.caption}>
-            {total}
-          </ThemedText>
-        ) : null}
+        <View style={styles.sectionTail}>
+          {total ? (
+            <ThemedText tone="muted" style={styles.caption}>
+              {total}
+            </ThemedText>
+          ) : null}
+          {onAdd ? (
+            <PressableView
+              testID="recurring-section-add"
+              accessibilityRole="button"
+              accessibilityLabel={`Add to ${title}`}
+              onPress={onAdd}
+              style={[styles.addPill, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
+              pressedStyle={styles.pressed}>
+              <MaterialCommunityIcons name="plus" size={18} color={colors.text} />
+              <ThemedText style={[styles.addLabel, { color: colors.text }]}>Add</ThemedText>
+            </PressableView>
+          ) : null}
+        </View>
       </View>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>{children}</View>
     </View>
@@ -206,6 +286,7 @@ function RecurringRowFrame({
   testID,
   accessibilityLabel,
   children,
+  footer,
 }: {
   hue: string;
   icon: IconName;
@@ -220,6 +301,11 @@ function RecurringRowFrame({
   testID?: string;
   accessibilityLabel: string;
   children?: ReactNode;
+  /**
+   * A control of its own under the row (P76's "Add loan details"), kept out
+   * of the row's button so a screen reader can reach it.
+   */
+  footer?: ReactNode;
 }) {
   const theme = useThemeTokens();
   const { colors } = theme;
@@ -233,44 +319,76 @@ function RecurringRowFrame({
           ? colors.positive
           : colors.muted;
   return (
-    <PressableView
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
-      style={[styles.row, divider && { borderTopWidth: 1, borderTopColor: colors.border }]}
-      pressedStyle={styles.pressed}>
-      <View style={[styles.tile, { backgroundColor: tile.background }]}>
-        <MaterialCommunityIcons name={icon} size={18} color={tile.foreground} />
-      </View>
-      <View style={styles.flex}>
-        <View style={styles.titleLine}>
-          <ThemedText numberOfLines={1} style={[styles.rowTitle, { color: colors.text }]}>
-            {title}
-          </ThemedText>
-          <ThemedText style={[styles.rowAmount, { color: colors.text }]}>{amount}</ThemedText>
+    <View style={divider ? { borderTopWidth: 1, borderTopColor: colors.border } : undefined}>
+      <PressableView
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={onPress}
+        style={[styles.row, footer ? styles.rowWithFooter : null]}
+        pressedStyle={styles.pressed}>
+        <View style={[styles.tile, { backgroundColor: tile.background }]}>
+          <MaterialCommunityIcons name={icon} size={18} color={tile.foreground} />
         </View>
-        <View style={styles.metaLine}>
-          <ThemedText tone="muted" numberOfLines={1} style={[styles.caption, styles.flex]}>
-            {meta}
-          </ThemedText>
-          {due ? (
-            <View style={styles.due}>
-              {dueIcon ? <MaterialCommunityIcons name={dueIcon} size={12} color={dueColor} /> : null}
-              <ThemedText style={[styles.caption, { color: dueColor, fontWeight: dueTone === 'muted' ? '400' : '600' }]}>
-                {due}
-              </ThemedText>
-            </View>
-          ) : null}
+        <View style={styles.flex}>
+          <View style={styles.titleLine}>
+            <ThemedText numberOfLines={1} style={[styles.rowTitle, { color: colors.text }]}>
+              {title}
+            </ThemedText>
+            <ThemedText style={[styles.rowAmount, { color: colors.text }]}>{amount}</ThemedText>
+          </View>
+          <View style={styles.metaLine}>
+            <ThemedText tone="muted" numberOfLines={1} style={[styles.caption, styles.flex]}>
+              {meta}
+            </ThemedText>
+            {due ? (
+              <View style={styles.due}>
+                {dueIcon ? <MaterialCommunityIcons name={dueIcon} size={12} color={dueColor} /> : null}
+                <ThemedText style={[styles.caption, { color: dueColor, fontWeight: dueTone === 'muted' ? '400' : '600' }]}>
+                  {due}
+                </ThemedText>
+              </View>
+            ) : null}
+          </View>
+          {children}
         </View>
-        {children}
-      </View>
-    </PressableView>
+      </PressableView>
+      {footer ? <View style={styles.rowFooter}>{footer}</View> : null}
+    </View>
   );
 }
 
 /** Paid of total, as a bar in the positive colour and the words under it. */
-function Progress({ paid, total, testID }: { paid: number; total: number; testID?: string }) {
+/**
+ * When the last payment falls: "9 Feb" inside the coming year, "Feb 2028"
+ * beyond it, so a long loan never reads as ending this season.
+ */
+export const formatLastPayment = (iso?: string, today = new Date()) => {
+  const match = iso?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return '';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const yearOut = new Date(today.getFullYear() + 1, today.getMonth(), 1);
+  return date < yearOut ? formatRecurringDay(iso) : formatMonthYear(iso);
+};
+
+/** P76: "₹45,012 to go, ends 9 Feb", or "last one 16 Nov" when one is left. */
+export const describeLeft = (left: RecurringLeft) => {
+  const end = formatLastPayment(left.lastDate);
+  if (left.remaining === 1) return end ? `last one ${end}` : `${formatMoney(left.toGo)} to go`;
+  return end ? `${formatMoney(left.toGo)} to go, ends ${end}` : `${formatMoney(left.toGo)} to go`;
+};
+
+function Progress({
+  paid,
+  total,
+  left,
+  testID,
+}: {
+  paid: number;
+  total: number;
+  left?: RecurringLeft | null;
+  testID?: string;
+}) {
   const { colors } = useThemeTokens();
   const share = total > 0 ? Math.max(0, Math.min(1, paid / total)) : 0;
   const done = total > 0 && paid >= total;
@@ -283,7 +401,9 @@ function Progress({ paid, total, testID }: { paid: number; total: number; testID
         />
       </View>
       <ThemedText tone="muted" style={styles.caption}>
-        {done ? `All ${total} payments done` : `${paid} of ${total} paid · ${total - paid} left`}
+        {done
+          ? `All ${total} payments done`
+          : `${paid} of ${total} paid · ${total - paid} left${left ? ` · ${describeLeft(left)}` : ''}`}
       </ThemedText>
     </View>
   );
@@ -324,10 +444,13 @@ export function RecurringRow({
   item,
   divider,
   onPress,
+  onAddDetails,
 }: {
   item: Subscription;
   divider: boolean;
   onPress: () => void;
+  /** A loan saved without its instalments asks for them here (P76). */
+  onAddDetails?: () => void;
 }) {
   const { colors } = useThemeTokens();
   const kind = kindOf(item);
@@ -336,15 +459,8 @@ export function RecurringRow({
   const total = item.total_instalments ?? item.schedule?.total_instalments ?? 0;
   const paid = item.instalments_paid ?? item.schedule?.instalments_paid ?? 0;
   const schedule = item.schedule;
-  const loanLeft =
-    kind === 'loan' && schedule && !schedule.completed
-      ? [
-          schedule.outstanding_principal != null ? `${formatMoney(schedule.outstanding_principal)} left` : null,
-          schedule.end_date ? `ends ${formatMonthYear(schedule.end_date)}` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : '';
+  const left = loanLeft(item);
+  const needsDetails = Boolean(onAddDetails) && loanNeedsDetails(item);
 
   return (
     <RecurringRowFrame
@@ -358,12 +474,26 @@ export function RecurringRow({
       dueIcon={due.icon}
       divider={divider}
       accessibilityLabel={`${item.name}, ${formatMoney(item.amount)}. ${due.label}. Opens its actions`}
-      onPress={onPress}>
-      {kind === 'loan' && total > 0 ? <Progress paid={paid} total={total} testID="recurring-loan-progress" /> : null}
-      {loanLeft ? (
-        <ThemedText tone="muted" style={styles.caption}>
-          {loanLeft}
-        </ThemedText>
+      onPress={onPress}
+      footer={
+        needsDetails ? (
+          <PressableView
+            testID="recurring-add-loan-details"
+            accessibilityRole="button"
+            accessibilityLabel={`Add loan details for ${item.name} to see what's left`}
+            onPress={onAddDetails}
+            style={styles.detailsLink}
+            pressedStyle={styles.pressed}>
+            <ThemedText style={[styles.caption, styles.detailsLabel, { color: colors.text }]}>Add loan details</ThemedText>
+            <ThemedText tone="muted" style={styles.caption}>
+              {' '}
+              to see what&apos;s left
+            </ThemedText>
+          </PressableView>
+        ) : undefined
+      }>
+      {kind === 'loan' && total > 0 ? (
+        <Progress paid={paid} total={total} left={left} testID="recurring-loan-progress" />
       ) : null}
       {kind === 'investment' && schedule?.invested_so_far ? (
         <ThemedText testID="recurring-invested" tone="muted" style={[styles.caption, styles.gapTop]}>
@@ -407,7 +537,7 @@ export function CardEMIRow({
       divider={divider}
       accessibilityLabel={`${emi.title}, card EMI. Opens the plan`}
       onPress={onPress}>
-      <Progress paid={emi.instalments_paid} total={emi.total_instalments} />
+      <Progress paid={emi.instalments_paid} total={emi.total_instalments} left={cardEMILeft(emi)} />
     </RecurringRowFrame>
   );
 }
@@ -608,6 +738,39 @@ const styles = StyleSheet.create({
   gapTop: {
     marginTop: 4,
   },
+  tiles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 12,
+    marginHorizontal: SCREEN_GUTTER,
+  },
+  kindTile: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    gap: 2,
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 16,
+  },
+  kindTileHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  kindTileIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kindTileTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
   chipScroll: {
     flexGrow: 0,
     marginTop: 12,
@@ -627,9 +790,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  sectionTail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   sectionHead: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 6,
     marginBottom: 8,
@@ -639,6 +807,25 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
     fontWeight: '700',
+  },
+  detailsLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    minHeight: 32,
+  },
+  detailsLabel: {
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+  },
+  rowWithFooter: {
+    paddingBottom: 2,
+  },
+  // Lines up with the row's text: padding 14 + tile 36 + gap 12.
+  rowFooter: {
+    paddingLeft: 62,
+    paddingRight: 14,
+    paddingBottom: 8,
   },
   card: {
     marginHorizontal: SCREEN_GUTTER,
