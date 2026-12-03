@@ -131,6 +131,13 @@ const cancelWithin = (token: string, key: string) =>
 const wasCancelled = (error: unknown) =>
   error instanceof ApiError && error.status === 409 && error.code === 'entry_key_cancelled';
 
+/**
+ * The server had this save, and the person has since deleted the entry. Its
+ * rows are done with; saving them again would bring the money back.
+ */
+const wasDeleted = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 && error.code === 'entry_deleted';
+
 /** How many cancelled keys one send steps past before giving up. */
 const MAX_KEY_GENERATIONS = 20;
 
@@ -197,6 +204,8 @@ export const sendTraySave = async ({
       });
       break;
     } catch (error) {
+      // Settled, like a save: the rows leave the tray (see `wasDeleted`).
+      if (!sending.progress.entry && wasDeleted(error)) break;
       if (!sending.progress.entry && wasCancelled(error) && generation <= MAX_KEY_GENERATIONS) {
         // This key can never save anything, so the same request takes the next.
         sending.idempotencyKey = `${batchId}-${sending.key}~${generation}`;
@@ -211,6 +220,10 @@ export const sendTraySave = async ({
           const settled = await cancelWithin(token, sending.idempotencyKey);
           if (settled.state === 'saved') markEntrySaved(sending, settled.entry);
           if (settled.state === 'cancelled') forget();
+          if (settled.state === 'deleted') {
+            forget();
+            onSaved(sending);
+          }
         }
         await persist();
       }
@@ -281,9 +294,10 @@ type FinishDialog = {
  */
 const settleByCancelling = async (
   saves: UnconfirmedSave[],
-  { token, unconfirmed, persist }: Omit<SendTraySaveOptions, 'request' | 'confirmDuplicate'>
+  { token, unconfirmed, persist, onSaved }: Omit<SendTraySaveOptions, 'request' | 'confirmDuplicate'>
 ) => {
   let unsure = false;
+  const deleted: UnconfirmedSave[] = [];
   for (const sent of saves) {
     if (sent.progress.entry) continue;
     const settled = await cancelWithin(token, sent.idempotencyKey);
@@ -291,12 +305,16 @@ const settleByCancelling = async (
       markEntrySaved(sent, settled.entry);
     } else if (settled.state === 'cancelled') {
       unconfirmed.current = unconfirmed.current.filter((other) => other.key !== sent.key);
+    } else if (settled.state === 'deleted') {
+      unconfirmed.current = unconfirmed.current.filter((other) => other.key !== sent.key);
+      onSaved(sent);
+      deleted.push(sent);
     } else {
       unsure = true;
     }
   }
   await persist();
-  return unsure;
+  return { unsure, deleted };
 };
 
 /**
@@ -319,10 +337,20 @@ export const finishBeforeSaving = async ({
   if (inTheWay.length === 0) return 'clear';
   const { token } = options;
   if (!token) throw new Error('Please sign in again before saving.');
-  const unsure = await settleByCancelling(inTheWay, { ...options, token });
+  const { unsure, deleted } = await settleByCancelling(inTheWay, { ...options, token });
   const earlier = inTheWay.filter((sent) =>
     options.unconfirmed.current.some((other) => other.key === sent.key)
   );
+  if (deleted.length > 0) {
+    // Its rows are settled, so what was planned is out of date: sending it
+    // would save that money again.
+    await dialog.alert({
+      title: 'Deleted since',
+      message: `${rupeesIn(deleted)} was saved earlier and then deleted, so it wasn't saved again.`,
+      tone: 'info',
+    });
+    if (earlier.length === 0) return 'finished';
+  }
   if (earlier.length === 0) return 'clear';
   if (unsure && !(await dialog.confirm(describeFinishFirst(earlier)))) return 'declined';
   const stepMissed = await finishEarlierSaves(earlier, { ...options, token });

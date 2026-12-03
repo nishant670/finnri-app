@@ -139,9 +139,14 @@ const twoWays = () => [
 
 type UI = Awaited<ReturnType<typeof render>>;
 
+/**
+ * Lets the tray finish what a press started. The screen's own pauses (the
+ * saved-row fold, the Undo window) run on Jest's clock, so "900 ms later" costs
+ * no real time; promises in between are still awaited for real.
+ */
 const settle = async (ms = 900) => {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    await jest.advanceTimersByTimeAsync(ms);
   });
 };
 
@@ -190,6 +195,7 @@ const saveWhatIsLeft = async (ui: UI) => {
 };
 
 beforeEach(async () => {
+  jest.useFakeTimers({ doNotFake: ['Date', 'performance'] });
   await AsyncStorage.clear();
   ledger.reset();
   global.fetch = ledger.fetch as unknown as typeof fetch;
@@ -199,6 +205,10 @@ beforeEach(async () => {
   mockForm.edit = {};
   mockForm.error = null;
   resetAnalyticsForTest();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 jest.setTimeout(30000);
