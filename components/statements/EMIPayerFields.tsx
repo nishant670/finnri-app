@@ -71,7 +71,7 @@ export function EMIPayerFields({
         <TText
           className="min-w-0 flex-1 text-base"
           numberOfLines={1}
-          style={{ fontFamily: Fonts.body, color: draft.friendName ? theme.text : '#AAB7C6' }}>
+          style={{ fontFamily: Fonts.body, color: draft.friendName ? theme.text : theme.muted }}>
           {draft.friendName || 'Pick a friend'}
         </TText>
         {friendLocked ? null : (

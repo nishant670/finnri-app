@@ -95,7 +95,7 @@ export function EMIPaymentSheet({
           </TText>
           <SheetCloseButton onPress={onClose} />
         </View>
-        <TText className="text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+        <TText className="text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
           {shown?.label}
         </TText>
 
@@ -114,7 +114,7 @@ export function EMIPaymentSheet({
           className="mb-2 mt-4 text-xs uppercase"
           style={{
             fontFamily: Fonts.title,
-            color: modeMissing ? theme.negative : '#8EA0B8',
+            color: modeMissing ? theme.negative : theme.muted,
             letterSpacing: 1.1,
           }}>
           How was it paid?
@@ -143,7 +143,7 @@ export function EMIPaymentSheet({
           </View>
         ) : null}
 
-        <TText className="mt-4 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+        <TText className="mt-4 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
           {side === 'payer'
             ? `${otherName} is asked to confirm. A payment goes to the oldest unpaid month first.`
             : `If ${otherName} has accepted this EMI, they are asked to confirm. A payment goes to the oldest unpaid month first.`}
@@ -162,7 +162,7 @@ export function EMIPaymentSheet({
           ) : (
             <TText
               className="text-base"
-              style={{ fontFamily: Fonts.title, color: value > 0 ? theme.onAccent : '#94A3B8' }}>
+              style={{ fontFamily: Fonts.title, color: value > 0 ? theme.onAccent : theme.muted }}>
               {title}
             </TText>
           )}

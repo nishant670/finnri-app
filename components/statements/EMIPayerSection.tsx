@@ -19,13 +19,14 @@ import {
   firstName,
   markEMIDueNudged,
   markEMIDueReceived,
-  newEMIPaymentKey,
+  emiPaymentKeyFor,
   ownerDueRow,
   payableDue,
   removeEMIPlanPayer,
   type EMIDuePaymentInput,
   type EMIPayerDue,
   type EMIPlanPayer,
+  type HeldEMIPaymentKey,
 } from '@/lib/emi-payer';
 import type { EMIPlan } from '@/lib/emi-plans';
 import { haptics } from '@/lib/haptics';
@@ -75,7 +76,8 @@ export function EMIPayerSection({
   const [paying, setPaying] = useState(false);
   // One key per attempt: a retry after a lost answer reuses it, so the server
   // answers with the payment it already wrote instead of writing a second.
-  const paymentKey = useRef<string | null>(null);
+  // The key is kept until a send is answered, even if the sheet is closed.
+  const paymentKey = useRef<HeldEMIPaymentKey | null>(null);
 
   const name = firstName(payer.friend_name);
   const live = payer.status !== 'ended';
@@ -92,7 +94,7 @@ export function EMIPayerSection({
     });
 
   const openPayment = (due: EMIPayerDue) => {
-    paymentKey.current = newEMIPaymentKey(due.id);
+    paymentKey.current = emiPaymentKeyFor(paymentKey.current, due.id);
     setPayError(null);
     setPayingDue(due);
   };
@@ -102,9 +104,9 @@ export function EMIPayerSection({
     setPaying(true);
     setPayError(null);
     try {
-      const key = paymentKey.current ?? newEMIPaymentKey(payingDue.id);
-      paymentKey.current = key;
-      const { plan: next, settlement } = await markEMIDueReceived(token, payingDue.id, input, key);
+      const held = emiPaymentKeyFor(paymentKey.current, payingDue.id);
+      paymentKey.current = held;
+      const { plan: next, settlement } = await markEMIDueReceived(token, payingDue.id, input, held.key);
       haptics.saved();
       paymentKey.current = null;
       setPayingDue(null);
@@ -117,6 +119,8 @@ export function EMIPayerSection({
       }
     } catch (error) {
       setPayError(getFriendlyErrorMessage(error, 'Unable to mark this month received right now.'));
+      // The send may have landed without its answer: show what the server holds.
+      void onReload();
     } finally {
       setPaying(false);
     }

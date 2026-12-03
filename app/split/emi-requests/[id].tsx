@@ -29,9 +29,10 @@ import {
   firstName,
   markEMIDuePaid,
   muteEMIRequest,
-  newEMIPaymentKey,
+  emiPaymentKeyFor,
   payableDue,
   payerDueRow,
+  type HeldEMIPaymentKey,
   type EMIDuePaymentInput,
   type EMIPayerDue,
   type EMIRequest,
@@ -74,8 +75,9 @@ export default function EMIRequestScreen() {
   const [payingDue, setPayingDue] = useState<EMIPayerDue | null>(null);
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
-  // One key per attempt; a retry reuses it so the payment lands once.
-  const paymentKey = useRef<string | null>(null);
+  // One key per attempt, kept until a send is answered, so a retry (even
+  // after the sheet was closed and opened again) lands once.
+  const paymentKey = useRef<HeldEMIPaymentKey | null>(null);
 
   const load = useCallback(async () => {
     if (!token || !Number.isFinite(requestId) || requestId <= 0) {
@@ -188,7 +190,7 @@ export default function EMIRequestScreen() {
   };
 
   const openPayment = (target: EMIPayerDue) => {
-    paymentKey.current = newEMIPaymentKey(target.id);
+    paymentKey.current = emiPaymentKeyFor(paymentKey.current, target.id);
     setPayError(null);
     setPayingDue(target);
   };
@@ -198,9 +200,9 @@ export default function EMIRequestScreen() {
     setPaying(true);
     setPayError(null);
     try {
-      const key = paymentKey.current ?? newEMIPaymentKey(payingDue.id);
-      paymentKey.current = key;
-      const { request: next } = await markEMIDuePaid(token, payingDue.id, input, key);
+      const held = emiPaymentKeyFor(paymentKey.current, payingDue.id);
+      paymentKey.current = held;
+      const { request: next } = await markEMIDuePaid(token, payingDue.id, input, held.key);
       haptics.saved();
       paymentKey.current = null;
       setPayingDue(null);
@@ -211,6 +213,8 @@ export default function EMIRequestScreen() {
       });
     } catch (paidError) {
       setPayError(getFriendlyErrorMessage(paidError, 'Unable to record this payment right now.'));
+      // The send may have landed without its answer: show what the server holds.
+      void load();
     } finally {
       setPaying(false);
     }

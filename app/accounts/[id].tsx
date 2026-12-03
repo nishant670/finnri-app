@@ -75,7 +75,7 @@ import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { fetchBillingStatus } from '@/lib/billing';
 import { isStatementDaySuggestion } from '@/lib/statement-day-drift';
 import { intakeFromRead, putStatementIntake } from '@/lib/statement-intake';
-import { saveEMIPlanPayer, type EMIPlanPayerInput } from '@/lib/emi-payer';
+import { firstName, saveEMIPlanPayer, type EMIPlanPayerInput } from '@/lib/emi-payer';
 import { billedInstallmentCount, includeBilledQuestion } from '@/lib/emi-payer-form';
 import { EMIPlan, EMIPlanPayload, createCardEMIPlan, fetchCardEMIPlans } from '@/lib/emi-plans';
 import {
@@ -506,7 +506,11 @@ export default function AccountDetailsScreen() {
    * friend who could not be added: the plan stays, and its own screen is where
    * adding them is tried again.
    */
-  const handleCreateEMIPlan = async (payload: EMIPlanPayload, payer?: EMIPlanPayerInput) => {
+  const handleCreateEMIPlan = async (
+    payload: EMIPlanPayload,
+    payer?: EMIPlanPayerInput,
+    payerName?: string
+  ) => {
     if (!token || !account) return;
     setIsSubmittingStatement(true);
     setStatementError(null);
@@ -528,7 +532,7 @@ export default function AccountDetailsScreen() {
           billed > 0 &&
           (await dialog.confirm({
             title: 'Months already billed',
-            message: `${includeBilledQuestion(billed, 'your friend')} If not, they start from the next one.`,
+            message: `${includeBilledQuestion(billed, payerName ? firstName(payerName) : 'your friend')} If not, they start from the next one.`,
             confirmLabel: 'Add them',
             cancelLabel: 'Start from next',
           }));
