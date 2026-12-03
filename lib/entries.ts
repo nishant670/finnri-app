@@ -102,6 +102,11 @@ export type EntryKeyCancel =
   | { state: 'saved'; entry: ApiEntry }
   /** It saved nothing, and a create carrying this key will be refused. */
   | { state: 'cancelled' }
+  /**
+   * It saved an entry that has since been deleted (another screen or phone).
+   * Not to be saved again, under this key or any other.
+   */
+  | { state: 'deleted' }
   /** Couldn't settle it: offline, an older server, or an answer that isn't one. */
   | { state: 'unknown' };
 
@@ -123,8 +128,14 @@ export const cancelEntryKey = async (
       saved?: boolean;
       cancelled?: boolean;
       entry?: ApiEntry;
+      deleted?: boolean;
     };
-    if (body.saved === false && body.cancelled === true) return { state: 'cancelled' };
+    if (body.saved === false && body.cancelled === true && body.deleted !== true) {
+      return { state: 'cancelled' };
+    }
+    if (body.saved === false && body.cancelled === false && body.deleted === true) {
+      return { state: 'deleted' };
+    }
     return body.saved === true && body.entry
       ? { state: 'saved', entry: body.entry }
       : { state: 'unknown' };

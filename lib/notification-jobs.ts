@@ -19,6 +19,11 @@ const NEEDS_YOU_TYPES = new Set([
   'refund.due',
   'split.settlement.recorded',
   'split.group_invite.received',
+  // Friend's EMI, the friend's side: a request to answer and a month to pay.
+  'split.emi.request',
+  'split.emi.due_soon',
+  'split.emi.due',
+  'split.emi.overdue',
 ]);
 
 export const needsYou = (notification: AppNotification) => NEEDS_YOU_TYPES.has(notification.type);
@@ -48,6 +53,10 @@ const STAGE_OF_SAME_JOB: Record<string, string> = {
   'card_statement.due_soon': 'card_statement.payment',
   'card_statement.due_today': 'card_statement.payment',
   'card_statement.overdue': 'card_statement.payment',
+  // One month of a friend's EMI: all three reminders carry the month's link.
+  'split.emi.due_soon': 'split.emi.payment',
+  'split.emi.due': 'split.emi.payment',
+  'split.emi.overdue': 'split.emi.payment',
 };
 
 /**
@@ -123,8 +132,8 @@ export const buildNotificationSections = (notifications: AppNotification[]) => {
  */
 export const NEEDS_YOU_PREVIEW = 3;
 
-const OVERDUE_TYPES = new Set(['card_statement.overdue', 'subscription.overdue']);
-const DUE_TODAY_TYPES = new Set(['card_statement.due_today']);
+const OVERDUE_TYPES = new Set(['card_statement.overdue', 'subscription.overdue', 'split.emi.overdue']);
+const DUE_TODAY_TYPES = new Set(['card_statement.due_today', 'split.emi.due']);
 
 /** 0 is most urgent: late, then due today, then has a due date, then the rest. */
 const urgencyRank = (job: NotificationJob) =>

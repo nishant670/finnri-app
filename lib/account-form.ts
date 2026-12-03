@@ -42,7 +42,7 @@ export const typeOptions: AccountTypeOption[] = [
   {
     key: 'debit_card',
     label: 'Debit',
-    icon: 'cash-multiple',
+    icon: 'credit-card-chip-outline',
     color: '#00A8FF',
     bgColor: '#E6F6FF',
   },
@@ -164,8 +164,8 @@ export const ACCOUNT_DETAIL_COPY: Record<
     providerLabel: 'Bank',
     providerQuestion: 'Which bank?',
     providerPlaceholder: 'Search or type a bank',
-    balanceLabel: 'Current balance',
-    balanceHint: 'What it holds today. Finnri keeps it up to date as you log.',
+    balanceLabel: 'Balance today',
+    balanceHint: 'Optional. What it holds today. Finnri keeps it up to date as you log.',
     identifierLabel: 'Last 4 digits',
     identifierPlaceholder: '1234',
     identifierIcon: 'numeric-4-box-outline',
@@ -197,8 +197,8 @@ export const ACCOUNT_DETAIL_COPY: Record<
     providerLabel: 'Wallet',
     providerQuestion: 'Which wallet?',
     providerPlaceholder: 'Search or type a wallet',
-    balanceLabel: 'Current balance',
-    balanceHint: 'What it holds today. Finnri keeps it up to date as you log.',
+    balanceLabel: 'Balance today',
+    balanceHint: 'Optional. What it holds today. Finnri keeps it up to date as you log.',
     identifierLabel: 'Nickname',
     identifierPlaceholder: 'Personal wallet',
     identifierIcon: 'wallet-outline',
@@ -253,7 +253,8 @@ export const suggestAccountName = ({
 
 /** What the form's More details fold holds, for its closed row. */
 export const moreDetailsSummary = (type: AccountType, creditKind: CreditKind) => {
-  if (type === 'cash') return 'Colour, default';
+  // Anything that holds money asks its balance up front, outside the fold.
+  if (type === 'cash' || type === 'bank' || type === 'wallet') return 'Colour, default';
   if (type !== 'credit_card') return 'Balance, colour, default';
   return creditKind === 'pay_later'
     ? 'Limit, repay date, colour, default'

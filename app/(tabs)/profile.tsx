@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SettingsRow, SettingsSection } from '@/components/profile/SettingsRow';
 import { ThemedText } from '@/components/themed-text';
 import { HapticSwitch } from '@/components/ui/HapticSwitch';
+import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { PressableView } from '@/components/ui/PressableView';
 import { TabHeader } from '@/components/ui/TabHeader';
 import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
@@ -18,6 +19,8 @@ import { userDisplayName } from '@/lib/display-name';
 import { clearGuestUpgradeSnooze } from '@/lib/guest-upgrade';
 import { getMonogram } from '@/lib/monogram';
 import { logoutSession } from '@/lib/auth';
+import { dropAllQueued, flushQueued, listQueued } from '@/lib/offline-queue';
+import { describeWaiting } from '@/components/home/OfflineQueueCard';
 import { unregisterPushDevice } from '@/lib/push-device';
 import { appVersionLabel } from '@/lib/app-version';
 
@@ -35,6 +38,7 @@ export default function ProfileScreen() {
   const { colors } = useThemeTokens();
   const router = useRouter();
   const { user, token, clearAuth } = useAuthStore();
+  const dialog = useAppDialog();
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
   const [isBillingLoading, setIsBillingLoading] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -44,6 +48,27 @@ export default function ProfileScreen() {
   const handleLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
+    // Saves waiting on this phone (BL-17) only ever send with this account's
+    // session, so they are sent now or discarded on purpose, never left behind.
+    const owner = user?.uuid;
+    if (owner && token) {
+      await flushQueued(token, owner).catch(() => undefined);
+      const left = await listQueued(owner);
+      if (left.length > 0) {
+        const discard = await dialog.confirm({
+          title: 'Saves still on this phone',
+          message: `${describeWaiting(left)} couldn't be sent yet. Logging out discards them, and they may not be in Finnri. Stay signed in to send them when you're online.`,
+          confirmLabel: 'Log out and discard',
+          cancelLabel: 'Stay signed in',
+          tone: 'danger',
+        });
+        if (!discard) {
+          setIsLoggingOut(false);
+          return;
+        }
+        await dropAllQueued(owner);
+      }
+    }
     if (token) {
       // A connection failure must not trap the person in the account. Clear
       // the device either way; the server call revokes the token when online.
@@ -206,6 +231,25 @@ export default function ProfileScreen() {
             Create an account before subscribing so your plan and credits stay with you.
           </ThemedText>
         ) : null}
+
+        {/* P38: the two tools people look for in Profile. Calculators also
+            sit on Money and Export in the Transactions ⋯; App mood stays on
+            the header's wand (P35 declined). */}
+        <SettingsSection title="App">
+          <SettingsRow
+            icon="calculator-variant-outline"
+            title="Calculators"
+            subtitle="EMI and SIP"
+            onPress={() => router.push('/tools')}
+          />
+          <SettingsRow
+            icon="tray-arrow-up"
+            title="Export your data"
+            subtitle="All your transactions as a spreadsheet or PDF"
+            onPress={() => router.push({ pathname: '/transactions', params: { export: '1' } })}
+            divider
+          />
+        </SettingsSection>
 
         <SettingsSection title="Security">
           <SettingsRow

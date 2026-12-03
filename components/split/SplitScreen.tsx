@@ -93,7 +93,7 @@ import {
   type SplitSlotPerson,
   type SplitWeights,
 } from '@/lib/split-preferences';
-import { SPLIT_GROUP_OWNER_SLOT, archiveSplitGroup, archiveSplitFriend, createSplitBill, createSplitFriend, createSplitGroup, createSplitGroupDirectInvite, createSplitGroupInviteLink, createSplitSettlement, decideSplitSettlement, deleteSplitBill, fetchPendingSplitSettlements, fetchSplitActivityPage, fetchSplitBalances, fetchSplitBills, fetchSplitFriends, fetchSplitGroups, fetchSplitGroupDirectInvites, leaveSplitGroup, mergeSplitFriend, newMemberPayload, revokeSplitGroupDirectInvite, splitScreenState, updateSplitBill, updateSplitFriend, setSplitGroupDefaultSplit, updateSplitGroup, type SettlementDirection, type SettlementPaymentMode, type SplitActivityItem, type SplitBalance, type SplitBill, type SplitFriend, type SplitGroup, type SplitGroupEntryDisposition, type SplitGroupDirectInvite, type SplitSettlement, type SplitGroupMemberInvite } from '@/lib/splits';
+import { SPLIT_GROUP_OWNER_SLOT, SplitApiError, archiveSplitGroup, archiveSplitFriend, createSplitBill, createSplitFriend, createSplitGroup, createSplitGroupDirectInvite, createSplitGroupInviteLink, createSplitSettlement, decideSplitSettlement, deleteSplitBill, fetchPendingSplitSettlements, fetchSplitActivityPage, fetchSplitBalances, fetchSplitBills, fetchSplitFriends, fetchSplitGroups, fetchSplitGroupDirectInvites, leaveSplitGroup, mergeSplitFriend, newMemberPayload, revokeSplitGroupDirectInvite, splitScreenState, updateSplitBill, updateSplitFriend, setSplitGroupDefaultSplit, updateSplitGroup, type SettlementDirection, type SettlementPaymentMode, type SplitActivityItem, type SplitBalance, type SplitBill, type SplitFriend, type SplitGroup, type SplitGroupEntryDisposition, type SplitGroupDirectInvite, type SplitSettlement, type SplitGroupMemberInvite } from '@/lib/splits';
 import { TView } from '@/components/split/primitives/themed-interop';
 import { friendsLookIdentical, toDeviceContactOption, getBalanceTone, buildParticipantsFromSelection, getSafeExportFileName, buildGroupExportCsv, formatFriendlySplitError, type ParticipantDraft, type DuplicateFriendPair } from '@/lib/split-screen-helpers';
 
@@ -107,6 +107,17 @@ import type { ActivityListItem, ActivityRowModel } from '@/lib/split-screen-mode
 import { SplitFriendFormModal } from '@/components/split/SplitFriendFormModal';
 import { SplitFriendsSection } from '@/components/split/SplitFriendsSection';
 import { remindFriend } from '@/lib/split-remind';
+import { SplitEMIStrip } from '@/components/split/SplitEMIStrip';
+import {
+  buildEMIStrip,
+  emiGroupIds,
+  emiSettleUpPrompt,
+  emiSignedOwed,
+  emisOwedWithFriend,
+  fetchEMIPlansWithPayer,
+  fetchEMIRequests,
+  type EMIStripItem,
+} from '@/lib/emi-payer';
 import { SplitGroupInviteModal } from '@/components/split/SplitGroupInviteModal';
 import { SplitGroupsSection } from '@/components/split/SplitGroupsSection';
 import { SplitHeader } from '@/components/split/SplitHeader';
@@ -180,6 +191,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   // unread count that lights the Activity dot. Both are about what other people
   // did, which is the only thing either signal should ever be about.
   const [settlementRequests, setSettlementRequests] = useState<SplitSettlement[]>([]);
+  // Friend's EMI, both sides: EMIs a friend pays the reader back for, and
+  // EMIs the reader pays somebody back for.
+  const [emiItems, setEmiItems] = useState<EMIStripItem[]>([]);
   const [decidingSettlementId, setDecidingSettlementId] = useState<number | null>(null);
   const [unreadSplitCount, setUnreadSplitCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -395,10 +409,57 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const reportSplitError = useCallback(
     (splitError: unknown, fallback: string) => {
       if (captureEntitlement(splitError)) return;
+      // Friend's EMI: its group holds that one plan's months and nothing else,
+      // and each month's bill belongs to the plan. Both refusals are about
+      // where a thing lives rather than a mistake in the form, so they are
+      // said in a dialog instead of a red banner under it.
+      const code = splitError instanceof SplitApiError ? splitError.code : undefined;
+      if (code === 'split_group_holds_emi') {
+        setError(null);
+        void dialog.alert({
+          title: 'This group is for one EMI',
+          message:
+            'It holds that EMI’s months and nothing else. Add this expense to another group, or to your friend directly.',
+          tone: 'warning',
+        });
+        return;
+      }
+      if (code === 'split_bill_is_emi_due') {
+        setError(null);
+        void dialog.alert({
+          title: 'This is a month of an EMI',
+          message:
+            'It was added by the EMI plan and changes with it. Open the EMI to mark it paid, or change the plan from its card.',
+          tone: 'warning',
+        });
+        return;
+      }
       setError(formatFriendlySplitError(splitError, fallback));
     },
-    [captureEntitlement]
+    [captureEntitlement, dialog]
   );
+
+  /**
+   * The EMIs strip. On its own, and quiet about failing: the friend's side is
+   * open to everyone, like invites, so it must not wait on the ledger or be
+   * taken down by it.
+   */
+  const refreshEMIStrip = useCallback(async () => {
+    if (!token) {
+      setEmiItems([]);
+      return;
+    }
+    const [requests, plans] = await Promise.all([
+      fetchEMIRequests(token).catch(() => null),
+      fetchEMIPlansWithPayer(token).catch(() => null),
+    ]);
+    // A side that failed keeps what it showed before.
+    setEmiItems((current) =>
+      buildEMIStrip(requests ?? [], plans ?? []).concat(
+        current.filter((item) => (item.side === 'payer' ? requests === null : plans === null))
+      )
+    );
+  }, [token]);
 
   /**
    * What other people have done that this user has not answered or seen.
@@ -436,6 +497,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setLoading(true);
     setError(null);
     setLoadError(null);
+    void refreshEMIStrip();
     try {
       // The feed reads its own pages. Outside the ledger's `Promise.all` too:
       // history that fails to load must not take the balances down with it.
@@ -465,7 +527,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     } finally {
       setLoading(false);
     }
-  }, [captureEntitlement, clearEntitlement, refreshActivity, refreshSettlementRequests, token]);
+  }, [captureEntitlement, clearEntitlement, refreshActivity, refreshEMIStrip, refreshSettlementRequests, token]);
 
   useFocusEffect(
     useCallback(() => {
@@ -579,6 +641,37 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const selectedGroupSummary = useMemo(
     () => groupSummaries.find((summary) => summary.group.id === selectedGroupDetailId) ?? null,
     [groupSummaries, selectedGroupDetailId]
+  );
+
+  // The groups that hold an EMI take no ordinary bills, so they are left out
+  // of "which group?" and their own screen offers no Add expense.
+  const emiGroupIdSet = useMemo(() => emiGroupIds(emiItems), [emiItems]);
+  const composerGroups = useMemo(
+    () => groups.filter((group) => !emiGroupIdSet.has(group.id)),
+    [emiGroupIdSet, groups]
+  );
+  const selectedGroupEMI = useMemo(
+    () =>
+      selectedGroupDetailId
+        ? (emiItems.find((item) => item.groupId === selectedGroupDetailId) ?? null)
+        : null,
+    [emiItems, selectedGroupDetailId]
+  );
+
+  /** An EMI's own screen: the plan for its owner, the request for the friend. */
+  const openEMI = useCallback(
+    (item: EMIStripItem) => {
+      // These are modals over this screen; a pushed screen would open under them.
+      setSelectedGroupDetailId(null);
+      setSelectedFriendDetailId(null);
+      setGroupAction(null);
+      if (item.side === 'owner' && item.planId) {
+        router.push({ pathname: '/emi-plans/[id]', params: { id: String(item.planId) } });
+      } else if (item.requestId) {
+        router.push({ pathname: '/split/emi-requests/[id]', params: { id: String(item.requestId) } });
+      }
+    },
+    [router]
   );
 
   const groupSettingsSummary = useMemo(
@@ -1911,6 +2004,15 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   };
 
   const openBillForGroup = (groupId: number) => {
+    if (emiGroupIdSet.has(groupId)) {
+      void dialog.alert({
+        title: 'This group is for one EMI',
+        message:
+          'It holds that EMI’s months and nothing else. Add this expense to another group, or to your friend directly.',
+        tone: 'warning',
+      });
+      return;
+    }
     const group = groups.find((candidate) => candidate.id === groupId) ?? null;
     // Whether the composer can draw a row for anybody but the reader. Asked of
     // the roster in the reader's own namespace rather than of `members`, which
@@ -1985,14 +2087,32 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     }
   };
 
-  const openSettlementForFriend = (friendId: number) => {
+  const openSettlementForFriend = async (friendId: number) => {
     const friend = friends.find((candidate) => candidate.id === friendId);
     if (!friend) return;
+    let net = balanceByFriendId.get(friend.id)?.net_balance ?? 0;
+    /*
+     * Friend's EMI. A settle-up from here names no group, and only a payment
+     * in the EMI's own group closes its months. Recorded here, the friend's
+     * balance would drop while the month stayed open and the reminders kept
+     * going. So the part of the balance that is EMI is sent to the EMI, and
+     * only what is left over is offered as an ordinary settle-up.
+     */
+    const owedEMIs = emisOwedWithFriend(emiItems, friend.id);
+    if (owedEMIs.length > 0) {
+      const rest = Math.round((net - emiSignedOwed(owedEMIs)) * 100) / 100;
+      const openTheEMI = await dialog.confirm(emiSettleUpPrompt(owedEMIs, friend.name, rest));
+      if (openTheEMI) {
+        openEMI(owedEMIs[0]);
+        return;
+      }
+      if (Math.abs(rest) < 0.005) return;
+      net = rest;
+    }
     resetSettlementForm();
     setSettlementFriendId(friend.id);
     // Start on what is owed, either way, so settling in full is one tap; a
     // part payment is still a matter of changing the amount.
-    const net = balanceByFriendId.get(friend.id)?.net_balance ?? 0;
     if (Number.isFinite(net) && net !== 0) {
       setSettlementAmount(toAmountString(Math.abs(net)));
       setSettlementDirection(net > 0 ? 'friend_paid_user' : 'user_paid_friend');
@@ -2179,7 +2299,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       onRemind={() =>
         void remindFriend(friend.name, balanceByFriendId.get(friend.id)?.net_balance ?? 0)
       }
-      onSettle={() => openSettlementForFriend(friend.id)}
+      onSettle={() => void openSettlementForFriend(friend.id)}
     />
   );
 
@@ -2354,6 +2474,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
                     />
                   </View>
 
+                  {activeSection === 'balances' && !normalizedSearch && (
+                    <SplitEMIStrip items={emiItems} onOpen={openEMI} />
+                  )}
                   {activeSection === 'balances' && (
                     <SplitFriendsSection
                       visibleFriends={visibleFriends}
@@ -2432,7 +2555,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           currentUserName={currentUserName}
           onClose={() => setSelectedFriendDetailId(null)}
           onAddExpense={(friendId) => openBillForFriend(friendId)}
-          onSettleUp={(friendId) => openSettlementForFriend(friendId)}
+          onSettleUp={(friendId) => void openSettlementForFriend(friendId)}
           onOpenGroup={(groupId) => {
             setSelectedFriendDetailId(null);
             setSelectedGroupDetailId(groupId);
@@ -2464,6 +2587,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           onOpenSort={() => setSortSheetVisible(true)}
           onClose={() => setSelectedGroupDetailId(null)}
           onAddExpense={(groupId) => openBillForGroup(groupId)}
+          emi={selectedGroupEMI}
+          onOpenEMI={openEMI}
           onManageMembers={openMemberPicker}
           onInviteViaLink={(summary) => void shareGroupInviteLink(summary)}
           onOpenExpense={(bill) => setSelectedBillId(bill.id)}
@@ -2755,7 +2880,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           }
           payerLocked={Boolean(editingEntry)}
           amount={billAmount}
-          groups={groups}
+          groups={composerGroups}
           selectedGroup={selectedBillGroup}
           selectedGroupId={billGroupId}
           isGroupLocked={isBillGroupLocked}

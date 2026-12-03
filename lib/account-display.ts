@@ -24,7 +24,7 @@ export const accountVisuals: Record<
 > = {
   cash: { icon: 'cash', color: '#64748B', bg: '#F1F5F9' },
   credit_card: { icon: 'credit-card-outline', color: '#A855F7', bg: '#F3E8FF' },
-  debit_card: { icon: 'cash-multiple', color: '#14B8A6', bg: '#CCFBF1' },
+  debit_card: { icon: 'credit-card-chip-outline', color: '#14B8A6', bg: '#CCFBF1' },
   bank: { icon: 'bank-outline', color: '#2563EB', bg: '#DBEAFE' },
   wallet: { icon: 'wallet-outline', color: '#F97316', bg: '#FFEDD5' },
   upi: { icon: 'qrcode-scan', color: '#22C55E', bg: '#DCFCE7' },

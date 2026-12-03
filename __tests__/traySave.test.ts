@@ -191,6 +191,54 @@ describe('sendTraySave', () => {
   });
 });
 
+describe('a save whose entry was deleted since', () => {
+  const deleted = new ApiError('deleted', 409, 'entry_deleted');
+
+  it('is not saved again under a new key on a resend', async () => {
+    const t = tray();
+    create.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(sendTraySave({ ...t, request: request() })).rejects.toThrow();
+    create.mockRejectedValueOnce(deleted);
+    await sendTraySave({ ...t, request: request() });
+    expect(create.mock.calls.map((call) => call[2])).toEqual(['day-1-row-1', 'day-1-row-1']);
+    // Its rows are done with: they leave the tray instead of waiting to be saved.
+    expect(t.onSaved).toHaveBeenCalledTimes(1);
+    expect(t.unconfirmed.current).toHaveLength(0);
+    expect(JSON.parse(t.disk.at(-1) as string)).toHaveLength(0);
+  });
+
+  it('is settled, not saved another way, before a different save of its rows', async () => {
+    const t = tray();
+    create.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(sendTraySave({ ...t, request: request() })).rejects.toThrow();
+    cancel.mockResolvedValue({ state: 'deleted' });
+    const ask = dialog();
+    const outcome = await finishBeforeSaving({
+      ...t,
+      dialog: ask,
+      planned: [request({ amount: '900' })],
+    });
+    // Not 'clear': that would send the planned save and bring the money back.
+    expect(outcome).toBe('finished');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(ask.confirm).not.toHaveBeenCalled();
+    expect(t.onSaved).toHaveBeenCalledTimes(1);
+    expect(t.unconfirmed.current).toHaveLength(0);
+    expect(ask.alert.mock.calls[0][0].message).toContain('deleted');
+  });
+
+  it('lets a refused resend go when the server says it was deleted', async () => {
+    const t = tray();
+    create.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(sendTraySave({ ...t, request: request() })).rejects.toThrow();
+    create.mockRejectedValueOnce(new ApiError('account gone', 422));
+    cancel.mockResolvedValue({ state: 'deleted' });
+    await expect(sendTraySave({ ...t, request: request() })).rejects.toThrow();
+    expect(t.unconfirmed.current).toHaveLength(0);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('finishBeforeSaving', () => {
   const repeating = () =>
     request({

@@ -24,6 +24,7 @@ import { StatementSummaryCard } from '@/components/statements/StatementSummaryCa
 import { AccountCategoriesCard } from '@/components/accounts/AccountCategoriesCard';
 import { ThemedText } from '@/components/themed-text';
 import { AnimatedBottomSheet } from '@/components/ui/AnimatedBottomSheet';
+import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { Button, PrimaryButton } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { PressableView } from '@/components/ui/PressableView';
@@ -74,6 +75,8 @@ import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { fetchBillingStatus } from '@/lib/billing';
 import { isStatementDaySuggestion } from '@/lib/statement-day-drift';
 import { intakeFromRead, putStatementIntake } from '@/lib/statement-intake';
+import { firstName, saveEMIPlanPayer, type EMIPlanPayerInput } from '@/lib/emi-payer';
+import { billedInstallmentCount, includeBilledQuestion } from '@/lib/emi-payer-form';
 import { EMIPlan, EMIPlanPayload, createCardEMIPlan, fetchCardEMIPlans } from '@/lib/emi-plans';
 import {
   CardStatement,
@@ -205,6 +208,7 @@ export default function AccountDetailsScreen() {
   const [daySuggestion, setDaySuggestion] = useState<StatementDaySuggestion | null>(null);
   const [emiPlans, setEmiPlans] = useState<EMIPlan[]>([]);
   const [isEmiSheetVisible, setIsEmiSheetVisible] = useState(false);
+  const dialog = useAppDialog();
 
   /*
    * Statement screenshots are a paid-plan read. Knowing that before the bill
@@ -496,20 +500,63 @@ export default function AccountDetailsScreen() {
     });
   };
 
-  const handleCreateEMIPlan = async (payload: EMIPlanPayload) => {
+  /**
+   * `payer` is the friend paying the EMI back (Friend's EMI). They are added
+   * to the plan once it exists, so a plan that was created is never lost to a
+   * friend who could not be added: the plan stays, and its own screen is where
+   * adding them is tried again.
+   */
+  const handleCreateEMIPlan = async (
+    payload: EMIPlanPayload,
+    payer?: EMIPlanPayerInput,
+    payerName?: string
+  ) => {
     if (!token || !account) return;
     setIsSubmittingStatement(true);
     setStatementError(null);
+    let created: EMIPlan;
     try {
-      await createCardEMIPlan(token, account.id, payload);
-      setIsEmiSheetVisible(false);
-      // A new plan blocks limit immediately, so the card's headline changes.
-      await loadDetails();
+      created = await createCardEMIPlan(token, account.id, payload);
     } catch (createError) {
       setStatementError(getFriendlyErrorMessage(createError, 'Unable to create this EMI plan.'));
-    } finally {
       setIsSubmittingStatement(false);
+      return;
     }
+    setIsEmiSheetVisible(false);
+    let payerError: string | null = null;
+    if (payer) {
+      try {
+        // A purchase dated in the past can start with months already billed.
+        const billed = billedInstallmentCount(created.installments);
+        const includeBilled =
+          billed > 0 &&
+          (await dialog.confirm({
+            title: 'Months already billed',
+            message: `${includeBilledQuestion(billed, payerName ? firstName(payerName) : 'your friend')} If not, they start from the next one.`,
+            confirmLabel: 'Add them',
+            cancelLabel: 'Start from next',
+          }));
+        await saveEMIPlanPayer(token, created.id, {
+          ...payer,
+          ...(includeBilled ? { include_billed: true } : {}),
+        });
+      } catch (saveError) {
+        payerError = getFriendlyErrorMessage(saveError, 'Unable to add your friend to this EMI.');
+      }
+    }
+    setIsSubmittingStatement(false);
+    // A new plan blocks limit immediately, so the card's headline changes.
+    void loadDetails();
+    if (payerError) {
+      await dialog.alert({
+        title: 'Plan created, friend not added',
+        message: `${payerError} Open the plan to add them again.`,
+        tone: 'error',
+      });
+    }
+    // The plan's screen is where the friend's request, invite link and months
+    // live, so a plan made for a friend opens there.
+    if (payer) router.push({ pathname: '/emi-plans/[id]', params: { id: String(created.id) } });
   };
 
   const openStatementHistory = () => {

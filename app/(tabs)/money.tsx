@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -71,16 +71,23 @@ export default function MoneyScreen() {
     if (requestedSegment) router.setParams({ segment: undefined });
   }, [requestedSegment, router]);
 
+  /** Bills & dues steps from a kind's list back to its tiles before closing. */
+  const billsBack = useRef<(() => boolean) | null>(null);
+  const backFromList = useCallback(() => {
+    if (list === 'bills' && billsBack.current?.()) return;
+    closeList();
+  }, [closeList, list]);
+
   // Android's back takes a full list back to the overview before leaving.
   useFocusEffect(
     useCallback(() => {
       if (!list) return undefined;
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        closeList();
+        backFromList();
         return true;
       });
       return () => subscription.remove();
-    }, [closeList, list])
+    }, [backFromList, list])
   );
 
   return (
@@ -90,7 +97,7 @@ export default function MoneyScreen() {
       style={{ backgroundColor: colors.background }}>
       <TabHeader
         title={list ? LIST_TITLES[list] : 'Money'}
-        onBack={list ? closeList : undefined}
+        onBack={list ? backFromList : undefined}
         actions={
           list
             ? []
@@ -116,6 +123,7 @@ export default function MoneyScreen() {
         <SubscriptionsPanel
           embedded
           startAdding={startAdding}
+          backRef={billsBack}
           header={({ reload, version, add, open }) => (
             <UpcomingPanel
               scroll={false}

@@ -116,8 +116,9 @@ describe('Recurring panel', () => {
     const { findByTestId, findByText, queryByText } = await render(<SubscriptionsPanel embedded />);
 
     await findByTestId('recurring-overview');
-    await findByText('Netflix');
-    await fireEvent.press(await findByTestId('recurring-filter-loan'));
+    // 2 Dec: "All" is a tile per kind; a payment is listed in its kind's list.
+    expect(queryByText('Netflix')).toBeNull();
+    await fireEvent.press(await findByTestId('recurring-kind-loan'));
 
     await findByText('Car loan');
     await findByText('iPhone EMI');
@@ -137,7 +138,7 @@ describe('Recurring panel', () => {
     );
 
     await findByTestId('recurring-overview');
-    await fireEvent.press(await findByTestId('recurring-filter-loan'));
+    await fireEvent.press(await findByTestId('recurring-kind-loan'));
     await fireEvent.press((await findAllByText('Add'))[0]);
 
     // Everything about the loan beyond its EMI is optional, so it is folded.
@@ -252,7 +253,7 @@ describe('Recurring panel', () => {
 
   // Board R5-RecurringList: the summary once, a card per kind, cancelled
   // items folded under the list instead of among the active ones.
-  it('groups by kind, says the summary once, and folds cancelled items away', async () => {
+  it('shows a tile per kind, says the summary once, and folds cancelled items away', async () => {
     const zee = { ...netflix, id: 3, name: 'Zee Entertainment', status: 'cancelled', due_state: 'cancelled' } as Subscription;
     jest.spyOn(recurring, 'fetchRecurring').mockResolvedValue({
       summary: {
@@ -270,9 +271,10 @@ describe('Recurring panel', () => {
     await findByTestId('recurring-overview');
     expect(getByText(/2 active · next is Car loan/)).toBeTruthy();
     expect(getAllByText('Committed each month')).toHaveLength(1);
-    // Once as a filter chip, once over its card.
-    expect(getAllByText('Loans & EMIs')).toHaveLength(2);
+    // Once, on its tile, with how many and what they come to.
+    expect(getAllByText('Loans & EMIs')).toHaveLength(1);
     expect(getByText('₹649 a month')).toBeTruthy();
+    expect(queryByText('Car loan')).toBeNull();
     expect(queryByText('Zee Entertainment')).toBeNull();
     await fireEvent.press(await findByText('Cancelled · Zee Entertainment'));
     await findByText('Zee Entertainment');
@@ -294,6 +296,7 @@ describe('Recurring panel', () => {
     );
 
     // The row opens its actions (board R5-RecurringActions); Mark paid is one of them.
+    await fireEvent.press(await findByTestId('recurring-kind-subscription'));
     await fireEvent.press(await findByText('Netflix'));
     await fireEvent.press(await findByLabelText('Mark Netflix paid'));
     await findByTestId('mark-paid-sheet');
@@ -314,8 +317,11 @@ describe('Recurring panel', () => {
 
   it('can mark paid without logging, for a payment already logged', async () => {
     const paidSpy = jest.spyOn(subscriptions, 'markSubscriptionPaid').mockResolvedValue(netflix);
-    const { findByLabelText, findByText, findAllByText } = await render(<SubscriptionsPanel embedded />);
+    const { findByLabelText, findByText, findByTestId, findAllByText } = await render(
+      <SubscriptionsPanel embedded />
+    );
 
+    await fireEvent.press(await findByTestId('recurring-kind-subscription'));
     await fireEvent.press(await findByText('Netflix'));
     await fireEvent.press(await findByLabelText('Mark Netflix paid'));
     await fireEvent.press(await findByLabelText('Add to transactions'));
@@ -413,6 +419,7 @@ describe('Recurring panel — only income tracked', () => {
     expect(ui.queryByText('Nothing recurring tracked yet')).toBeNull();
     expect(ui.getByTestId('recurring-monthly-income')).toBeTruthy();
     expect(ui.getByText(/Nothing going out on a schedule yet/)).toBeTruthy();
+    await fireEvent.press(ui.getByTestId('recurring-kind-income'));
     expect(await ui.findByText('QA Salary')).toBeTruthy();
   });
 });

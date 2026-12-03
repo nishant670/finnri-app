@@ -7,6 +7,7 @@ import { PressableView } from '@/components/ui/PressableView';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { formatMoney } from '@/lib/money';
+import { firstName } from '@/lib/emi-payer';
 import { EMIPlan, formatEMIProgress, isNoCostEMI } from '@/lib/emi-plans';
 import { calendarDay } from '@/lib/statement-dates';
 
@@ -130,6 +131,10 @@ function EMIPlanRow({ plan, onPress }: { plan: EMIPlan; onPress: () => void }) {
             style={{ fontFamily: Fonts.body, color: theme.muted }}>
             {formatMoney(plan.monthly_amount)}/mo · {formatEMIProgress(progress)}
             {isNoCostEMI(plan) ? ' · No cost' : ` · ${plan.annual_rate_pct}%`}
+            {/* Friend's EMI: whose money this plan really is. */}
+            {plan.payer && plan.payer.status !== 'ended'
+              ? ` · ${firstName(plan.payer.friend_name)} pays`
+              : ''}
           </TText>
         </View>
         <MaterialCommunityIcons name="chevron-right" size={20} color={theme.muted} />

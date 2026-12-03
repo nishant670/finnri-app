@@ -1,19 +1,28 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { cssInterop } from 'nativewind';
-import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { EMIPayerSection } from '@/components/statements/EMIPayerSection';
+import { EMIPayerSheet } from '@/components/statements/EMIPayerSheet';
 import { EMIPlanActionsSheet } from '@/components/statements/EMIPlanActionsSheet';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { RevealScrollView, useScrollRevealController } from '@/components/ui/RevealScrollView';
 import { StateView } from '@/components/ui/StateView';
 import { ThemedConfirmDialog, ThemedDeleteDialog } from '@/components/ui/ThemedConfirmDialog';
 import { Fonts } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import {
+  firstName,
+  saveEMIPlanPayer,
+  withNormalizedPayer,
+  type EMIPlanPayerInput,
+} from '@/lib/emi-payer';
 import {
   EMIInstallment,
   EMIPlan,
@@ -41,10 +50,17 @@ const formatDay = (value: string) => {
  * visible, because on an interest-bearing plan those two numbers explain
  * something the monthly figure alone cannot: why the limit comes back more
  * slowly than the instalment suggests.
+ *
+ * When a friend is paying the plan back (Friend's EMI), their card and their
+ * months sit above the card's own schedule: that is the part with something
+ * to do in it. `due` in the route is the month a notification was about.
  */
 export default function EMIPlanDetailScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, due } = useLocalSearchParams<{ id?: string; due?: string }>();
   const planId = Number(id);
+  const highlightDueId = due && Number.isFinite(Number(due)) ? Number(due) : null;
+  const reveal = useScrollRevealController();
+  const revealedDue = useRef<number | null>(null);
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
   const { token } = useAuthStore();
@@ -56,6 +72,9 @@ export default function EMIPlanDetailScreen() {
   const [isForecloseVisible, setIsForecloseVisible] = useState(false);
   const [isDeleteVisible, setIsDeleteVisible] = useState(false);
   const [isMenuVisible, setIsMenuVisible] = useState(false);
+  const [isPayerSheetVisible, setIsPayerSheetVisible] = useState(false);
+  const [isSavingPayer, setIsSavingPayer] = useState(false);
+  const [payerError, setPayerError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!token || !Number.isFinite(planId) || planId <= 0) {
@@ -66,7 +85,7 @@ export default function EMIPlanDetailScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      setPlan(await fetchEMIPlan(token, planId));
+      setPlan(withNormalizedPayer(await fetchEMIPlan(token, planId)));
     } catch (loadError) {
       setError(getFriendlyErrorMessage(loadError, 'Unable to load this EMI plan.'));
     } finally {
@@ -80,11 +99,42 @@ export default function EMIPlanDetailScreen() {
     }, [load])
   );
 
+  // Opened from a reminder about one month: bring that month into view, once.
+  const hasHighlightedDue = Boolean(
+    highlightDueId && plan?.payer?.dues.some((each) => each.id === highlightDueId)
+  );
+  useEffect(() => {
+    if (!hasHighlightedDue || !highlightDueId || revealedDue.current === highlightDueId) return;
+    revealedDue.current = highlightDueId;
+    // After the rows have been laid out.
+    const timer = setTimeout(() => reveal.now(`due-${highlightDueId}`, { align: 'top' }), 250);
+    return () => clearTimeout(timer);
+  }, [hasHighlightedDue, highlightDueId, reveal]);
+
+  const openPayerSheet = () => {
+    setPayerError(null);
+    setIsPayerSheetVisible(true);
+  };
+
+  const handleSavePayer = async (input: EMIPlanPayerInput) => {
+    if (!token || !plan) return;
+    setIsSavingPayer(true);
+    setPayerError(null);
+    try {
+      setPlan(await saveEMIPlanPayer(token, plan.id, input));
+      setIsPayerSheetVisible(false);
+    } catch (saveError) {
+      setPayerError(getFriendlyErrorMessage(saveError, 'Unable to save who pays this EMI.'));
+    } finally {
+      setIsSavingPayer(false);
+    }
+  };
+
   const handleForeclose = async () => {
     if (!token || !plan) return;
     setIsPending(true);
     try {
-      setPlan(await forecloseEMIPlan(token, plan.id));
+      setPlan(withNormalizedPayer(await forecloseEMIPlan(token, plan.id)));
       setIsForecloseVisible(false);
     } catch (forecloseError) {
       setError(getFriendlyErrorMessage(forecloseError, 'Unable to foreclose this plan.'));
@@ -125,6 +175,13 @@ export default function EMIPlanDetailScreen() {
 
   const { progress } = plan;
   const active = plan.status === 'active';
+  const payer = plan.payer ?? null;
+  const livePayer = payer && payer.status !== 'ended' ? payer : null;
+  const payerName = payer ? firstName(payer.friend_name) : '';
+  // Foreclosing drops the friend's months not yet billed, and the server does
+  // not tell them, so the owner is told before they agree to it.
+  const payerMonthsToCome = livePayer ? livePayer.dues.filter((each) => !each.billed).length : 0;
+  const payerHasPayments = Boolean(payer && payer.paid_amount + payer.pending_amount > 0);
 
   return (
     <SafeAreaView className="flex-1" edges={['top', 'left', 'right', 'bottom']}>
@@ -153,7 +210,8 @@ export default function EMIPlanDetailScreen() {
           </Pressable>
         </View>
 
-        <ScrollView
+        <RevealScrollView
+          reveal={reveal}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 80 }}>
           {error && <ErrorBanner message={error} style={{ marginBottom: 16 }} />}
@@ -238,8 +296,20 @@ export default function EMIPlanDetailScreen() {
             )}
           </View>
 
+          {payer ? (
+            <EMIPayerSection
+              plan={plan}
+              payer={payer}
+              highlightDueId={highlightDueId}
+              reveal={reveal}
+              onPlanChange={setPlan}
+              onReload={load}
+              onChange={openPayerSheet}
+            />
+          ) : null}
+
           <TText className="mt-8 text-lg" style={{ fontFamily: Fonts.title, color: theme.text }}>
-            Schedule
+            {payer ? 'On your card' : 'Schedule'}
           </TText>
 
           <View className="mt-4 gap-2">
@@ -251,7 +321,7 @@ export default function EMIPlanDetailScreen() {
               />
             ))}
           </View>
-        </ScrollView>
+        </RevealScrollView>
 
         <EMIPlanActionsSheet
           plan={plan}
@@ -259,6 +329,18 @@ export default function EMIPlanDetailScreen() {
           onClose={() => setIsMenuVisible(false)}
           onForeclose={() => setIsForecloseVisible(true)}
           onDelete={() => setIsDeleteVisible(true)}
+          onEditPayer={openPayerSheet}
+        />
+
+        <EMIPayerSheet
+          plan={plan}
+          visible={isPayerSheetVisible}
+          submitting={isSavingPayer}
+          error={payerError}
+          onClose={() => {
+            if (!isSavingPayer) setIsPayerSheetVisible(false);
+          }}
+          onSubmit={(input) => void handleSavePayer(input)}
         />
 
         <ThemedConfirmDialog
@@ -266,7 +348,12 @@ export default function EMIPlanDetailScreen() {
           title="Foreclose this plan?"
           destructive
           iconName="calendar-remove-outline"
-          message="Every instalment still to come is cancelled, and the credit limit it was holding comes back at once. Instalments already on a bill stay."
+          message={
+            'Every instalment still to come is cancelled, and the credit limit it was holding comes back at once. Instalments already on a bill stay.' +
+            (payerMonthsToCome > 0
+              ? ` ${payerName}’s ${payerMonthsToCome === 1 ? 'month' : `${payerMonthsToCome} months`} not yet billed ${payerMonthsToCome === 1 ? 'is' : 'are'} dropped from what they owe, and Finnri does not tell them, so let them know yourself.`
+              : '')
+          }
           confirmLabel="Foreclose"
           loading={isPending}
           onCancel={() => setIsForecloseVisible(false)}
@@ -276,7 +363,14 @@ export default function EMIPlanDetailScreen() {
         <ThemedDeleteDialog
           visible={isDeleteVisible}
           title={`Delete ${plan.title}?`}
-          message="The plan and the instalment transactions it created are removed. Transactions you added yourself are kept."
+          message={
+            'The plan and the instalment transactions it created are removed. Transactions you added yourself are kept.' +
+            (payerHasPayments
+              ? ` ${payerName} has payments recorded on this EMI: those stay in your group with them, and the unpaid months are removed from what they owe.`
+              : livePayer
+                ? ` ${payerName}’s unpaid months are removed from what they owe, and they are told.`
+                : '')
+          }
           confirmLabel="Delete"
           loading={isPending}
           onCancel={() => setIsDeleteVisible(false)}

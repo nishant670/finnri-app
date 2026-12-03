@@ -21,6 +21,9 @@ import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
 import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
+import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
+import { useOfflineQueue } from '@/hooks/use-offline-queue';
+import { canQueueOffline, saveOrKeepOnPhone } from '@/lib/offline-queue';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
 import { AnswerCard } from '@/components/home/AnswerCard';
 import { CAPTURE_COLLAPSED_HEIGHT, CollapsibleCapture } from '@/components/home/CollapsibleCapture';
@@ -243,6 +246,13 @@ export default function HomeScreen() {
    */
   const captureAwaitingSubmit = useRef(false);
   const { token, user } = useAuthStore();
+  const {
+    items: offlineQueue,
+    isSending: isSendingOfflineQueue,
+    refresh: refreshOfflineQueue,
+    flush: flushOfflineQueue,
+    discard: discardOfflineSave,
+  } = useOfflineQueue(token, user?.uuid);
   const smartSorting = useAppSettingsStore((state) => state.smartSorting);
   const isStealthMode = !!user?.stealth_mode;
 
@@ -1347,18 +1357,47 @@ export default function HomeScreen() {
             ? await fetchUnreadBudgetNotificationIds(token).catch(() => new Set<number>())
             : new Set<number>();
 
-        const { entry: createdEntry, convertedToEMI } = await saveNewTransaction({
-          token,
-          form: formData,
-          account: resolvedAccount,
-          idempotencyKey: createIdempotencyKey.current,
-          source: modalMode === 'audio' ? aiInputSource : 'manual',
-          sourceText: modalMode === 'audio' ? aiSourceText : '',
-          aiRequestId: modalMode === 'audio' ? aiRequestId : null,
-          progress: createSaveProgress.current,
-          refund: modalMode === 'audio' && recordRefund ? refundReceived : null,
-          confirmDuplicate: (match) => dialog.confirm(describeLikelyDuplicate(match)),
-        });
+        const refundForSave = modalMode === 'audio' && recordRefund ? refundReceived : null;
+        // A plain entry that gets no answer waits on the phone (BL-17), so it
+        // is written down before it goes out.
+        const queueOwner = canQueueOffline(formData, { refund: refundForSave })
+          ? (user?.uuid ?? null)
+          : null;
+        const idempotencyKey = createIdempotencyKey.current;
+        const outcome = await saveOrKeepOnPhone(queueOwner, idempotencyKey, (beforeCreate) =>
+          saveNewTransaction({
+            token,
+            form: formData,
+            account: resolvedAccount,
+            idempotencyKey,
+            source: modalMode === 'audio' ? aiInputSource : 'manual',
+            sourceText: modalMode === 'audio' ? aiSourceText : '',
+            aiRequestId: modalMode === 'audio' ? aiRequestId : null,
+            progress: createSaveProgress.current,
+            refund: refundForSave,
+            confirmDuplicate: (match) => dialog.confirm(describeLikelyDuplicate(match)),
+            beforeCreate,
+          })
+        );
+        if (outcome.kept) {
+          // No answer: it may be saved already, so it is only ever sent again
+          // unchanged. The form closes as after a save.
+          createIdempotencyKey.current = null;
+          createSaveProgress.current = {};
+          setForm(createBlankForm());
+          setAiSourceText('');
+          pendingSuggestionSetup.current = null;
+          setAccountSuggestionHint(null);
+          setRefundReceived(null);
+          setIsEditOpen(false);
+          receiptBalance.current = null;
+          setSaveUndoIds([]);
+          setSaveConfirmation('Saved on this phone · will send when online');
+          setNewTransactionId(null);
+          void refreshOfflineQueue();
+          return;
+        }
+        const { entry: createdEntry, convertedToEMI } = outcome.result;
         if (convertedToEMI) {
           setTransactions((current) =>
             current.filter((transaction) => transaction.id !== String(createdEntry.id))
@@ -1411,6 +1450,8 @@ export default function HomeScreen() {
           void showNewBudgetAlert(budgetNotificationIds);
         }
         void fetchSplitOptions();
+        // The connection is good: send anything still waiting.
+        void flushOfflineQueue();
         if (statementComposerReturnId.current) {
           statementComposerReturnId.current = null;
           router.back();
@@ -1432,14 +1473,45 @@ export default function HomeScreen() {
       dialog,
       ensureAccountForEntry,
       fetchSplitOptions,
+      flushOfflineQueue,
       modalMode,
       offerReceiptBalance,
+      refreshOfflineQueue,
       recordRefund,
       refundReceived,
       router,
       showNewBudgetAlert,
       token,
+      user?.uuid,
     ]
+  );
+
+  const handleDiscardOfflineSave = useCallback(
+    async (idempotencyKey: string) => {
+      const confirmed = await dialog.confirm({
+        title: 'Discard this save?',
+        message: "It won't be saved. If it already reached Finnri, that transaction stays.",
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      const result = await discardOfflineSave(idempotencyKey);
+      if (result === 'offline') {
+        void dialog.alert({
+          title: "Couldn't reach Finnri",
+          message: 'A waiting save can only be discarded online, so it is never saved by accident later. Try again when you are connected.',
+          tone: 'error',
+        });
+      } else if (result === 'already_saved') {
+        void dialog.alert({
+          title: 'It was already saved',
+          message: 'Finnri had this one after all. You can find it in your transactions and delete it there.',
+          tone: 'info',
+        });
+      }
+    },
+    [dialog, discardOfflineSave]
   );
 
   /**
@@ -2011,6 +2083,12 @@ export default function HomeScreen() {
           {/* Questions answer here, at the top of the feed, directly under the
               capture field that asked them — not in a sheet. */}
           {pendingQuestion ? <PendingQuestionNotice /> : null}
+          <OfflineQueueCard
+            items={offlineQueue}
+            isSending={isSendingOfflineQueue}
+            onSendNow={() => void flushOfflineQueue()}
+            onDiscard={(item) => void handleDiscardOfflineSave(item.idempotencyKey)}
+          />
 
           {answer ? (
             <AnswerCard

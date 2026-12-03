@@ -19,7 +19,13 @@ const TText = cssInterop(ThemedText, { className: 'style' });
 /** Who the picker is choosing people for. */
 export type PeoplePickerTarget =
   | { kind: 'group'; summary: SplitGroupSummary }
-  | { kind: 'friends' };
+  | { kind: 'friends' }
+  /**
+   * One friend, for "Who pays this EMI?". A tap is the choice, so there is no
+   * Save; and only friends are listed, because the EMI is tied to a friend
+   * row and "Add someone new" makes one.
+   */
+  | { kind: 'payer' };
 
 /**
  * One people picker for a group's members and for adding friends: your
@@ -73,6 +79,7 @@ export function PeoplePickerModal({
   if (!target) return null;
 
   const forGroup = target.kind === 'group';
+  const forPayer = target.kind === 'payer';
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const matchesSearch = (values: (string | undefined)[]) =>
     values.filter(Boolean).join(' ').toLowerCase().includes(normalizedSearch);
@@ -104,10 +111,11 @@ export function PeoplePickerModal({
       {(close) => (
         <>
           <AppHeader
-            title={forGroup ? 'Group members' : 'Add friends'}
+            title={forPayer ? 'Who pays this EMI?' : forGroup ? 'Group members' : 'Add friends'}
             subtitle={forGroup ? target.summary.group.name : undefined}
             onBack={close}
             rightNode={
+              forPayer ? undefined : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={forGroup ? 'Save group members' : 'Add the chosen friends'}
@@ -123,6 +131,7 @@ export function PeoplePickerModal({
                   </TText>
                 )}
               </Pressable>
+              )
             }
           />
           <View
@@ -147,7 +156,7 @@ export function PeoplePickerModal({
             />
           </View>
 
-          {chosen.length > 0 ? (
+          {chosen.length > 0 && !forPayer ? (
             <ScrollView
               horizontal
               keyboardShouldPersistTaps="handled"
@@ -191,7 +200,7 @@ export function PeoplePickerModal({
               </TText>
             </Pressable>
 
-            {forGroup ? (
+            {forGroup || forPayer ? (
               <>
                 <SectionLabel label="Your friends" />
                 {filteredFriends.length > 0 ? (
@@ -203,6 +212,7 @@ export function PeoplePickerModal({
                         subtitle={[friend.phone, friend.email].filter(Boolean).join(', ')}
                         onFinnri={Boolean(friend.linked_user_id)}
                         selected={selectedFriendIds.includes(friend.id)}
+                        single={forPayer}
                         onPress={() => onToggleFriend(friend.id)}
                       />
                     ))}
@@ -215,6 +225,8 @@ export function PeoplePickerModal({
               </>
             ) : null}
 
+            {forPayer ? null : (
+              <>
             <SectionLabel label="From your contacts" />
             {!contactAccessGranted ? (
               <ContactsPermissionPrompt
@@ -259,6 +271,8 @@ export function PeoplePickerModal({
                     ? 'All your contacts are already friends.'
                     : 'No contacts available.'}
               </TText>
+            )}
+              </>
             )}
           </KeyboardAvoidingScreen>
         </>
@@ -320,6 +334,7 @@ function MemberDirectoryRow({
   imageUri,
   onFinnri = false,
   selected,
+  single = false,
   onPress,
 }: {
   title: string;
@@ -328,12 +343,14 @@ function MemberDirectoryRow({
   /** Linked to a Finnri account, so the split reaches them in the app. */
   onFinnri?: boolean;
   selected: boolean;
+  /** One of these is picked, not several: a radio, not a checkbox. */
+  single?: boolean;
   onPress: () => void;
 }) {
   const theme = useThemeTokens().colors;
   return (
     <Pressable
-      accessibilityRole="checkbox"
+      accessibilityRole={single ? 'radio' : 'checkbox'}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
       className="min-h-[76px] flex-row items-center gap-8 py-2">

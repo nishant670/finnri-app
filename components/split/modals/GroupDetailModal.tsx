@@ -23,6 +23,7 @@ import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { sortSplitBills, splitBillSortLabel, type SplitBillSort } from '@/lib/split-bill-sort';
 import { groupBillsByMonth } from '@/lib/split-screen-model';
+import type { EMIStripItem } from '@/lib/emi-payer';
 import type { SplitBill, SplitFriend } from '@/lib/splits';
 
 /** What the viewer lent or borrowed, worded; nothing for an even month. */
@@ -40,6 +41,8 @@ export function GroupDetailModal({
   currentUserName,
   onClose,
   onAddExpense,
+  emi = null,
+  onOpenEMI,
   onManageMembers,
   onInviteViaLink,
   onOpenExpense,
@@ -61,6 +64,13 @@ export function GroupDetailModal({
   onOpenSort: () => void;
   onClose: () => void;
   onAddExpense: (groupId: number) => void;
+  /**
+   * Set when this group holds a friend's EMI. It takes no ordinary bills (the
+   * server refuses them: its payments are read as paying the EMI's months), so
+   * Add expense gives way to a way into the EMI itself.
+   */
+  emi?: EMIStripItem | null;
+  onOpenEMI?: (emi: EMIStripItem) => void;
   onManageMembers: (summary: SplitGroupSummary) => void;
   onInviteViaLink: (summary: SplitGroupSummary) => void;
   onOpenExpense: (bill: SplitBill) => void;
@@ -80,7 +90,7 @@ export function GroupDetailModal({
   // itself as having one person in it — the reader.
   const others = summary.roster.filter((person) => !person.isViewer);
   const canManageGroup = summary.group.viewer_can_manage === true;
-  const canAddExpense = summary.group.viewer_can_add_expense !== false;
+  const canAddExpense = summary.group.viewer_can_add_expense !== false && !emi;
   const normalizedGroupSearch = groupSearchQuery.trim().toLowerCase();
   const filteredBills = normalizedGroupSearch
     ? sortedBills.filter((bill) => {
@@ -211,7 +221,15 @@ export function GroupDetailModal({
                     </ThemedText>
                   </View>
                 ) : null}
-                {summary.billCount > 0 || canAddExpense ? (
+                {emi ? (
+                  <View style={styles.alertFlag} accessible accessibilityRole="text">
+                    <MaterialCommunityIcons name="calendar-account-outline" size={16} color={theme.text} />
+                    <ThemedText style={[styles.alertFlagText, { color: theme.text }]}>
+                      This group is for one EMI: {emi.title}. Other expenses go in another group.
+                    </ThemedText>
+                  </View>
+                ) : null}
+                {summary.billCount > 0 || canAddExpense || emi ? (
                   <View style={styles.actions}>
                     {/* Nothing to settle before the first expense: the button
                         would only open a sheet with nothing in it. */}
@@ -231,6 +249,15 @@ export function GroupDetailModal({
                         icon="receipt-text-plus-outline"
                         label="Add expense"
                         onPress={() => onAddExpense(summary.group.id)}
+                        style={styles.action}
+                      />
+                    ) : null}
+                    {emi && onOpenEMI ? (
+                      <PrimaryButton
+                        height={48}
+                        icon="calendar-account-outline"
+                        label="Open the EMI"
+                        onPress={() => onOpenEMI(emi)}
                         style={styles.action}
                       />
                     ) : null}
@@ -346,6 +373,12 @@ export function GroupDetailModal({
                 icon="magnify"
                 title="No matching expenses"
                 message="Try searching by title, amount, date, notes, or friend name."
+              />
+            ) : emi ? (
+              <SplitEmptyCard
+                icon="calendar-account-outline"
+                title="No months yet"
+                message="Each month of the EMI appears here when the card bills it."
               />
             ) : (
               <SplitEmptyCard
