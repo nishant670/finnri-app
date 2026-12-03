@@ -68,6 +68,17 @@ const KINDS: Record<string, NotificationKind> = {
   'split.settlement.recorded': { icon: 'hand-coin-outline', ...HUES.split, action: 'Review in Splits' },
   'split.settlement.confirmed': { icon: 'check', ...HUES.done, action: 'Open Splits' },
   'split.settlement.denied': { icon: 'close-circle-outline', ...HUES.late, action: 'Open Splits' },
+  // Friend's EMI. The friend's side opens their EMI screen; the owner's side
+  // opens the card's plan.
+  'split.emi.request': { icon: 'calendar-account-outline', ...HUES.split, action: 'View the EMI' },
+  'split.emi.accepted': { icon: 'check', ...HUES.done, action: 'Open the plan' },
+  'split.emi.declined': { icon: 'close-circle-outline', ...HUES.late, action: 'Open the plan' },
+  'split.emi.due_soon': { icon: 'calendar-blank-outline', ...HUES.soon, action: 'Open the EMI' },
+  'split.emi.due': { icon: 'calendar-blank-outline', ...HUES.soon, action: 'Open the EMI' },
+  'split.emi.overdue': { icon: 'calendar-alert', ...HUES.late, action: 'Open the EMI' },
+  'split.emi.nudge_suggested': { icon: 'whatsapp', ...HUES.split, action: 'Nudge on WhatsApp' },
+  'split.emi.stopped': { icon: 'bell-off-outline', ...HUES.neutral, action: 'Open' },
+  'split.emi.changed': { icon: 'calendar-edit', ...HUES.split, action: 'See what changed' },
   'billing.pass.gifted': { icon: 'gift-outline', ...HUES.done, action: 'See your pass' },
   'billing.credits.gifted': { icon: 'gift-outline', ...HUES.done, action: 'See your credits' },
   'billing.credits.request_declined': { icon: 'hand-heart-outline', ...HUES.neutral, action: 'Open your request' },
@@ -95,6 +106,30 @@ const CREDIT_REQUEST_ACTION_URL = '/billing/credit-request';
 const RECURRING: Href = { pathname: '/(tabs)/money', params: { segment: 'subscriptions' } };
 
 /**
+ * Friend's EMI links. The friend's side is `/split/emi-requests/:id`, the
+ * owner's `/emi-plans/:id`; a reminder about one month adds `/dues/:dueId`,
+ * which opens the same screen with that month picked out.
+ */
+export type EMIActionTarget = { side: 'payer' | 'owner'; id: string; dueId?: string };
+
+export const emiActionTarget = (actionURL?: string | null): EMIActionTarget | null => {
+  const path = (actionURL ?? '').trim().replace(/^(?:finnri|ezmoney):\/\//, '/').replace(/[?#].*$/, '');
+  const payer = path.match(/^\/split\/emi-requests\/(\d+)(?:\/dues\/(\d+))?\/?$/);
+  if (payer) return { side: 'payer', id: payer[1], ...(payer[2] ? { dueId: payer[2] } : {}) };
+  const owner = path.match(/^\/emi-plans\/(\d+)(?:\/dues\/(\d+))?\/?$/);
+  if (owner) return { side: 'owner', id: owner[1], ...(owner[2] ? { dueId: owner[2] } : {}) };
+  return null;
+};
+
+/** The screen an EMI link opens, with the month it is about as `due`. */
+export const emiDestination = (target: EMIActionTarget): Href => {
+  const params = { id: target.id, ...(target.dueId ? { due: target.dueId } : {}) };
+  return target.side === 'payer'
+    ? { pathname: '/split/emi-requests/[id]', params }
+    : { pathname: '/emi-plans/[id]', params };
+};
+
+/**
  * Where tapping a notification goes, or `null` when it opens nothing.
  *
  * Two of these were dead taps until R10. Budget alerts carry
@@ -115,6 +150,9 @@ export function notificationDestination(
 
   const accountId = accountIdFromActionURL(url);
   if (accountId) return { pathname: '/accounts/[id]', params: { id: accountId } };
+
+  const emiTarget = emiActionTarget(url);
+  if (emiTarget) return emiDestination(emiTarget);
 
   // A settlement has no screen of its own. Both sides of the decision belong on
   // Splits: the prompt to confirm or deny sits at the top of it, and the
