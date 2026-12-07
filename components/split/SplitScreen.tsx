@@ -639,17 +639,28 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
 
   const groupSummaries = useMemo(() => buildGroupSummaries({ groups, bills, friendById, currentUserName, currentUserContact }), [bills, currentUserContact, currentUserName, friendById, groups]);
 
-  // Arriving from an invite: open the group that was just joined, once it has
-  // loaded, then drop the param so coming back to Splits later opens the list.
+  // Arriving from an invite: open the group that was just joined once it has
+  // loaded. The param is taken off the route at once and held only for this
+  // visit, so a load that never brings the group (offline, a paywall) cannot
+  // leave it waiting to pop the group open on some later visit.
   const { groupId: groupIdParam } = useLocalSearchParams<{ groupId?: string | string[] }>();
   const requestedGroupId = readJoinedGroupParam(groupIdParam);
+  const [pendingGroupId, setPendingGroupId] = useState<number | null>(null);
   useEffect(() => {
     if (requestedGroupId === null) return;
-    if (!groupSummaries.some((summary) => summary.group.id === requestedGroupId)) return;
-    setSelectedFriendDetailId(null);
-    setSelectedGroupDetailId(requestedGroupId);
+    setPendingGroupId(requestedGroupId);
     router.setParams({ groupId: undefined });
-  }, [groupSummaries, requestedGroupId, router]);
+  }, [requestedGroupId, router]);
+  useEffect(() => {
+    if (pendingGroupId === null) return;
+    if (!groupSummaries.some((summary) => summary.group.id === pendingGroupId)) return;
+    setSelectedFriendDetailId(null);
+    setSelectedGroupDetailId(pendingGroupId);
+    setPendingGroupId(null);
+  }, [groupSummaries, pendingGroupId]);
+  useFocusEffect(
+    useCallback(() => () => setPendingGroupId(null), [])
+  );
 
   const selectedGroupSummary = useMemo(
     () => groupSummaries.find((summary) => summary.group.id === selectedGroupDetailId) ?? null,

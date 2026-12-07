@@ -7,6 +7,7 @@ import { ThemedConfirmDialog } from '@/components/ui/ThemedConfirmDialog';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { deferSplitInvite, isSplitInviteDeferred } from '@/lib/split-invite-deferrals';
+import { joinedGroupRoute } from '@/lib/split-joined-group';
 import {
   acceptSplitGroupInvite,
   fetchPendingSplitGroupInvites,
@@ -71,12 +72,12 @@ export function SplitInvitePrompt() {
     if (!token || !current || accepting) return;
     setAccepting(true);
     try {
-      await acceptSplitGroupInvite(token, current.token);
+      const joined = await acceptSplitGroupInvite(token, current.token);
       const remaining = invites.filter((invite) => invite.id !== current.id);
       setInvites(remaining);
-      // Land where the group now is, so "you have joined" is something the user
+      // Land in the group itself, so "you have joined" is something the user
       // sees rather than something they are told.
-      if (remaining.length === 0) router.push('/split');
+      if (remaining.length === 0) router.push(joinedGroupRoute(joined?.group?.id ?? current.group_id));
     } catch (acceptError) {
       // The dialog owns the screen, so the failure has to replace it rather
       // than sit behind it. Deferring keeps the invite in notifications, where
