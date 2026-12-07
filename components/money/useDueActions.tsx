@@ -12,7 +12,10 @@ import { haptics } from '@/lib/haptics';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { formatMoney } from '@/lib/money';
 import { dueAction } from '@/lib/money-overview';
-import { updateRefundStatus } from '@/lib/refundables';
+import { RefundReceiveSheet, type RefundReceiveExpense } from '@/components/transactions/RefundReceiveSheet';
+import { fetchEntry } from '@/lib/entries';
+import { receiveRefund, type RefundReceiveInput } from '@/lib/refundables';
+import { fetchSplitBillByEntry, type SplitBill } from '@/lib/splits';
 import { todayISO } from '@/lib/subscription-form';
 import { markSubscriptionPaid, type Subscription } from '@/lib/subscriptions';
 import { notifyTransactionsChanged } from '@/lib/transaction-events';
@@ -20,8 +23,9 @@ import { dueStatusLabel, isIncomingDue, type UpcomingDue } from '@/lib/upcoming'
 
 /**
  * Finishing a due where it is listed (P20): "Mark paid" opens the same sheet
- * the Recurring list uses, and "Got it" marks money that was expected back as
- * received. Both reload the list through `onChanged`.
+ * the Recurring list uses, and "Got it" opens the sheet that records money
+ * expected back as received — how much, when, where, and whether a split
+ * shares it. Both reload the list through `onChanged`.
  */
 export function useDueActions({
   token,
@@ -60,22 +64,65 @@ export function useDueActions({
     }
   };
 
+  // "Got it" used to flip the refund's status and nothing else, so the money
+  // never reached the transactions (device, 9 Dec). It now loads the expense
+  // and its split, then opens the sheet that records the money.
+  const [refundFor, setRefundFor] = useState<{
+    id: number;
+    expense: RefundReceiveExpense;
+    split: SplitBill | null;
+  } | null>(null);
+  const [isRefundSheetVisible, setIsRefundSheetVisible] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
+
   const gotIt = async (due: UpcomingDue) => {
     if (!token || receivingId !== null) return;
     setReceivingId(due.sourceID);
     try {
-      await updateRefundStatus(token, due.sourceID, 'received');
-      haptics.saved();
-      onChanged();
+      const [entry, split] = await Promise.all([
+        fetchEntry(token, due.sourceID),
+        fetchSplitBillByEntry(token, due.sourceID).catch(() => null),
+      ]);
+      setRefundError(null);
+      setRefundFor({
+        id: due.sourceID,
+        expense: {
+          title: entry.title,
+          amount: entry.amount ?? 0,
+          refundable_amount: entry.refundable_amount,
+          mode: entry.mode,
+          account_id: entry.account_id ?? null,
+        },
+        split,
+      });
+      setIsRefundSheetVisible(true);
     } catch (refundError) {
       haptics.rejected();
       void dialog.alert({
-        title: "Couldn't update this refund",
+        title: "Couldn't open this refund",
         message: getFriendlyErrorMessage(refundError, 'Try again in a moment.'),
         tone: 'error',
       });
     } finally {
       setReceivingId(null);
+    }
+  };
+
+  const recordRefund = async (input: RefundReceiveInput) => {
+    if (!token || !refundFor || submitting) return;
+    setSubmitting(true);
+    setRefundError(null);
+    try {
+      await receiveRefund(token, refundFor.id, input);
+      haptics.saved();
+      setIsRefundSheetVisible(false);
+      notifyTransactionsChanged();
+      onChanged();
+    } catch (receiveError) {
+      haptics.rejected();
+      setRefundError(getFriendlyErrorMessage(receiveError, "Couldn't record this refund."));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -132,7 +179,33 @@ export function useDueActions({
     />
   );
 
-  return { accessoryFor, sheet };
+  const refundSheet = (
+    <RefundReceiveSheet
+      key={refundFor ? `refund-${refundFor.id}` : 'refund-none'}
+      visible={isRefundSheetVisible}
+      expense={refundFor?.expense ?? null}
+      splitBill={refundFor?.split ?? null}
+      accounts={accounts}
+      submitting={submitting}
+      error={refundError}
+      onClose={() => setIsRefundSheetVisible(false)}
+      onConfirm={(input) => void recordRefund(input)}
+      onAddAccount={() => {
+        setIsRefundSheetVisible(false);
+        router.push('/accounts/manage');
+      }}
+    />
+  );
+
+  return {
+    accessoryFor,
+    sheet: (
+      <>
+        {sheet}
+        {refundSheet}
+      </>
+    ),
+  };
 }
 
 /**
