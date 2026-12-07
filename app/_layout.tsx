@@ -27,6 +27,7 @@ import { startAnalytics } from '@/lib/analytics';
 import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
+import { beginLaunch, settleLaunch } from '@/lib/launch-handoff';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
@@ -125,6 +126,15 @@ export default function RootLayout() {
     [colorScheme, themeTokens.colors]
   );
 
+  // Before Home first renders (it waits for `isAppReady`, set just below), so
+  // the Home mounted under the splash is born unsettled and leaves any widget
+  // hand-off to the Home that replaces it (`lib/launch-handoff`). A fresh
+  // MainActivity in a live process remounts this layout with the store still
+  // saying "settled" from the last launch, hence the reset.
+  useEffect(() => {
+    beginLaunch();
+  }, []);
+
   useEffect(() => {
     // Simulate asset loading or just wait for the custom splash
     const prepare = async () => {
@@ -155,6 +165,10 @@ export default function RootLayout() {
   const handleCustomSplashComplete = useCallback(async () => {
     await waitForAuthHydration();
     const initialRoute = await resolveInitialRoute();
+    // Settled before the replace, not after it: the Home under the splash was
+    // mounted unsettled and never takes a widget hand-off, and the Home this
+    // replace mounts (or the one after the PIN screen) is born settled.
+    settleLaunch({ toHome: initialRoute === '/(tabs)' || initialRoute === '/lock' });
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
     if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));
