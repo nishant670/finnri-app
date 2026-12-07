@@ -35,7 +35,7 @@ import { decodeFrame, useSharedElementTarget } from '@/hooks/use-shared-element'
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { Account, fetchAccounts, normalizeAccountType } from '@/lib/accounts';
 import { fetchCardEMIPlans } from '@/lib/emi-plans';
-import { fetchSubscriptions } from '@/lib/subscriptions';
+import { fetchSubscriptions, revertSubscriptionOccurrence } from '@/lib/subscriptions';
 import { fetchEntry, updateEntry } from '@/lib/entries';
 import {
   buildTransactionPayload,
@@ -106,6 +106,8 @@ export default function TransactionDetailsScreen() {
     reviewFocus?: 'category' | 'account' | '';
     reviewFields?: string;
     categorySuggestions?: string;
+    /** Set by an autopay charge's Fix it: saving here marks that charge fixed. */
+    autopayOccurrence?: string;
   }>();
 
   const { token } = useAuthStore();
@@ -445,7 +447,19 @@ export default function TransactionDetailsScreen() {
     setIsDeleteConfirmVisible(false);
   };
 
+  /**
+   * Reached from an autopay charge's Fix it: the charge counts as fixed only
+   * once something was saved or deleted here, so closing the form unchanged
+   * leaves it on Home's card. A failure is quiet; the card asks again.
+   */
+  const markAutopayFixed = async () => {
+    const occurrenceID = Number(params.autopayOccurrence);
+    if (!token || !Number.isInteger(occurrenceID) || occurrenceID <= 0) return;
+    await revertSubscriptionOccurrence(token, occurrenceID).catch(() => undefined);
+  };
+
   const confirmDelete = () => {
+    void markAutopayFixed();
     requestDelete({
       id: params.id,
       name: displayData.title || displayData.merchant || 'Untitled transaction',
@@ -476,6 +490,8 @@ export default function TransactionDetailsScreen() {
           ? await fetchUnreadBudgetNotificationIds(token).catch(() => new Set<number>())
           : new Set<number>();
       await updateEntry(token, params.id, payload);
+      // Awaited so Home's refetch on return no longer lists the charge.
+      await markAutopayFixed();
 
       // An EMI that was not repeating can start to, from here: the same record a
       // new transaction creates. Skipped when one is already tied to this entry.

@@ -18,7 +18,7 @@ import Animated, {
 
 import { GiftPassModal } from '@/components/billing/GiftPassModal';
 import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
-import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
+import { AutopayReviewCard, describeAutopayCharge } from '@/components/home/AutopayReviewCard';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
@@ -103,7 +103,7 @@ import {
 } from '@/lib/splits';
 import { resolveSplitDraft } from '@/lib/split-draft';
 import { fetchDashboard, type DashboardResponse } from '@/lib/insights';
-import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, revertSubscriptionOccurrence, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
+import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { fetchBudgets } from '@/lib/budgets';
@@ -1207,6 +1207,75 @@ export default function HomeScreen() {
   }, [saveUndoIds, token]);
 
   /**
+   * Autopay review (device feedback 8 Dec): each charge is answered by name,
+   * and a confirm says which one it was, so the next charge sliding up can't
+   * look like the same card coming back.
+   */
+  const [autopayBusyId, setAutopayBusyId] = useState<number | null>(null);
+
+  const confirmAutopay = async (item: SubscriptionOccurrence) => {
+    if (!token || autopayBusyId !== null) return;
+    setAutopayBusyId(item.id);
+    try {
+      await confirmSubscriptionOccurrence(token, item.id);
+      setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id));
+      haptics.saved();
+      setSaveUndoIds([]);
+      setSaveConfirmation(`${describeAutopayCharge(item).name} confirmed`);
+    } catch (error) {
+      haptics.rejected();
+      void dialog.alert({
+        title: "Couldn't confirm it",
+        message: getFriendlyErrorMessage(error, 'Check your connection and try again.'),
+        tone: 'error',
+      });
+    } finally {
+      setAutopayBusyId(null);
+    }
+  };
+
+  const confirmAllAutopay = async () => {
+    if (!token || autopayBusyId !== null) return;
+    const items = autopayReviews;
+    setAutopayBusyId(-1);
+    const results = await Promise.allSettled(
+      items.map((item) => confirmSubscriptionOccurrence(token, item.id))
+    );
+    const confirmedIds = new Set(
+      items.filter((_, index) => results[index].status === 'fulfilled').map((item) => item.id)
+    );
+    setAutopayReviews((current) => current.filter((entry) => !confirmedIds.has(entry.id)));
+    setAutopayBusyId(null);
+    if (confirmedIds.size === items.length) {
+      haptics.saved();
+      setSaveUndoIds([]);
+      setSaveConfirmation(`${items.length} payments confirmed`);
+      return;
+    }
+    haptics.rejected();
+    void dialog.alert({
+      title: "Couldn't confirm all of them",
+      message: `Confirmed ${confirmedIds.size} of ${items.length}. Try the rest again.`,
+      tone: 'error',
+    });
+  };
+
+  /**
+   * Fix it opens the transaction's edit form and nothing else. The charge
+   * stays on the card until that form is saved (the entry screen marks it
+   * fixed then), so closing without a change loses nothing.
+   */
+  const openAutopayCharge = (item: SubscriptionOccurrence, edit: boolean) => {
+    router.push({
+      pathname: '/entry/[id]',
+      params: {
+        id: String(item.entry_id),
+        ...(edit ? { edit: '1', autopayOccurrence: String(item.id) } : {}),
+      },
+    });
+  };
+
+  /**
    * The new-row highlight is a one-shot. Holding the id would re-run the
    * entrance every time the feed re-rendered — on a refetch, a theme change, a
    * tab return — and a row that keeps announcing itself stops meaning anything.
@@ -2047,27 +2116,14 @@ export default function HomeScreen() {
           }}>
           <UpdateCard />
 
-          {autopayReviews[0] ? (
-            <AutopayReviewCard
-              onConfirm={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void confirmSubscriptionOccurrence(token, item.id).then(() =>
-                  setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id))
-                );
-              }}
-              onRevert={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void revertSubscriptionOccurrence(token, item.id).then((result) =>
-                  router.push({
-                    pathname: '/entry/[id]',
-                    params: { id: String(result.entry_id), edit: '1' },
-                  })
-                );
-              }}
-            />
-          ) : null}
+          <AutopayReviewCard
+            items={autopayReviews}
+            busyId={autopayBusyId}
+            onConfirm={(item) => void confirmAutopay(item)}
+            onFix={(item) => openAutopayCharge(item, true)}
+            onOpen={(item) => openAutopayCharge(item, false)}
+            onConfirmAll={() => void confirmAllAutopay()}
+          />
 
           {showGuestUpgradePrompt ? (
             <GuestUpgradePrompt

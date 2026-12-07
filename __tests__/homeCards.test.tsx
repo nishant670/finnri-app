@@ -7,6 +7,7 @@ import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCar
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
+import type { SubscriptionOccurrence } from '@/lib/subscriptions';
 import type { Transaction } from '@/types/transaction';
 
 const mockPush = jest.fn();
@@ -151,16 +152,68 @@ describe('GetStartedCard compact row', () => {
   });
 });
 
+// Device feedback 8 Dec: one unnamed card per charge made Confirm look like a
+// no-op (the next charge's identical card slid in) and Fix it lost the charge.
 describe('AutopayReviewCard', () => {
-  it('confirms or reverts', async () => {
-    const onConfirm = jest.fn();
-    const onRevert = jest.fn();
-    const screen = await render(<AutopayReviewCard onConfirm={onConfirm} onRevert={onRevert} />);
-    expect(screen.getByText('Autopay transaction added')).toBeTruthy();
+  const charge = (id: number, title: string, amount: number, type = 'expense'): SubscriptionOccurrence => ({
+    id,
+    subscription_id: id,
+    entry_id: id + 100,
+    due_date: '2026-12-04',
+    status: 'pending',
+    entry: { id: id + 100, title, type, amount, date: '2026-12-04', account: { id: 1, name: 'SBI Bank' } },
+  });
+  const handlers = () => ({
+    busyId: null,
+    onConfirm: jest.fn(),
+    onFix: jest.fn(),
+    onOpen: jest.fn(),
+    onConfirmAll: jest.fn(),
+  });
+
+  it('names the charge and answers that one', async () => {
+    const props = handlers();
+    const item = charge(1, 'Car loan EMI', 13776);
+    const screen = await render(<AutopayReviewCard items={[item]} {...props} />);
+    expect(screen.getByText('Autopay added a payment')).toBeTruthy();
+    expect(screen.getByText('Car loan EMI')).toBeTruthy();
+    expect(screen.getByText('−₹13,776')).toBeTruthy();
+    expect(screen.getByText(/from SBI Bank/)).toBeTruthy();
+    expect(screen.queryByText(/Confirm all/)).toBeNull();
+
     await fireEvent.press(screen.getByText('Confirm'));
     await fireEvent.press(screen.getByText('Fix it'));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onRevert).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText('Car loan EMI'));
+    expect(props.onConfirm).toHaveBeenCalledWith(item);
+    expect(props.onFix).toHaveBeenCalledWith(item);
+    expect(props.onOpen).toHaveBeenCalledWith(item);
+  });
+
+  it('lists every charge, three at a time, with Confirm all', async () => {
+    const props = handlers();
+    const items = [
+      charge(1, 'Car loan EMI', 13776),
+      charge(2, 'Netflix', 649),
+      charge(3, 'Home loan EMI', 32000),
+      charge(4, 'Salary', 90000, 'income'),
+    ];
+    const screen = await render(<AutopayReviewCard items={items} {...props} />);
+    expect(screen.getByText('Autopay added 4 payments')).toBeTruthy();
+    expect(screen.queryByText('Salary')).toBeNull();
+
+    await fireEvent.press(screen.getByText('See all 4'));
+    expect(screen.getByText('Salary')).toBeTruthy();
+    expect(screen.getByText('+₹90,000')).toBeTruthy();
+
+    await fireEvent.press(screen.getAllByText('Confirm')[1]);
+    expect(props.onConfirm).toHaveBeenCalledWith(items[1]);
+    await fireEvent.press(screen.getByText('Confirm all 4'));
+    expect(props.onConfirmAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows nothing once every charge is answered', async () => {
+    const screen = await render(<AutopayReviewCard items={[]} {...handlers()} />);
+    expect(screen.toJSON()).toBeNull();
   });
 });
 
