@@ -168,7 +168,7 @@ export default function RootLayout() {
     // Settled before the replace, not after it: the Home under the splash was
     // mounted unsettled and never takes a widget hand-off, and the Home this
     // replace mounts (or the one after the PIN screen) is born settled.
-    settleLaunch();
+    settleLaunch({ toHome: initialRoute === '/(tabs)' || initialRoute === '/lock' });
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
     if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));

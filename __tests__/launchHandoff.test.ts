@@ -25,7 +25,7 @@ describe('launch hand-off', () => {
     expect(useLaunchHandoff.getState().settled).toBe(false);
     expect(useLaunchHandoff.getState().captureUri).toBe('file:///cache/a.m4a');
 
-    settleLaunch();
+    settleLaunch({ toHome: true });
     expect(takeCapture()).toBe('file:///cache/a.m4a');
     expect(takeCapture()).toBeNull();
   });
@@ -41,7 +41,7 @@ describe('launch hand-off', () => {
   });
 
   it('unsettles on a fresh root mount, so a new activity waits for its own splash', () => {
-    settleLaunch();
+    settleLaunch({ toHome: true });
     beginLaunch();
     expect(useLaunchHandoff.getState().settled).toBe(false);
   });
@@ -49,6 +49,15 @@ describe('launch hand-off', () => {
   it('reads the typing request once', () => {
     requestTyping();
     expect(takeTypingRequest()).toBe(true);
+    expect(takeTypingRequest()).toBe(false);
+  });
+
+  it('drops a hand-off when the launch is headed to sign-in, not Home', () => {
+    beginLaunch();
+    handOverCapture('file:///cache/a.m4a');
+    requestTyping();
+    settleLaunch({ toHome: false });
+    expect(takeCapture()).toBeNull();
     expect(takeTypingRequest()).toBe(false);
   });
 });

@@ -45,8 +45,16 @@ export const useLaunchHandoff = create<LaunchHandoffState>(() => ({
 /** The root layout mounted: a splash, and a replace, are on their way. */
 export const beginLaunch = () => useLaunchHandoff.setState({ settled: false });
 
-/** The splash is about to replace Home; any Home mounted from now on is the one that stays. */
-export const settleLaunch = () => useLaunchHandoff.setState({ settled: true });
+/**
+ * The splash is about to replace Home; any Home mounted from now on is the one
+ * that stays. A launch headed somewhere Home can't follow straight away (Welcome,
+ * sign-in) drops what the widget handed over: sent after a sign-in minutes later,
+ * a recording would be a paid read nobody was waiting for.
+ */
+export const settleLaunch = ({ toHome }: { toHome: boolean }) =>
+  useLaunchHandoff.setState(
+    toHome ? { settled: true } : { settled: true, captureUri: null, typingRequested: false }
+  );
 
 export const handOverCapture = (uri: string) => {
   if (!uri || useLaunchHandoff.getState().lastCaptureUri === uri) return;
