@@ -35,7 +35,7 @@ import { decodeFrame, useSharedElementTarget } from '@/hooks/use-shared-element'
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { Account, fetchAccounts, normalizeAccountType } from '@/lib/accounts';
 import { fetchCardEMIPlans } from '@/lib/emi-plans';
-import { fetchSubscriptions } from '@/lib/subscriptions';
+import { fetchSubscriptions, revertSubscriptionOccurrence } from '@/lib/subscriptions';
 import { fetchEntry, updateEntry } from '@/lib/entries';
 import {
   buildTransactionPayload,
@@ -106,6 +106,8 @@ export default function TransactionDetailsScreen() {
     reviewFocus?: 'category' | 'account' | '';
     reviewFields?: string;
     categorySuggestions?: string;
+    /** Set by an autopay charge's Fix it: saving here marks that charge fixed. */
+    autopayOccurrence?: string;
   }>();
 
   const { token } = useAuthStore();
@@ -219,8 +221,13 @@ export default function TransactionDetailsScreen() {
     };
   }, [navigation]);
 
+  // Once only, like Repeat below: the refetch after a save hands back a new
+  // `transaction`, and re-running this reopened the form that had just saved
+  // (seen from an autopay charge's Fix it, 9 Dec).
+  const editRequested = useRef(false);
   useEffect(() => {
-    if (params.edit === '1' && transaction && !isLoading && pushSettled) {
+    if (params.edit === '1' && !editRequested.current && transaction && !isLoading && pushSettled) {
+      editRequested.current = true;
       setIsEditModalVisible(true);
     }
   }, [isLoading, params.edit, pushSettled, transaction]);
@@ -303,6 +310,13 @@ export default function TransactionDetailsScreen() {
     .map((field) => field.trim())
     .filter(Boolean);
   const isReviewEdit = params.edit === '1' && reviewFields.length > 0;
+  /**
+   * Opened by an autopay charge's Fix it on Home or in Needs you. The edit form
+   * is the whole errand, so closing it or saving returns there rather than
+   * leaving the read-only detail to close as well. The form calls onClose
+   * after a save too, so going back there covers both, once.
+   */
+  const isAutopayFix = params.edit === '1' && Boolean(params.autopayOccurrence);
   const categorySuggestions = useMemo(() => {
     if (!params.categorySuggestions) return [];
     try {
@@ -445,7 +459,19 @@ export default function TransactionDetailsScreen() {
     setIsDeleteConfirmVisible(false);
   };
 
+  /**
+   * Reached from an autopay charge's Fix it: the charge counts as fixed only
+   * once something was saved or deleted here, so closing the form unchanged
+   * leaves it on Home's card. A failure is quiet; the card asks again.
+   */
+  const markAutopayFixed = async () => {
+    const occurrenceID = Number(params.autopayOccurrence);
+    if (!token || !Number.isInteger(occurrenceID) || occurrenceID <= 0) return;
+    await revertSubscriptionOccurrence(token, occurrenceID).catch(() => undefined);
+  };
+
   const confirmDelete = () => {
+    void markAutopayFixed();
     requestDelete({
       id: params.id,
       name: displayData.title || displayData.merchant || 'Untitled transaction',
@@ -476,6 +502,8 @@ export default function TransactionDetailsScreen() {
           ? await fetchUnreadBudgetNotificationIds(token).catch(() => new Set<number>())
           : new Set<number>();
       await updateEntry(token, params.id, payload);
+      // Awaited so Home's refetch on return no longer lists the charge.
+      await markAutopayFixed();
 
       // An EMI that was not repeating can start to, from here: the same record a
       // new transaction creates. Skipped when one is already tied to this entry.
@@ -1024,7 +1052,10 @@ export default function TransactionDetailsScreen() {
 
       <TransactionFormModal
         visible={isEditModalVisible}
-        onClose={() => setIsEditModalVisible(false)}
+        onClose={() => {
+          setIsEditModalVisible(false);
+          if (isAutopayFix) router.back();
+        }}
         initialData={editInitialData}
         onSave={handleSaveUpdate}
         isEdit={true}

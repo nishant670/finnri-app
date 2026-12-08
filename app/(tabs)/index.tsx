@@ -18,7 +18,7 @@ import Animated, {
 
 import { GiftPassModal } from '@/components/billing/GiftPassModal';
 import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
-import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
+import { AutopayReviewCard, describeAutopayCharge } from '@/components/home/AutopayReviewCard';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
@@ -45,6 +45,13 @@ import { PlansOfferSheet } from '@/components/billing/PlansOfferSheet';
 import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
 import { useAppUpdateStore } from '@/lib/app-update';
+import {
+  handOverCapture,
+  requestTyping,
+  takeCapture,
+  takeTypingRequest,
+  useLaunchHandoff,
+} from '@/lib/launch-handoff';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
 import type { PlansSheetReason } from '@/lib/plans-prompt';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -103,7 +110,7 @@ import {
 } from '@/lib/splits';
 import { resolveSplitDraft } from '@/lib/split-draft';
 import { fetchDashboard, type DashboardResponse } from '@/lib/insights';
-import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, revertSubscriptionOccurrence, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
+import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { fetchBudgets } from '@/lib/budgets';
@@ -234,7 +241,6 @@ export default function HomeScreen() {
     end_date?: string;
     statementId?: string;
   }>();
-  const consumedCaptureFile = useRef<string | null>(null);
   const consumedStatementComposer = useRef<string | null>(null);
   const statementComposerReturnId = useRef<string | null>(null);
   /**
@@ -1087,17 +1093,35 @@ export default function HomeScreen() {
     await startRecording();
   }, [blockCaptureWithoutCredits, isRecording, startRecording, stopRecording]);
 
+  /**
+   * A widget recording goes through `lib/launch-handoff` rather than straight
+   * into state. On a cold start this Home is mounted under the splash and then
+   * replaced by a new one, so whatever it started (the read, the sheet) would
+   * be thrown away mid-read. The store holds the recording until the launch has
+   * settled, and the Home still standing then is the one that sends it.
+   */
   useEffect(() => {
     const uri = Array.isArray(captureFile) ? captureFile[0] : captureFile;
-    if (!uri || consumedCaptureFile.current === uri) return;
-    consumedCaptureFile.current = uri;
+    if (!uri) return;
+    router.setParams({ captureFile: '' });
+    handOverCapture(uri);
+  }, [captureFile, router]);
+
+  // Read once, at mount. The splash replaces the Home it was mounted over, so a
+  // Home born before the launch settled is the one about to be thrown away;
+  // asking at mount rather than live keeps it out of the race with the replace.
+  const [launchSettled] = useState(() => useLaunchHandoff.getState().settled);
+  const pendingCaptureUri = useLaunchHandoff((state) => state.captureUri);
+  useEffect(() => {
+    if (!launchSettled || !pendingCaptureUri) return;
+    const uri = takeCapture();
+    if (!uri) return;
     setErrorMessage(null);
     setParseFailure(null);
     setRecordedUri(uri);
     captureAwaitingSubmit.current = true;
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-    router.setParams({ captureFile: '' });
-  }, [captureFile, router, scrollRef]);
+  }, [launchSettled, pendingCaptureUri, scrollRef]);
 
   /**
    * Tapping the collapsed pill puts the card back and the cursor in it.
@@ -1124,8 +1148,15 @@ export default function HomeScreen() {
   useEffect(() => {
     if (compose !== 'type') return;
     router.setParams({ compose: '' });
+    // Held like a recording, for the same reason: on a cold start the Home that
+    // gets the param is replaced before anyone sees its open card.
+    requestTyping();
+  }, [compose, router]);
+  const typingRequested = useLaunchHandoff((state) => state.typingRequested);
+  useEffect(() => {
+    if (!launchSettled || !typingRequested || !takeTypingRequest()) return;
     handleExpandCapture();
-  }, [compose, handleExpandCapture, router]);
+  }, [handleExpandCapture, launchSettled, typingRequested]);
 
   /** Recording from the pill brings the card back with it, same as expanding. */
   const handlePillMicPress = useCallback(() => {
@@ -1205,6 +1236,46 @@ export default function HomeScreen() {
     haptics.removed();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saveUndoIds, token]);
+
+  /**
+   * Confirms one autopay charge for Home's card, and says which one it was so
+   * the next card coming forward can't look like the same one back (device
+   * feedback 8–9 Dec). It throws on failure, so the card can put itself back;
+   * the error is said here, once.
+   */
+  const confirmAutopay = async (item: SubscriptionOccurrence) => {
+    if (!token) throw new Error('Please sign in again.');
+    try {
+      await confirmSubscriptionOccurrence(token, item.id);
+    } catch (error) {
+      haptics.rejected();
+      void dialog.alert({
+        title: "Couldn't confirm it",
+        message: getFriendlyErrorMessage(error, 'Check your connection and try again.'),
+        tone: 'error',
+      });
+      throw error;
+    }
+    setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id));
+    haptics.saved();
+    setSaveUndoIds([]);
+    setSaveConfirmation(`${describeAutopayCharge(item).name} confirmed`);
+  };
+
+  /**
+   * Fix it opens the transaction's edit form and nothing else. The charge
+   * stays on the card until that form is saved (the entry screen marks it
+   * fixed then), so closing without a change loses nothing.
+   */
+  const openAutopayCharge = (item: SubscriptionOccurrence, edit: boolean) => {
+    router.push({
+      pathname: '/entry/[id]',
+      params: {
+        id: String(item.entry_id),
+        ...(edit ? { edit: '1', autopayOccurrence: String(item.id) } : {}),
+      },
+    });
+  };
 
   /**
    * The new-row highlight is a one-shot. Holding the id would re-run the
@@ -2047,27 +2118,13 @@ export default function HomeScreen() {
           }}>
           <UpdateCard />
 
-          {autopayReviews[0] ? (
-            <AutopayReviewCard
-              onConfirm={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void confirmSubscriptionOccurrence(token, item.id).then(() =>
-                  setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id))
-                );
-              }}
-              onRevert={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void revertSubscriptionOccurrence(token, item.id).then((result) =>
-                  router.push({
-                    pathname: '/entry/[id]',
-                    params: { id: String(result.entry_id), edit: '1' },
-                  })
-                );
-              }}
-            />
-          ) : null}
+          <AutopayReviewCard
+            items={autopayReviews}
+            onConfirm={confirmAutopay}
+            onFix={(item) => openAutopayCharge(item, true)}
+            onOpen={(item) => openAutopayCharge(item, false)}
+            onSeeAll={() => router.push('/notifications')}
+          />
 
           {showGuestUpgradePrompt ? (
             <GuestUpgradePrompt

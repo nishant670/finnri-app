@@ -47,9 +47,9 @@ import {
 } from '@/lib/notifications';
 import {
   confirmSubscriptionOccurrence,
+  fetchSubscriptionOccurrences,
   fetchSubscriptions,
   markSubscriptionPaid,
-  revertSubscriptionOccurrence,
   type Subscription,
 } from '@/lib/subscriptions';
 
@@ -217,20 +217,29 @@ export default function NotificationsScreen() {
     setDeciding(id);
     setActionError(null);
     try {
-      const reverted =
-        action === 'confirm'
-          ? (await confirmSubscriptionOccurrence(token, id), null)
-          : await revertSubscriptionOccurrence(token, id);
-      if (action === 'confirm') haptics.saved();
-      else haptics.select();
-      resolveLocally([notification]);
-      void load(true);
-      if (reverted) {
-        router.push({
-          pathname: '/entry/[id]',
-          params: { id: String(reverted.entry_id), edit: '1' },
-        });
+      if (action === 'confirm') {
+        await confirmSubscriptionOccurrence(token, id);
+        haptics.saved();
+        resolveLocally([notification]);
+        void load(true);
+        return;
       }
+      // Fix it only opens the edit form; the entry screen marks the charge
+      // fixed once something is saved, so closing it unchanged keeps the
+      // notice here (device feedback 8 Dec).
+      const pending = await fetchSubscriptionOccurrences(token);
+      const occurrence = pending.find((item) => item.id === id);
+      if (!occurrence) {
+        // Already answered somewhere else: drop the stale notice.
+        resolveLocally([notification]);
+        void load(true);
+        return;
+      }
+      haptics.select();
+      router.push({
+        pathname: '/entry/[id]',
+        params: { id: String(occurrence.entry_id), edit: '1', autopayOccurrence: String(id) },
+      });
     } catch (occurrenceError) {
       haptics.rejected();
       setActionError(

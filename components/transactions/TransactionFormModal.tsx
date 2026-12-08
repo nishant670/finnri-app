@@ -567,6 +567,26 @@ export function TransactionFormModal({
     backdropAnim.value = withTiming(1, motion.enter('base'));
   }, [backdropAnim, motion, panelAnim]);
 
+  /**
+   * The close slide's end, taken back to JS. Hides the modal only if the sheet
+   * is still meant to be closed: a close slide that finishes after the sheet
+   * was opened again must not take it down.
+   *
+   * Reported from a device (9 Dec): a sheet mounts closed and runs its close
+   * slide; Fix it opened it 0.2s later, yet that first slide still reported
+   * `finished` 1.3s after it began, and its callback hid the sheet that was
+   * by then on screen. The detail stayed with no edit form.
+   */
+  const hideIfStillClosed = useCallback(() => {
+    if (!visibleRef.current) {
+      setShowModal(false);
+      return;
+    }
+    // Open after all: make sure the panel is where an open sheet belongs, so
+    // a stale slide can never leave an invisible sheet holding the screen.
+    settlePanel();
+  }, [settlePanel]);
+
   useEffect(() => {
     if (!showModal) return;
     const subscription = AppState.addEventListener('change', (state) => {
@@ -1593,13 +1613,13 @@ export function TransactionFormModal({
 
     panelAnim.value = withTiming(SCREEN_HEIGHT, motion.exit('sheet'), (finished) => {
       'worklet';
-      if (finished) runOnJS(setShowModal)(false);
+      if (finished) runOnJS(hideIfStillClosed)();
     });
     backdropAnim.value = withTiming(0, motion.exit('base'));
     // `seedForm` is stable across the transition and listing it would re-run the
     // panel animation on an unrelated identity change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, SCREEN_HEIGHT, backdropAnim, motion, panelAnim, settlePanel]);
+  }, [visible, SCREEN_HEIGHT, backdropAnim, hideIfStillClosed, motion, panelAnim, settlePanel]);
 
   /**
    * The draft landed. Re-seed from the parse result, which arrived after the
