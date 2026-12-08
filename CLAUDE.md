@@ -19,6 +19,7 @@ The ₹-F mark (R1), charcoal on a coral tile; Mukta wordmark `finnri`. Coral `#
 - **Never start a build** (EAS, APK, AAB) unless the user asks. Changes that need a native build wait for one.
 - **Dialogs:** `useAppDialog()` from `@/components/ui/AppDialogProvider`. `Alert.alert` is banned.
 - **Pressables:** `PressableView` from `@/components/ui/PressableView` with `pressedStyle`. Never `style={({ pressed }) => …}`: NativeWind drops it on a device.
+- **Style overrides:** never set a style key to `undefined` on an element with a `className` (`paddingRight: cond ? 4 : undefined`). NativeWind merges `style` over `className`, so the undefined erases the class value. Spread it in instead: `...(cond ? { paddingRight: 4 } : null)`.
 - **Bottom buttons:** pad with `useBottomInset(n)` (`hooks/use-bottom-inset.ts`) so the Android nav bar never hides Save or Continue.
 - **One transaction form:** every transaction-shaped form uses `components/transactions/TransactionFormModal.tsx` with the same fields. Hide only what can't apply; save everything you show. See `docs/SHARED_TRANSACTION_COMPOSER.md`.
 - **Money:** `formatMoney` / `formatMoneyCompact` from `@/lib/money` (Indian grouping). **Motion:** tokens via `useMotion()`. **Haptics:** `@/lib/haptics`. All lint-enforced.

@@ -33,8 +33,11 @@ export function SaveConfirmationToast({
         bottom: SAVE_TOAST_BOTTOM_OFFSET,
         backgroundColor: theme.accent,
         opacity: anim,
-        paddingRight: hasAction ? 4 : undefined,
-        paddingVertical: hasAction ? 2 : undefined,
+        // Only spread in with an action. `paddingRight: undefined` is not
+        // "leave it": NativeWind merges `style` over `className`, so the
+        // undefined erased px-3's right padding and the plain "Saved" toast
+        // ran its last letter into the rounded edge (20 Nov – 9 Dec).
+        ...(hasAction ? { paddingRight: 4, paddingVertical: 2 } : null),
         transform: [
           {
             translateY: anim.interpolate({
