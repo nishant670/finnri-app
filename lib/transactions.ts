@@ -5,6 +5,12 @@ import { readApiError } from './api-error';
 import { categoryVisual, resolveCategory, type CategoryVisual } from './categories';
 import { formatApiDate, formatTime } from './datetime';
 
+export type RefundSplitAdjustment = {
+  bill_id: number;
+  amount: number | string;
+  shares: { friend_id: number; before: number | string; after: number | string }[];
+};
+
 export type ApiEntry = {
   id?: string | number;
   account_id?: number | null;
@@ -34,6 +40,14 @@ export type ApiEntry = {
   refund_expected_on?: string | null;
   refund_reminder_at?: string | null;
   refund_status?: 'pending' | 'received' | 'written_off' | null;
+  /** When the refund was marked received or written off. */
+  refund_resolved_at?: string | null;
+  /** On a refundable expense: the income entry that recorded the money coming back. */
+  refund_entry_id?: number | null;
+  /** On a refund's income entry: the expense it refunds. */
+  refund_of_entry_id?: number | null;
+  /** How a refund shared with the expense's split cut each friend's share. */
+  refund_split?: RefundSplitAdjustment | null;
   created_at?: string;
   createdAt?: string;
   updated_at?: string;
