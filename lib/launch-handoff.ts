@@ -22,6 +22,11 @@ import { create } from 'zustand';
  *   over is dropped. Sent after a sign-in minutes later, possibly by somebody
  *   else, it would be a paid read nobody was waiting for.
  *
+ * A widget tap that reaches the running app while the launch is unsettled (on
+ * the PIN screen, say) is not routed to Home at all: `app/+native-intent.ts`
+ * puts it straight into this store (`takeWidgetLink`), so Home never opens
+ * over the PIN screen, and the Home that unlocking opens reads it.
+ *
  * Home follows `settled` live and takes a hand-off only while it is true.
  * Signing out drops a held hand-off too (`clearAuth`), so a recording can never
  * be read under the next account.
@@ -94,4 +99,38 @@ export const takeTypingRequest = (): boolean => {
   const { typingRequested } = useLaunchHandoff.getState();
   if (typingRequested) useLaunchHandoff.setState({ typingRequested: false });
   return typingRequested;
+};
+
+/** Whether the launch is over: past the splash, and past the PIN screen if there is one. */
+export const isLaunchSettled = () => useLaunchHandoff.getState().settled;
+
+const readQueryValue = (query: string, key: string): string | null => {
+  for (const pair of query.split('&')) {
+    const [name, ...rest] = pair.split('=');
+    if (name !== key) continue;
+    const raw = rest.join('=');
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return null;
+};
+
+/**
+ * A widget link (`/?captureFile=…`, `/?compose=type`) that arrived while the
+ * launch is unsettled, taken straight into the store instead of being routed.
+ * Routing it would open Home over the PIN screen. Returns whether `path` (an
+ * in-app path) was Home's: such a link has nowhere else to go, so it is never
+ * held as a destination either.
+ */
+export const takeWidgetLink = (path: string): boolean => {
+  const match = path.match(/^\/?(?:\?([^#]*))?(?:#.*)?$/);
+  if (!match) return false;
+  const query = match[1] ?? '';
+  const captureFile = readQueryValue(query, 'captureFile');
+  if (captureFile) handOverCapture(captureFile);
+  if (readQueryValue(query, 'compose') === 'type') requestTyping();
+  return true;
 };

@@ -32,6 +32,7 @@ import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
   isNewPushTap,
+  markAppLaunching,
   markAppOpen,
   markPushTapRead,
   openPushDestination,
@@ -130,9 +131,12 @@ export default function RootLayout() {
   // the Home mounted under the splash holds any widget hand-off until the
   // launch knows where it is going (`lib/launch-handoff`). A fresh MainActivity
   // in a live process remounts this layout with the store still saying
-  // "settled" from the last launch, hence the reset.
+  // "settled" from the last launch, hence the reset. Push taps and incoming
+  // links are held on the same terms (`lib/push-tap`, `app/+native-intent.ts`):
+  // nothing opens over the splash or the PIN screen.
   useEffect(() => {
     beginLaunch();
+    markAppLaunching();
   }, []);
 
   useEffect(() => {

@@ -5,16 +5,18 @@
  * Home; it doesn't, and nobody without a PIN got their recording read.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Linking, Pressable, Text } from 'react-native';
 import { Stack, Tabs, router, useLocalSearchParams } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { routingQueue } from 'expo-router/build/global-state/routingQueue';
 import { store } from 'expo-router/build/global-state/store';
 
+import * as nativeIntent from '@/app/+native-intent';
 import LockScreen from '@/app/lock';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useWidgetHandoff } from '@/hooks/use-widget-handoff';
 import { beginLaunch, settleLaunchFor, useLaunchHandoff } from '@/lib/launch-handoff';
+import { markAppLaunching } from '@/lib/push-tap';
 
 jest.mock('@/components/auth/AuthPinLoginScreen', () => {
   const { Pressable: P, Text: T, View } = require('react-native');
@@ -69,6 +71,14 @@ function Auth() {
   );
 }
 
+function Invite() {
+  const { token } = useLocalSearchParams<{ token?: string }>();
+  useEffect(() => {
+    events.push(`mount Invite ${token}`);
+  }, [token]);
+  return <Text>invite</Text>;
+}
+
 const RootLayout = () => <Stack screenOptions={{ headerShown: false }} />;
 const TabsLayout = () => <Tabs />;
 const routes = {
@@ -77,6 +87,35 @@ const routes = {
   '(tabs)/index': Home,
   lock: LockScreen,
   auth: Auth,
+  'invite/split/[token]': Invite,
+  // The real one, so incoming URLs below go through the app's own link gate.
+  '+native-intent': nativeIntent,
+};
+
+/**
+ * Android hands a URL to the live activity (a widget tap, a `finnri://` link):
+ * the app's linking subscription gets it, `+native-intent` first.
+ */
+let urlListeners: ((event: { url: string }) => void)[] = [];
+// Underneath expo-linking, which the router loaded before the testing
+// library's own mock of it (whose `addEventListener` drops every listener).
+jest.spyOn(Linking, 'addEventListener').mockImplementation(((
+  _type: string,
+  listener: (event: { url: string }) => void
+) => {
+  urlListeners.push(listener);
+  return {
+    remove: () => {
+      urlListeners = urlListeners.filter((l) => l !== listener);
+    },
+  };
+}) as never);
+
+const openUrl = async (url: string) => {
+  await act(async () => {
+    await Promise.all(urlListeners.map((listener) => listener({ url })));
+  });
+  await settle();
 };
 
 /** Lets the router's queued navigation run, the way its effect does in the app. */
@@ -122,6 +161,7 @@ const reads = () => events.filter((e) => e.includes(' reads ') || e.includes('op
 beforeEach(() => {
   events = [];
   homeCount = 0;
+  markAppLaunching();
   useLaunchHandoff.setState({
     settled: false,
     captureUri: null,
@@ -197,5 +237,105 @@ describe('widget hand-off across the launch', () => {
     expect(useLaunchHandoff.getState().captureUri).toBe('file1');
     await act(async () => useAuthStore.getState().clearAuth());
     expect(useLaunchHandoff.getState().captureUri).toBeNull();
+  });
+});
+
+/**
+ * A link that reaches the running app while the PIN screen is up: a widget tap
+ * from the lock screen (the widget sits on the launcher), or any `finnri://`
+ * link. Routing it opened Home over the PIN screen without unlocking.
+ */
+describe('incoming links while the PIN screen is up', () => {
+  const RECORDING = 'file:///data/cache/widget-1.m4a';
+  const widgetUrl = `com.finnri.app://?captureFile=${encodeURIComponent(RECORDING)}`;
+
+  const onLockScreen = async () => {
+    await coldStart('/', { pin: true });
+    await finishSplash('/lock');
+    expect(screen.getByText('Unlock')).toBeTruthy();
+  };
+
+  it('widget tap: Home is not shown, the recording is read once after unlock', async () => {
+    await onLockScreen();
+
+    await openUrl(widgetUrl);
+    expect(screen.queryByText('home')).toBeNull();
+    expect(screen.getByText('Unlock')).toBeTruthy();
+    expect(events).not.toContain('mount Home#2');
+    expect(reads()).toEqual([]);
+
+    // The same intent delivered twice while locked is still one read.
+    await openUrl(widgetUrl);
+
+    await fireEvent.press(screen.getByText('Unlock'));
+    await settle();
+    expect(screen.getByText('home')).toBeTruthy();
+    expect(reads()).toEqual([`Home#2 reads ${RECORDING}`]);
+
+    // Delivered again once unlocked: routed to Home now, and still not read twice.
+    await openUrl(widgetUrl);
+    expect(reads()).toEqual([`Home#2 reads ${RECORDING}`]);
+  });
+
+  it('widget keyboard button: nothing over the PIN screen, typing opens once after unlock', async () => {
+    await onLockScreen();
+
+    await openUrl('com.finnri.app://?compose=type');
+    expect(screen.queryByText('home')).toBeNull();
+    expect(reads()).toEqual([]);
+
+    await fireEvent.press(screen.getByText('Unlock'));
+    await settle();
+    expect(reads()).toEqual(['Home#2 opens typing']);
+  });
+
+  it('widget tap, then Switch account: nothing is read, under either account', async () => {
+    await onLockScreen();
+    await openUrl(widgetUrl);
+
+    await fireEvent.press(screen.getByText('Switch account'));
+    await settle();
+    expect(useLaunchHandoff.getState().captureUri).toBeNull();
+
+    await fireEvent.press(screen.getByText('Sign in'));
+    await settle();
+    expect(events).toContain('mount Home#2');
+    expect(reads()).toEqual([]);
+  });
+
+  it('a finnri:// invite link waits behind the PIN screen and opens after unlock', async () => {
+    await onLockScreen();
+
+    await openUrl('finnri://invite/split/abc');
+    expect(screen.queryByText('invite')).toBeNull();
+    expect(screen.getByText('Unlock')).toBeTruthy();
+    expect(events).not.toContain('mount Invite abc');
+
+    await fireEvent.press(screen.getByText('Unlock'));
+    await settle();
+    expect(events).toContain('mount Invite abc');
+    expect(screen.getByText('invite')).toBeTruthy();
+  });
+
+  it('an App Link, then Switch account: the link is dropped', async () => {
+    await onLockScreen();
+    await openUrl('https://finnri.app/invite/split/abc');
+
+    await fireEvent.press(screen.getByText('Switch account'));
+    await settle();
+    await fireEvent.press(screen.getByText('Sign in'));
+    await settle();
+    expect(events).not.toContain('mount Invite abc');
+  });
+
+  it('once unlocked, links are routed as before', async () => {
+    await coldStart('/', { pin: false });
+    await finishSplash('/(tabs)');
+
+    await openUrl(widgetUrl);
+    expect(reads()).toEqual([`Home#1 reads ${RECORDING}`]);
+
+    await openUrl('finnri://invite/split/xyz');
+    expect(events).toContain('mount Invite xyz');
   });
 });

@@ -48,6 +48,25 @@ export const openPushDestination = (destination: Href, open: OpenDestination) =>
 };
 
 /**
+ * Holds a destination until `markAppOpen`, whatever state the app is in. For a
+ * link that arrived while the PIN screen was up (`app/+native-intent.ts`).
+ */
+export const holdDestination = (destination: Href) => {
+  heldDestination = destination;
+};
+
+/**
+ * The root layout mounted: a splash, and possibly the PIN screen, are on their
+ * way. A fresh MainActivity in a live process remounts the root with this
+ * module still saying "open" from the last launch, and a tap on the PIN screen
+ * then pushed its screen straight over it.
+ */
+export const markAppLaunching = () => {
+  appIsOpen = false;
+  heldDestination = null;
+};
+
+/**
  * Call once the person is past the splash and any PIN screen. Without `open`,
  * a held tap is dropped.
  */
