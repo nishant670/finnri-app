@@ -72,7 +72,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { buildQuickFills, type QuickFill } from '@/lib/quick-fills';
 import { inferTransactionCategory } from '@/lib/transaction-category';
 import { lastPaymentFor, rememberLastPayment, type LastPayment } from '@/lib/last-payment';
-import { DuplicateSaveCancelled } from '@/lib/transaction-composer';
+import { SaveStopped } from '@/lib/transaction-composer';
 import { describePaymentPick, type PaymentSuggestion } from '@/lib/payment-rules';
 import { notePaymentCorrection } from '@/lib/payment-rule-offer';
 import { useOptionalAppDialog } from '@/components/ui/AppDialogProvider';
@@ -2001,8 +2001,9 @@ export function TransactionFormModal({
       if (captureEntitlement(error)) {
         return;
       }
-      // Backed out at the duplicate warning: a choice, not a failure.
-      if (error instanceof DuplicateSaveCancelled) {
+      // Backed out at the duplicate warning, or a dialog already said why:
+      // a stop, not a failure.
+      if (error instanceof SaveStopped) {
         return;
       }
       rejectSave(

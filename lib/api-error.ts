@@ -138,6 +138,9 @@ const codeMessages: Record<string, string> = {
   last_account: 'Create another account before deleting your only account.',
   statement_date_taken: 'This card already has a statement on that date.',
   statement_date_out_of_order: 'That date is past another statement on this card. Pick a date between its neighbours.',
+  refund_already_recorded: 'This refund is already recorded.',
+  refund_written_off: 'This refund was written off. Undo that first, then record the money.',
+  refund_recorded: "This expense's refund is recorded. Undo the refund first, then make this change.",
 };
 
 /**

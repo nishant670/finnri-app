@@ -110,10 +110,19 @@ export type TransactionSaveProgress = {
 };
 
 /**
- * Thrown when the user backs out at the likely-duplicate warning. Nothing went
- * wrong, so the form stays open with no error on it.
+ * A save stopped on purpose and already explained (the user backed out, or a
+ * dialog said why). Nothing more to say, so the form stays open with no error
+ * on it.
  */
-export class DuplicateSaveCancelled extends Error {
+export class SaveStopped extends Error {
+  constructor(message = 'Not saved.') {
+    super(message);
+    this.name = 'SaveStopped';
+  }
+}
+
+/** Thrown when the user backs out at the likely-duplicate warning. */
+export class DuplicateSaveCancelled extends SaveStopped {
   constructor() {
     super('Not saved: it looks like a duplicate.');
     this.name = 'DuplicateSaveCancelled';

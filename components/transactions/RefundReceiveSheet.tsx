@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { InputRow, RowsCard, RowsNote } from '@/components/money/subscriptions/FormRows';
 import {
   PaymentAccountPicker,
+  selectPaymentMode,
   usablePayment,
 } from '@/components/money/subscriptions/PaymentAccountPicker';
 import { ThemedText } from '@/components/themed-text';
@@ -15,18 +16,23 @@ import { PickerOptionList } from '@/components/ui/PickerSheet';
 import { SheetCloseButton } from '@/components/ui/SheetCloseButton';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import type { Account } from '@/lib/accounts';
+import { getAccountsForPaymentMode, type Account } from '@/lib/accounts';
 import { toApiTime } from '@/lib/datetime';
 import { formatMoney } from '@/lib/money';
-import { refundShareCuts, type RefundReceiveInput, type RefundShareCut } from '@/lib/refundables';
+import {
+  planRefundShare,
+  type RefundReceiveInput,
+  type RefundShareBlock,
+  type RefundShareCut,
+} from '@/lib/refundables';
 import type { SplitBill } from '@/lib/splits';
 import { formatDueDateLabel, todayISO } from '@/lib/subscription-form';
 
 /**
  * Where a refund can land. Unlike other income, a card refund goes back to the
- * card it was paid with.
+ * card it was paid with, and a wallet refund (Amazon Pay, Paytm) to the wallet.
  */
-export const REFUND_PAYMENT_MODES = ['Cash', 'Bank Account', 'UPI', 'Credit Card'] as const;
+export const REFUND_PAYMENT_MODES = ['Cash', 'Bank Account', 'UPI', 'Credit Card', 'Wallets'] as const;
 
 export type RefundReceiveExpense = {
   title?: string | null;
@@ -34,6 +40,35 @@ export type RefundReceiveExpense = {
   refundable_amount?: number | string | null;
   mode?: string | null;
   account_id?: number | null;
+};
+
+/**
+ * Where the sheet starts: the way the expense was paid. An account the mode's
+ * picker does not list (a debit card under Bank Account) would be sent while
+ * the row read "Choose", so that falls back to the mode's default account.
+ * With the accounts not loaded yet, the expense's own account stands.
+ */
+const startingPayment = (accounts: Account[], expense: RefundReceiveExpense | null) => {
+  const start = usablePayment(
+    accounts,
+    expense?.mode ?? '',
+    expense?.account_id ?? null,
+    REFUND_PAYMENT_MODES
+  );
+  if (
+    accounts.length > 0 &&
+    start.accountID != null &&
+    !getAccountsForPaymentMode(accounts, start.paymentMode).some((account) => account.id === start.accountID)
+  ) {
+    return { ...start, accountID: selectPaymentMode(accounts, start.paymentMode) };
+  }
+  return start;
+};
+
+const BLOCK_NOTE: Record<RefundShareBlock, string> = {
+  'friend-paid': 'The split stays as it is: a refund can be shared only on a bill you paid.',
+  'whole-bill': "The split stays as it is: a refund of the whole bill can't be shared.",
+  'share-gone': "Sharing it would take someone's share to ₹0, so the split stays as it is.",
 };
 
 const isoOf = (date: Date) =>
@@ -103,9 +138,7 @@ export function RefundReceiveSheet({
   const expected = Number(expense?.refundable_amount ?? 0);
   const [amountText, setAmountText] = useState(() => (expected > 0 ? String(expected) : ''));
   const [date, setDate] = useState(todayISO);
-  const [payment, setPayment] = useState(() =>
-    usablePayment(accounts, expense?.mode ?? '', expense?.account_id ?? null, REFUND_PAYMENT_MODES)
-  );
+  const [payment, setPayment] = useState(() => startingPayment(accounts, expense));
   const [share, setShare] = useState<'share' | 'keep'>('share');
 
   const amount = typedAmount(amountText);
@@ -118,7 +151,8 @@ export function RefundReceiveSheet({
         : amount > total
           ? `It can't be more than the ${formatMoney(total)} you paid.`
           : null;
-  const cuts = refundShareCuts(splitBill, amount > 0 ? amount : expected);
+  const plan = planRefundShare(splitBill, amount > 0 && amountError == null ? amount : expected);
+  const cuts = plan?.shareable ? plan.cuts : null;
   const shared = cuts != null && share === 'share';
 
   const confirm = () => {
@@ -137,6 +171,7 @@ export function RefundReceiveSheet({
     <AnimatedBottomSheet
       visible={visible && expense != null}
       onClose={onClose}
+      avoidKeyboard
       sheetStyle={{
         backgroundColor: colors.background,
         borderTopLeftRadius: 28,
@@ -242,10 +277,24 @@ export function RefundReceiveSheet({
                   </RowsNote>
                 </>
               ) : (
-                <RowsNote>
-                  The split stays as it is: it can be shared only on a bill you paid, for less than the
-                  whole amount.
-                </RowsNote>
+                <>
+                  <PickerOptionList
+                    accessibilityLabel="Share the refund with the split"
+                    selectedKey="keep"
+                    onSelect={() => undefined}
+                    options={[
+                      {
+                        key: 'keep',
+                        testID: 'refund-receive-keep',
+                        label: 'Keep it all',
+                        caption: 'The split stays as it is.',
+                      },
+                    ]}
+                  />
+                  <RowsNote>
+                    {plan && !plan.shareable ? BLOCK_NOTE[plan.reason] : 'Enter the amount to see the split.'}
+                  </RowsNote>
+                </>
               )}
             </View>
           ) : null}

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
 import { MarkPaidSheet, type MarkPaidChoice } from '@/components/money/subscriptions/MarkPaidSheet';
@@ -14,7 +14,7 @@ import { formatMoney } from '@/lib/money';
 import { dueAction } from '@/lib/money-overview';
 import { RefundReceiveSheet, type RefundReceiveExpense } from '@/components/transactions/RefundReceiveSheet';
 import { fetchEntry } from '@/lib/entries';
-import { receiveRefund, type RefundReceiveInput } from '@/lib/refundables';
+import { isRefundAlreadyRecorded, receiveRefund, type RefundReceiveInput } from '@/lib/refundables';
 import { fetchSplitBillByEntry, type SplitBill } from '@/lib/splits';
 import { todayISO } from '@/lib/subscription-form';
 import { markSubscriptionPaid, type Subscription } from '@/lib/subscriptions';
@@ -69,11 +69,16 @@ export function useDueActions({
   // and its split, then opens the sheet that records the money.
   const [refundFor, setRefundFor] = useState<{
     id: number;
+    /** Each open starts the sheet afresh, even for the same refund. */
+    openKey: number;
     expense: RefundReceiveExpense;
     split: SplitBill | null;
   } | null>(null);
   const [isRefundSheetVisible, setIsRefundSheetVisible] = useState(false);
   const [refundError, setRefundError] = useState<string | null>(null);
+  // A ref, not state: two taps in one frame both see state as it was.
+  const refundSubmitting = useRef(false);
+  const [isRecordingRefund, setIsRecordingRefund] = useState(false);
 
   const gotIt = async (due: UpcomingDue) => {
     if (!token || receivingId !== null) return;
@@ -81,11 +86,14 @@ export function useDueActions({
     try {
       const [entry, split] = await Promise.all([
         fetchEntry(token, due.sourceID),
-        fetchSplitBillByEntry(token, due.sourceID).catch(() => null),
+        // Not caught: a split that failed to load would quietly drop "Split
+        // it the same way". The endpoint answers null when there is none.
+        fetchSplitBillByEntry(token, due.sourceID),
       ]);
       setRefundError(null);
-      setRefundFor({
+      setRefundFor((current) => ({
         id: due.sourceID,
+        openKey: (current?.openKey ?? 0) + 1,
         expense: {
           title: entry.title,
           amount: entry.amount ?? 0,
@@ -94,7 +102,7 @@ export function useDueActions({
           account_id: entry.account_id ?? null,
         },
         split,
-      });
+      }));
       setIsRefundSheetVisible(true);
     } catch (refundError) {
       haptics.rejected();
@@ -109,20 +117,30 @@ export function useDueActions({
   };
 
   const recordRefund = async (input: RefundReceiveInput) => {
-    if (!token || !refundFor || submitting) return;
-    setSubmitting(true);
+    if (!token || !refundFor || refundSubmitting.current) return;
+    refundSubmitting.current = true;
+    setIsRecordingRefund(true);
     setRefundError(null);
-    try {
-      await receiveRefund(token, refundFor.id, input);
+    const recorded = () => {
       haptics.saved();
       setIsRefundSheetVisible(false);
       notifyTransactionsChanged();
       onChanged();
+    };
+    try {
+      await receiveRefund(token, refundFor.id, input);
+      recorded();
     } catch (receiveError) {
+      // A retry after a lost answer: the first send recorded it.
+      if (isRefundAlreadyRecorded(receiveError)) {
+        recorded();
+        return;
+      }
       haptics.rejected();
       setRefundError(getFriendlyErrorMessage(receiveError, "Couldn't record this refund."));
     } finally {
-      setSubmitting(false);
+      refundSubmitting.current = false;
+      setIsRecordingRefund(false);
     }
   };
 
@@ -181,12 +199,12 @@ export function useDueActions({
 
   const refundSheet = (
     <RefundReceiveSheet
-      key={refundFor ? `refund-${refundFor.id}` : 'refund-none'}
+      key={refundFor ? `refund-${refundFor.id}-${refundFor.openKey}` : 'refund-none'}
       visible={isRefundSheetVisible}
       expense={refundFor?.expense ?? null}
       splitBill={refundFor?.split ?? null}
       accounts={accounts}
-      submitting={submitting}
+      submitting={isRecordingRefund}
       error={refundError}
       onClose={() => setIsRefundSheetVisible(false)}
       onConfirm={(input) => void recordRefund(input)}

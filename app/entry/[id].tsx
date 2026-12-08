@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -41,6 +41,7 @@ import {
   buildTransactionPayload,
   createRecurringFromForm,
   DuplicateSaveCancelled,
+  SaveStopped,
   describeLikelyDuplicate,
   editCouldDuplicate,
   findLikelyDuplicate,
@@ -62,7 +63,7 @@ import {
   type SplitFriend,
   type SplitGroup,
 } from '@/lib/splits';
-import { notifyTransactionsChanged } from '@/lib/transaction-events';
+import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { eventLabel, useEvents } from '@/lib/events';
 import {
   describeLoggedBy,
@@ -78,10 +79,16 @@ import {
 } from '@/lib/transactions';
 import { formatTime, rowTimeLabel } from '@/lib/datetime';
 import { formatMoney, toAmountInputValue } from '@/lib/money';
-import { receiveRefund, updateRefundStatus, type RefundReceiveInput } from '@/lib/refundables';
+import {
+  isRefundAlreadyRecorded,
+  isRefundRecordedEdit,
+  receiveRefund,
+  updateRefundStatus,
+  type RefundReceiveInput,
+} from '@/lib/refundables';
 import { RefundReceiveSheet } from '@/components/transactions/RefundReceiveSheet';
 import { haptics } from '@/lib/haptics';
-import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { ApiError, getFriendlyErrorMessage } from '@/lib/api-error';
 import type { ApiEntry } from '@/lib/transactions';
 
 /** Longer than any push animation, so it only ever fires when the event did not. */
@@ -142,6 +149,10 @@ export default function TransactionDetailsScreen() {
   const [refundError, setRefundError] = useState<string | null>(null);
   // Each open starts the sheet afresh; closing keeps it mounted so it can slide away.
   const [refundSheetKey, setRefundSheetKey] = useState(0);
+  // A ref, not state: two taps in one frame both see state as it was.
+  const refundSubmittingRef = useRef(false);
+  // Bumped on a reload, so the linked refund or expense is fetched again too.
+  const [refundLinkVersion, setRefundLinkVersion] = useState(0);
 
 
   const colorScheme = useColorScheme() ?? 'light';
@@ -270,8 +281,10 @@ export default function TransactionDetailsScreen() {
         tag: data.tag ? toTitleCase(data.tag) : data.tag,
       };
       setTransaction(normalized);
+      return 'loaded' as const;
     } catch (error) {
       console.error('Failed to fetch transaction details', error);
+      return error instanceof ApiError && error.status === 404 ? ('gone' as const) : ('failed' as const);
     } finally {
       setIsLoading(false);
     }
@@ -311,6 +324,9 @@ export default function TransactionDetailsScreen() {
   }, [fetchSplitDetails, fetchTransactionDetails, token]);
 
   const refundEntryID = transaction?.refund_entry_id ?? null;
+  // The money is in the ledger. Shown even if the Refundable tag went since
+  // (an older server let an edit drop it), so Undo stays in reach.
+  const refundRecorded = Boolean(refundEntryID);
   const refundOfEntryID = transaction?.refund_of_entry_id ?? null;
   useEffect(() => {
     if (!token || !refundEntryID) {
@@ -324,7 +340,7 @@ export default function TransactionDetailsScreen() {
     return () => {
       live = false;
     };
-  }, [refundEntryID, token]);
+  }, [refundEntryID, refundLinkVersion, token]);
   useEffect(() => {
     if (!token || !refundOfEntryID) {
       setRefundedExpense(null);
@@ -337,9 +353,49 @@ export default function TransactionDetailsScreen() {
     return () => {
       live = false;
     };
-  }, [refundOfEntryID, token]);
+  }, [refundLinkVersion, refundOfEntryID, token]);
 
-  const openEntry = (id: number) => router.push({ pathname: '/entry/[id]', params: { id: String(id) } });
+  /**
+   * A refund and its expense are two screens that change each other: Undo on
+   * one deletes the other, deleting the refund reopens the expense. Neither
+   * screen reloaded, so the one underneath kept showing what was undone. Both
+   * now reload when a transaction changes and on coming back into view; an
+   * entry that is gone by then closes.
+   */
+  const reloadRef = useRef<() => Promise<void>>(async () => undefined);
+  reloadRef.current = async () => {
+    const result = await fetchTransactionDetails();
+    if (result === 'gone') {
+      if (navigation.isFocused() && router.canGoBack()) router.back();
+      return;
+    }
+    setRefundLinkVersion((version) => version + 1);
+    await fetchSplitDetails();
+  };
+  useEffect(() => subscribeTransactionsChanged(() => void reloadRef.current()), []);
+  const focusedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      // The first focus is the mount, which already loads.
+      if (!focusedOnce.current) {
+        focusedOnce.current = true;
+        return;
+      }
+      void reloadRef.current();
+    }, [])
+  );
+
+  /** Back, when the screen below is that entry: View expense from its own refund. */
+  const openEntry = (id: number) => {
+    const state = navigation.getState();
+    const below = state && state.index > 0 ? state.routes[state.index - 1] : undefined;
+    const belowID = (below?.params as { id?: string | number } | undefined)?.id;
+    if (below?.name === 'entry/[id]' && String(belowID) === String(id)) {
+      router.back();
+      return;
+    }
+    router.push({ pathname: '/entry/[id]', params: { id: String(id) } });
+  };
 
   const amountValue = Math.abs(Number(displayData.amount || 0));
   const reviewFields = String(params.reviewFields ?? '')
@@ -542,6 +598,17 @@ export default function TransactionDetailsScreen() {
       }
     } catch (error) {
       if (error instanceof DuplicateSaveCancelled) throw error;
+      // Untagging the refund, or moving it off received, while its money is
+      // recorded: the refund entry and any split change would be left behind.
+      if (isRefundRecordedEdit(error)) {
+        await dialog.alert({
+          title: 'Undo the refund first',
+          message:
+            "This expense's refund is recorded. Undo it on this screen first, then make this change.",
+          tone: 'error',
+        });
+        throw new SaveStopped();
+      }
       console.error(error);
       throw error instanceof Error ? error : new Error("Couldn't update this transaction.");
     }
@@ -600,19 +667,29 @@ export default function TransactionDetailsScreen() {
   };
 
   const handleReceiveRefund = async (input: RefundReceiveInput) => {
-    if (!token || refundSubmitting) return;
+    if (!token || refundSubmittingRef.current) return;
+    refundSubmittingRef.current = true;
     setRefundSubmitting(true);
     setRefundError(null);
-    try {
-      await receiveRefund(token, params.id, input);
+    const recorded = () => {
       haptics.saved();
       setIsRefundSheetVisible(false);
+      // Reloads this screen too, through the subscription above.
       notifyTransactionsChanged();
-      await Promise.all([fetchTransactionDetails(), fetchSplitDetails()]);
+    };
+    try {
+      await receiveRefund(token, params.id, input);
+      recorded();
     } catch (error) {
+      // A retry after a lost answer: the first send recorded it.
+      if (isRefundAlreadyRecorded(error)) {
+        recorded();
+        return;
+      }
       haptics.rejected();
       setRefundError(getFriendlyErrorMessage(error, "Couldn't record this refund. Try again in a moment."));
     } finally {
+      refundSubmittingRef.current = false;
       setRefundSubmitting(false);
     }
   };
@@ -1027,7 +1104,7 @@ export default function TransactionDetailsScreen() {
           </View>
         ) : null}
 
-        {displayData.refundable_amount && displayData.refund_status === 'pending' ? (
+        {displayData.refundable_amount && displayData.refund_status === 'pending' && !refundRecorded ? (
           <View style={[styles.card, styles.refund, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <ThemedText style={[styles.rowTitle, { color: theme.text }]}>
               {formatMoney(Number(displayData.refundable_amount))} expected back
@@ -1058,13 +1135,15 @@ export default function TransactionDetailsScreen() {
           </View>
         ) : null}
 
-        {displayData.refundable_amount && displayData.refund_status === 'received' ? (
+        {refundRecorded || (displayData.refundable_amount && displayData.refund_status === 'received') ? (
           <RefundOutcomeCard
             testID="entry-refund-received"
             title={
               linkedRefund
                 ? `${formatMoney(Number(linkedRefund.amount))} refund received`
-                : `${formatMoney(Number(displayData.refundable_amount))} marked received`
+                : displayData.refundable_amount
+                  ? `${formatMoney(Number(displayData.refundable_amount))} marked received`
+                  : 'Refund received'
             }
             lines={[
               linkedRefund
@@ -1440,8 +1519,8 @@ function RefundOutcomeCard({
       testID={testID}
       style={[styles.card, styles.refund, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <ThemedText style={[styles.rowTitle, { color: colors.text }]}>{title}</ThemedText>
-      {lines.filter(Boolean).map((line) => (
-        <ThemedText key={line} tone="muted" style={styles.caption}>
+      {lines.filter(Boolean).map((line, index) => (
+        <ThemedText key={`${index}-${line}`} tone="muted" style={styles.caption}>
           {line}
         </ThemedText>
       ))}
