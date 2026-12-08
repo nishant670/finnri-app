@@ -561,6 +561,12 @@ export function TransactionFormModal({
    */
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const settlePanel = useCallback(() => {
+    if (!visibleRef.current) return;
+    panelAnim.value = withTiming(0, motion.enter('sheet'));
+    backdropAnim.value = withTiming(1, motion.enter('base'));
+  }, [backdropAnim, motion, panelAnim]);
+
   /**
    * The close slide's end, taken back to JS. Hides the modal only if the sheet
    * is still meant to be closed: a close slide that finishes after the sheet
@@ -572,14 +578,14 @@ export function TransactionFormModal({
    * by then on screen. The detail stayed with no edit form.
    */
   const hideIfStillClosed = useCallback(() => {
-    if (!visibleRef.current) setShowModal(false);
-  }, []);
-
-  const settlePanel = useCallback(() => {
-    if (!visibleRef.current) return;
-    panelAnim.value = withTiming(0, motion.enter('sheet'));
-    backdropAnim.value = withTiming(1, motion.enter('base'));
-  }, [backdropAnim, motion, panelAnim]);
+    if (!visibleRef.current) {
+      setShowModal(false);
+      return;
+    }
+    // Open after all: make sure the panel is where an open sheet belongs, so
+    // a stale slide can never leave an invisible sheet holding the screen.
+    settlePanel();
+  }, [settlePanel]);
 
   useEffect(() => {
     if (!showModal) return;
