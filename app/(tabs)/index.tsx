@@ -18,7 +18,7 @@ import Animated, {
 
 import { GiftPassModal } from '@/components/billing/GiftPassModal';
 import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
-import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
+import { AutopayReviewCard, describeAutopayCharge } from '@/components/home/AutopayReviewCard';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
@@ -110,7 +110,7 @@ import {
 } from '@/lib/splits';
 import { resolveSplitDraft } from '@/lib/split-draft';
 import { fetchDashboard, type DashboardResponse } from '@/lib/insights';
-import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, revertSubscriptionOccurrence, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
+import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { fetchBudgets } from '@/lib/budgets';
@@ -1238,6 +1238,46 @@ export default function HomeScreen() {
   }, [saveUndoIds, token]);
 
   /**
+   * Confirms one autopay charge for Home's card, and says which one it was so
+   * the next card coming forward can't look like the same one back (device
+   * feedback 8–9 Dec). It throws on failure, so the card can put itself back;
+   * the error is said here, once.
+   */
+  const confirmAutopay = async (item: SubscriptionOccurrence) => {
+    if (!token) throw new Error('Please sign in again.');
+    try {
+      await confirmSubscriptionOccurrence(token, item.id);
+    } catch (error) {
+      haptics.rejected();
+      void dialog.alert({
+        title: "Couldn't confirm it",
+        message: getFriendlyErrorMessage(error, 'Check your connection and try again.'),
+        tone: 'error',
+      });
+      throw error;
+    }
+    setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id));
+    haptics.saved();
+    setSaveUndoIds([]);
+    setSaveConfirmation(`${describeAutopayCharge(item).name} confirmed`);
+  };
+
+  /**
+   * Fix it opens the transaction's edit form and nothing else. The charge
+   * stays on the card until that form is saved (the entry screen marks it
+   * fixed then), so closing without a change loses nothing.
+   */
+  const openAutopayCharge = (item: SubscriptionOccurrence, edit: boolean) => {
+    router.push({
+      pathname: '/entry/[id]',
+      params: {
+        id: String(item.entry_id),
+        ...(edit ? { edit: '1', autopayOccurrence: String(item.id) } : {}),
+      },
+    });
+  };
+
+  /**
    * The new-row highlight is a one-shot. Holding the id would re-run the
    * entrance every time the feed re-rendered — on a refetch, a theme change, a
    * tab return — and a row that keeps announcing itself stops meaning anything.
@@ -2078,27 +2118,13 @@ export default function HomeScreen() {
           }}>
           <UpdateCard />
 
-          {autopayReviews[0] ? (
-            <AutopayReviewCard
-              onConfirm={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void confirmSubscriptionOccurrence(token, item.id).then(() =>
-                  setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id))
-                );
-              }}
-              onRevert={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void revertSubscriptionOccurrence(token, item.id).then((result) =>
-                  router.push({
-                    pathname: '/entry/[id]',
-                    params: { id: String(result.entry_id), edit: '1' },
-                  })
-                );
-              }}
-            />
-          ) : null}
+          <AutopayReviewCard
+            items={autopayReviews}
+            onConfirm={confirmAutopay}
+            onFix={(item) => openAutopayCharge(item, true)}
+            onOpen={(item) => openAutopayCharge(item, false)}
+            onSeeAll={() => router.push('/notifications')}
+          />
 
           {showGuestUpgradePrompt ? (
             <GuestUpgradePrompt

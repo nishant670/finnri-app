@@ -2,7 +2,7 @@ import * as Contacts from 'expo-contacts/legacy';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { useFocusEffect, useRouter, useScrollToTop } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter, useScrollToTop } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Share, StyleSheet, View, type ListRenderItem } from 'react-native';
 
@@ -36,6 +36,7 @@ import {
   type TransactionSaveProgress,
 } from '@/lib/transaction-composer';
 import { haptics } from '@/lib/haptics';
+import { readJoinedGroupParam } from '@/lib/split-joined-group';
 import {
   BalanceFilterSheet,
   type BalanceFilter,
@@ -637,6 +638,29 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const friendById = useMemo(() => buildFriendById(friends, groups, bills), [bills, friends, groups]);
 
   const groupSummaries = useMemo(() => buildGroupSummaries({ groups, bills, friendById, currentUserName, currentUserContact }), [bills, currentUserContact, currentUserName, friendById, groups]);
+
+  // Arriving from an invite: open the group that was just joined once it has
+  // loaded. The param is taken off the route at once and held only for this
+  // visit, so a load that never brings the group (offline, a paywall) cannot
+  // leave it waiting to pop the group open on some later visit.
+  const { groupId: groupIdParam } = useLocalSearchParams<{ groupId?: string | string[] }>();
+  const requestedGroupId = readJoinedGroupParam(groupIdParam);
+  const [pendingGroupId, setPendingGroupId] = useState<number | null>(null);
+  useEffect(() => {
+    if (requestedGroupId === null) return;
+    setPendingGroupId(requestedGroupId);
+    router.setParams({ groupId: undefined });
+  }, [requestedGroupId, router]);
+  useEffect(() => {
+    if (pendingGroupId === null) return;
+    if (!groupSummaries.some((summary) => summary.group.id === pendingGroupId)) return;
+    setSelectedFriendDetailId(null);
+    setSelectedGroupDetailId(pendingGroupId);
+    setPendingGroupId(null);
+  }, [groupSummaries, pendingGroupId]);
+  useFocusEffect(
+    useCallback(() => () => setPendingGroupId(null), [])
+  );
 
   const selectedGroupSummary = useMemo(
     () => groupSummaries.find((summary) => summary.group.id === selectedGroupDetailId) ?? null,
