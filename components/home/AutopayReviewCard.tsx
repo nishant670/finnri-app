@@ -1,17 +1,36 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useState } from 'react';
-import { View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
+import { createPressGuard } from '@/components/money/RecurringSwipeRow';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
 import { PressableView } from '@/components/ui/PressableView';
+import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { formatRelativeDay } from '@/lib/datetime';
+import { haptics } from '@/lib/haptics';
 import { formatMoney } from '@/lib/money';
 import type { SubscriptionOccurrence } from '@/lib/subscriptions';
 
-/** Charges shown before "See all N"; the rest wait behind the toggle. */
-export const AUTOPAY_REVIEW_PREVIEW = 3;
+/** How far the card must travel before letting go confirms or opens Fix it. */
+export const AUTOPAY_SWIPE_COMMIT = 96;
+/** Set once the person has swiped a card, so the nudge and the hint stop. */
+export const AUTOPAY_SWIPE_LEARNED_KEY = 'finnri_autopay_swipe_learned';
+const NUDGE_TRAVEL = 28;
+const NUDGE_DELAY_MS = 700;
+const MAX_TILT_DEG = 6;
 
 /**
  * What one autopay charge is, in words a person can check against their bank:
@@ -35,140 +54,289 @@ export function describeAutopayCharge(item: SubscriptionOccurrence) {
   };
 }
 
+/** Which way a finished drag answers the charge, or null when it falls short. */
+export function autopaySwipeOutcome(translationX: number): 'confirm' | 'fix' | null {
+  'worklet';
+  if (translationX >= AUTOPAY_SWIPE_COMMIT) return 'confirm';
+  if (translationX <= -AUTOPAY_SWIPE_COMMIT) return 'fix';
+  return null;
+}
+
 type AutopayReviewCardProps = {
   items: SubscriptionOccurrence[];
-  /** The id being confirmed, or -1 while "Confirm all" runs. */
-  busyId: number | null;
-  onConfirm: (item: SubscriptionOccurrence) => void;
+  /** Resolves once the charge is confirmed; rejects to put the card back. */
+  onConfirm: (item: SubscriptionOccurrence) => Promise<void>;
   onFix: (item: SubscriptionOccurrence) => void;
   onOpen: (item: SubscriptionOccurrence) => void;
-  onConfirmAll: () => void;
+  /** Needs you, where every charge is listed and Confirm all lives. */
+  onSeeAll: () => void;
 };
 
 /**
- * Home's list of charges autopay has already added (device feedback 8 Dec).
+ * Home's autopay review: one charge at a time (device feedback 9 Dec).
  *
- * It used to show one unnamed card for the first charge only: Confirm swapped
- * it for the next charge's identical card, so a tap looked like it did nothing,
- * and Fix it marked the charge handled before the transaction had even opened.
- * Each charge is now its own named row, and Fix it only opens the edit form;
- * the charge counts as fixed once that form is saved.
+ * A list of every charge repeated Needs you and grew with each autopay, so
+ * Home now shows only the top charge, with the rest stacked behind it. Swipe
+ * right to confirm, left to fix; the buttons do the same for anyone who does
+ * not swipe or uses a screen reader. A confirmed card flies off and the next
+ * one comes forward, so an answer can't look like nothing happened. Confirm
+ * all stays in Needs you.
+ *
+ * Fix it only opens the edit form; the entry screen marks the charge fixed
+ * once that form is saved, so closing it unchanged keeps the card.
  */
-export function AutopayReviewCard({
-  items,
-  busyId,
-  onConfirm,
-  onFix,
-  onOpen,
-  onConfirmAll,
-}: AutopayReviewCardProps) {
+export function AutopayReviewCard({ items, onConfirm, onFix, onOpen, onSeeAll }: AutopayReviewCardProps) {
   const theme = useThemeTokens().colors;
-  const [expanded, setExpanded] = useState(false);
-  if (items.length === 0) return null;
+  const motion = useMotion();
+  const { width } = useWindowDimensions();
+  const travel = useSharedValue(0);
+  const [busy, setBusy] = useState(false);
+  const [learned, setLearned] = useState(true);
+  const pressGuard = useRef<ReturnType<typeof createPressGuard> | null>(null);
+  if (!pressGuard.current) pressGuard.current = createPressGuard();
+  const { grab, release, guard } = pressGuard.current;
 
-  const shown = expanded ? items : items.slice(0, AUTOPAY_REVIEW_PREVIEW);
-  const hidden = items.length - shown.length;
-  const allIncome = items.every((item) => describeAutopayCharge(item).isIncome);
-  const title =
-    items.length === 1
-      ? allIncome
-        ? 'Income added for you'
-        : 'Autopay added a payment'
-      : `Autopay added ${items.length} payments`;
-  const anyBusy = busyId !== null;
+  const top = items[0];
+  const topId = top?.id;
+
+  useEffect(() => {
+    let cancelled = false;
+    void AsyncStorage.getItem(AUTOPAY_SWIPE_LEARNED_KEY).then((value) => {
+      if (!cancelled) setLearned(value === '1');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // A new top card starts centred: the last one left by flying off.
+  useEffect(() => {
+    travel.value = 0;
+  }, [topId, travel]);
+
+  // Until the first swipe, each new card nudges once to show it moves.
+  useEffect(() => {
+    if (learned || topId === undefined || motion.reduced) return;
+    travel.value = withDelay(
+      NUDGE_DELAY_MS,
+      withSequence(
+        withTiming(NUDGE_TRAVEL, motion.enter('base')),
+        withTiming(-NUDGE_TRAVEL / 2, motion.enter('base')),
+        withTiming(0, motion.exit('base'))
+      )
+    );
+  }, [learned, motion, topId, travel]);
+
+  const markLearned = () => {
+    if (learned) return;
+    setLearned(true);
+    void AsyncStorage.setItem(AUTOPAY_SWIPE_LEARNED_KEY, '1');
+  };
+
+  const confirm = async () => {
+    if (!top || busy) return;
+    setBusy(true);
+    haptics.select();
+    travel.value = withTiming(width, motion.exit('base'));
+    try {
+      await onConfirm(top);
+    } catch {
+      travel.value = motion.springTo(0);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fix = () => {
+    if (!top || busy) return;
+    haptics.select();
+    travel.value = motion.springTo(0);
+    onFix(top);
+  };
+
+  const settle = (outcome: 'confirm' | 'fix' | null) => {
+    markLearned();
+    if (outcome === 'confirm') void confirm();
+    else if (outcome === 'fix') fix();
+  };
+
+  const pan = Gesture.Pan()
+    .enabled(!busy)
+    .activeOffsetX([-12, 12])
+    .failOffsetY([-12, 12])
+    .onStart(() => {
+      runOnJS(grab)();
+    })
+    .onUpdate((event) => {
+      travel.value = event.translationX;
+    })
+    .onEnd((event) => {
+      const outcome = autopaySwipeOutcome(event.translationX);
+      if (outcome !== 'confirm') travel.value = motion.springTo(0);
+      runOnJS(settle)(outcome);
+    })
+    .onFinalize(() => {
+      runOnJS(release)();
+    });
+
+  const frontStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: travel.value },
+      {
+        rotate: `${interpolate(travel.value, [-width, 0, width], [-MAX_TILT_DEG, 0, MAX_TILT_DEG], 'clamp')}deg`,
+      },
+    ],
+  }));
+  const confirmCueStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(travel.value, [0, AUTOPAY_SWIPE_COMMIT], [0, 1], 'clamp'),
+  }));
+  const fixCueStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(travel.value, [0, -AUTOPAY_SWIPE_COMMIT], [0, 1], 'clamp'),
+  }));
+
+  if (!top) return null;
+
+  const charge = describeAutopayCharge(top);
+  const waiting = items.length - 1;
+  const title = charge.isIncome ? 'Income added for you' : 'Autopay added this';
 
   return (
-    <View
-      className="mx-4 mb-3 rounded-2xl border p-4"
-      style={{ backgroundColor: theme.card, borderColor: theme.border }}>
-      <View className="flex-row items-start gap-3">
-        <MaterialCommunityIcons name="bank-check" size={24} color={theme.accent} />
-        <View className="flex-1">
-          <ThemedText className="font-black">{title}</ThemedText>
-          <ThemedText className="mt-1 text-xs opacity-60">
-            {items.length === 1
-              ? 'It is already in your transactions. Confirm it if it is right.'
-              : 'They are already in your transactions. Confirm each one that is right.'}
-          </ThemedText>
-        </View>
-      </View>
+    <View className="mx-4 mb-6" testID="autopay-review-card">
+      {/* The charges still waiting, as card edges under the top one. */}
+      {waiting >= 2 ? (
+        <View
+          pointerEvents="none"
+          style={[styles.edge, { bottom: -12, left: 18, right: 18, backgroundColor: theme.card, borderColor: theme.border }]}
+        />
+      ) : null}
+      {waiting >= 1 ? (
+        <View
+          pointerEvents="none"
+          style={[styles.edge, { bottom: -6, left: 9, right: 9, backgroundColor: theme.card, borderColor: theme.border }]}
+        />
+      ) : null}
 
-      {shown.map((item) => {
-        const charge = describeAutopayCharge(item);
-        const isBusy = busyId === item.id || busyId === -1;
-        return (
-          <View
-            key={item.id}
-            testID={`autopay-review-${item.id}`}
-            className="mt-3 border-t pt-3"
-            style={{ borderColor: theme.border }}>
+      <View style={styles.stage}>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.cue, styles.cueLeading, { backgroundColor: theme.accent }, confirmCueStyle]}>
+          <MaterialCommunityIcons name="check-circle-outline" size={22} color={theme.onAccent} />
+          <ThemedText variant="captionStrong" style={{ color: theme.onAccent }}>
+            Confirm
+          </ThemedText>
+        </Animated.View>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.cue, styles.cueTrailing, { backgroundColor: theme.secondary }, fixCueStyle]}>
+          <ThemedText variant="captionStrong" style={{ color: theme.text }}>
+            Fix it
+          </ThemedText>
+          <MaterialCommunityIcons name="pencil-outline" size={22} color={theme.text} />
+        </Animated.View>
+
+        <GestureDetector gesture={pan}>
+          <Animated.View
+            key={top.id}
+            testID={`autopay-review-${top.id}`}
+            accessible
+            accessibilityLabel={`${title}: ${charge.name}, ${charge.amountLabel}${charge.meta ? `, ${charge.meta}` : ''}`}
+            accessibilityActions={[
+              { name: 'confirm', label: 'Confirm' },
+              { name: 'fix', label: 'Fix it' },
+            ]}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'confirm') void confirm();
+              if (event.nativeEvent.actionName === 'fix') fix();
+            }}
+            style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }, frontStyle]}>
+            <View className="flex-row items-center gap-2">
+              <MaterialCommunityIcons name="bank-check" size={18} color={theme.accent} />
+              <ThemedText variant="captionStrong" className="flex-1" numberOfLines={1}>
+                {title}
+              </ThemedText>
+              {items.length > 1 ? (
+                <PressableView
+                  testID="autopay-review-see-all"
+                  accessibilityRole="button"
+                  accessibilityLabel={`See all ${items.length} autopay payments`}
+                  onPress={guard(onSeeAll)}
+                  pressedStyle={{ opacity: 0.6 }}
+                  hitSlop={8}>
+                  <ThemedText variant="captionStrong" style={{ color: theme.accent }}>
+                    {`1 of ${items.length} · See all`}
+                  </ThemedText>
+                </PressableView>
+              ) : null}
+            </View>
+
             <PressableView
               accessibilityRole="button"
-              accessibilityLabel={`Open ${charge.name}, ${charge.amountLabel}`}
-              onPress={() => onOpen(item)}
+              accessibilityLabel={`Open ${charge.name}`}
+              onPress={guard(() => onOpen(top))}
               pressedStyle={{ opacity: 0.6 }}
-              className="flex-row items-start gap-3">
+              className="mt-2 flex-row items-start gap-3">
               <View className="flex-1">
                 <ThemedText className="font-bold" numberOfLines={1}>
                   {charge.name}
                 </ThemedText>
                 {charge.meta ? (
-                  <ThemedText className="mt-0.5 text-xs opacity-60" numberOfLines={1}>
+                  <ThemedText tone="muted" className="mt-0.5 text-xs" numberOfLines={1}>
                     {charge.meta}
                   </ThemedText>
                 ) : null}
               </View>
-              <ThemedText
-                className="font-bold"
-                style={charge.isIncome ? { color: theme.positive } : undefined}>
+              <ThemedText className="font-bold" tone={charge.isIncome ? 'positive' : 'default'}>
                 {charge.amountLabel}
               </ThemedText>
             </PressableView>
-            <View className="mt-2 flex-row gap-2">
-              <Button
-                label="Confirm"
-                height={36}
-                loading={busyId === item.id}
-                disabled={anyBusy && !isBusy}
-                onPress={() => onConfirm(item)}
-              />
-              <Button
-                label="Fix it"
-                variant="outline"
-                height={36}
-                disabled={anyBusy}
-                onPress={() => onFix(item)}
-              />
+
+            <View className="mt-3 flex-row items-center gap-2">
+              <Button label="Fix it" variant="outline" height={36} disabled={busy} onPress={guard(fix)} />
+              <Button label="Confirm" height={36} loading={busy} onPress={guard(() => void confirm())} />
+              {!learned ? (
+                <ThemedText tone="muted" className="ml-1 flex-1 text-[11px]" numberOfLines={2}>
+                  Or swipe: right confirms, left fixes
+                </ThemedText>
+              ) : null}
             </View>
-          </View>
-        );
-      })}
-
-      {items.length > AUTOPAY_REVIEW_PREVIEW ? (
-        <PressableView
-          testID="autopay-review-toggle"
-          accessibilityRole="button"
-          onPress={() => setExpanded((value) => !value)}
-          pressedStyle={{ opacity: 0.6 }}
-          className="mt-3 self-start">
-          <ThemedText className="text-sm font-bold" style={{ color: theme.accent }}>
-            {hidden > 0 ? `See all ${items.length}` : 'Show fewer'}
-          </ThemedText>
-        </PressableView>
-      ) : null}
-
-      {items.length > 1 ? (
-        <View className="mt-3 border-t pt-3" style={{ borderColor: theme.border }}>
-          <Button
-            label={`Confirm all ${items.length}`}
-            variant="outline"
-            height={36}
-            loading={busyId === -1}
-            disabled={anyBusy && busyId !== -1}
-            onPress={onConfirmAll}
-          />
-        </View>
-      ) : null}
+          </Animated.View>
+        </GestureDetector>
+      </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  stage: {
+    position: 'relative',
+  },
+  card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+  },
+  edge: {
+    position: 'absolute',
+    top: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  cue: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+  },
+  cueLeading: {
+    justifyContent: 'flex-start',
+  },
+  cueTrailing: {
+    justifyContent: 'flex-end',
+  },
+});

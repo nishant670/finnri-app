@@ -1211,17 +1211,14 @@ export default function HomeScreen() {
    * and a confirm says which one it was, so the next charge sliding up can't
    * look like the same card coming back.
    */
-  const [autopayBusyId, setAutopayBusyId] = useState<number | null>(null);
-
+  /**
+   * Confirms one charge for the card. It throws on failure, so the card can
+   * put itself back; the error is said here, once.
+   */
   const confirmAutopay = async (item: SubscriptionOccurrence) => {
-    if (!token || autopayBusyId !== null) return;
-    setAutopayBusyId(item.id);
+    if (!token) throw new Error('Please sign in again.');
     try {
       await confirmSubscriptionOccurrence(token, item.id);
-      setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id));
-      haptics.saved();
-      setSaveUndoIds([]);
-      setSaveConfirmation(`${describeAutopayCharge(item).name} confirmed`);
     } catch (error) {
       haptics.rejected();
       void dialog.alert({
@@ -1229,35 +1226,12 @@ export default function HomeScreen() {
         message: getFriendlyErrorMessage(error, 'Check your connection and try again.'),
         tone: 'error',
       });
-    } finally {
-      setAutopayBusyId(null);
+      throw error;
     }
-  };
-
-  const confirmAllAutopay = async () => {
-    if (!token || autopayBusyId !== null) return;
-    const items = autopayReviews;
-    setAutopayBusyId(-1);
-    const results = await Promise.allSettled(
-      items.map((item) => confirmSubscriptionOccurrence(token, item.id))
-    );
-    const confirmedIds = new Set(
-      items.filter((_, index) => results[index].status === 'fulfilled').map((item) => item.id)
-    );
-    setAutopayReviews((current) => current.filter((entry) => !confirmedIds.has(entry.id)));
-    setAutopayBusyId(null);
-    if (confirmedIds.size === items.length) {
-      haptics.saved();
-      setSaveUndoIds([]);
-      setSaveConfirmation(`${items.length} payments confirmed`);
-      return;
-    }
-    haptics.rejected();
-    void dialog.alert({
-      title: "Couldn't confirm all of them",
-      message: `Confirmed ${confirmedIds.size} of ${items.length}. Try the rest again.`,
-      tone: 'error',
-    });
+    setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id));
+    haptics.saved();
+    setSaveUndoIds([]);
+    setSaveConfirmation(`${describeAutopayCharge(item).name} confirmed`);
   };
 
   /**
@@ -2118,11 +2092,10 @@ export default function HomeScreen() {
 
           <AutopayReviewCard
             items={autopayReviews}
-            busyId={autopayBusyId}
-            onConfirm={(item) => void confirmAutopay(item)}
+            onConfirm={confirmAutopay}
             onFix={(item) => openAutopayCharge(item, true)}
             onOpen={(item) => openAutopayCharge(item, false)}
-            onConfirmAll={() => void confirmAllAutopay()}
+            onSeeAll={() => router.push('/notifications')}
           />
 
           {showGuestUpgradePrompt ? (
