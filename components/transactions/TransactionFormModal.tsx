@@ -602,6 +602,12 @@ export function TransactionFormModal({
   }, [showModal]);
   useEffect(() => {
     if (Platform.OS !== 'android' || !showModal) return;
+    // Only a sheet opened while the app was not in front can have missed its
+    // activity. One opened in front was shown; its onShow can still reach JS
+    // after the 1s wait on a busy load, and the rebuild then destroyed a
+    // sheet that was up, and its replacement never appeared: Fix it on an
+    // autopay charge showed the detail with no edit form (device, 9 Dec).
+    const openedInBackground = AppState.currentState !== 'active';
     const retry = () => {
       if (modalShownRef.current || !visibleRef.current || modalRetriesRef.current >= 2) return;
       modalRetriesRef.current += 1;
@@ -611,7 +617,7 @@ export function TransactionFormModal({
       if (state === 'active') retry();
     });
     const timer = setTimeout(() => {
-      if (AppState.currentState === 'active') retry();
+      if (openedInBackground && AppState.currentState === 'active') retry();
     }, 1000);
     return () => {
       subscription.remove();
