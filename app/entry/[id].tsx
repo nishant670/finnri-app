@@ -305,6 +305,13 @@ export default function TransactionDetailsScreen() {
     .map((field) => field.trim())
     .filter(Boolean);
   const isReviewEdit = params.edit === '1' && reviewFields.length > 0;
+  /**
+   * Opened by an autopay charge's Fix it on Home or in Needs you. The edit form
+   * is the whole errand, so closing it or saving returns there rather than
+   * leaving the read-only detail to close as well. The form calls onClose
+   * after a save too, so going back there covers both, once.
+   */
+  const isAutopayFix = params.edit === '1' && Boolean(params.autopayOccurrence);
   const categorySuggestions = useMemo(() => {
     if (!params.categorySuggestions) return [];
     try {
@@ -1040,7 +1047,10 @@ export default function TransactionDetailsScreen() {
 
       <TransactionFormModal
         visible={isEditModalVisible}
-        onClose={() => setIsEditModalVisible(false)}
+        onClose={() => {
+          setIsEditModalVisible(false);
+          if (isAutopayFix) router.back();
+        }}
         initialData={editInitialData}
         onSave={handleSaveUpdate}
         isEdit={true}
