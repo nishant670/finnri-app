@@ -27,7 +27,7 @@ import { startAnalytics } from '@/lib/analytics';
 import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
-import { beginLaunch, settleLaunch } from '@/lib/launch-handoff';
+import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
@@ -127,10 +127,10 @@ export default function RootLayout() {
   );
 
   // Before Home first renders (it waits for `isAppReady`, set just below), so
-  // the Home mounted under the splash is born unsettled and leaves any widget
-  // hand-off to the Home that replaces it (`lib/launch-handoff`). A fresh
-  // MainActivity in a live process remounts this layout with the store still
-  // saying "settled" from the last launch, hence the reset.
+  // the Home mounted under the splash holds any widget hand-off until the
+  // launch knows where it is going (`lib/launch-handoff`). A fresh MainActivity
+  // in a live process remounts this layout with the store still saying
+  // "settled" from the last launch, hence the reset.
   useEffect(() => {
     beginLaunch();
   }, []);
@@ -165,10 +165,11 @@ export default function RootLayout() {
   const handleCustomSplashComplete = useCallback(async () => {
     await waitForAuthHydration();
     const initialRoute = await resolveInitialRoute();
-    // Settled before the replace, not after it: the Home under the splash was
-    // mounted unsettled and never takes a widget hand-off, and the Home this
-    // replace mounts (or the one after the PIN screen) is born settled.
-    settleLaunch({ toHome: initialRoute === '/(tabs)' || initialRoute === '/lock' });
+    // To Home: the Home under the splash stays (the replace below doesn't remount
+    // it) and takes the widget's hand-off now. To the PIN screen: unsettled until
+    // it is passed, since this replace unmounts the Home under the splash.
+    // Anywhere else: dropped. See `lib/launch-handoff`.
+    settleLaunchFor(initialRoute);
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
     if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));

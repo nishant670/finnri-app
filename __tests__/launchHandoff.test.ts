@@ -3,6 +3,7 @@ import {
   handOverCapture,
   requestTyping,
   settleLaunch,
+  settleLaunchFor,
   takeCapture,
   takeTypingRequest,
   useLaunchHandoff,
@@ -59,5 +60,19 @@ describe('launch hand-off', () => {
     settleLaunch({ toHome: false });
     expect(takeCapture()).toBeNull();
     expect(takeTypingRequest()).toBe(false);
+  });
+
+  it('settles by where the splash is going: Home keeps it, the PIN screen waits, others drop it', () => {
+    beginLaunch();
+    handOverCapture('file:///cache/a.m4a');
+    settleLaunchFor('/lock');
+    expect(useLaunchHandoff.getState()).toMatchObject({ settled: false, captureUri: 'file:///cache/a.m4a' });
+
+    settleLaunchFor('/(tabs)');
+    expect(useLaunchHandoff.getState()).toMatchObject({ settled: true, captureUri: 'file:///cache/a.m4a' });
+
+    beginLaunch();
+    settleLaunchFor({ pathname: '/invite/split/[token]', params: { token: 't' } });
+    expect(useLaunchHandoff.getState()).toMatchObject({ settled: true, captureUri: null });
   });
 });
