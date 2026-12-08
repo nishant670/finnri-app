@@ -2,11 +2,16 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { Animated as RNAnimated, StyleSheet } from 'react-native';
 
 import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
-import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
+import {
+  AUTOPAY_SWIPE_COMMIT,
+  AutopayReviewCard,
+  autopaySwipeOutcome,
+} from '@/components/home/AutopayReviewCard';
 import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCard';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
+import type { SubscriptionOccurrence } from '@/lib/subscriptions';
 import type { Transaction } from '@/types/transaction';
 
 const mockPush = jest.fn();
@@ -151,16 +156,98 @@ describe('GetStartedCard compact row', () => {
   });
 });
 
+// Device feedback 8–9 Dec: one unnamed card per charge made Confirm look like
+// a no-op, and a full list repeated Needs you. Home now shows one named charge
+// at a time, swipeable, with the rest stacked behind it.
 describe('AutopayReviewCard', () => {
-  it('confirms or reverts', async () => {
-    const onConfirm = jest.fn();
-    const onRevert = jest.fn();
-    const screen = await render(<AutopayReviewCard onConfirm={onConfirm} onRevert={onRevert} />);
-    expect(screen.getByText('Autopay transaction added')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Confirm'));
-    await fireEvent.press(screen.getByText('Fix it'));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onRevert).toHaveBeenCalledTimes(1);
+  const charge = (id: number, title: string, amount: number, type = 'expense'): SubscriptionOccurrence => ({
+    id,
+    subscription_id: id,
+    entry_id: id + 100,
+    due_date: '2026-12-04',
+    status: 'pending',
+    entry: { id: id + 100, title, type, amount, date: '2026-12-04', account: { id: 1, name: 'SBI Bank' } },
+  });
+  const handlers = () => ({
+    onConfirm: jest.fn().mockResolvedValue(undefined),
+    onFix: jest.fn(),
+    onOpen: jest.fn(),
+    onSeeAll: jest.fn(),
+  });
+
+  it('names the one charge and answers it', async () => {
+    const props = handlers();
+    const item = charge(1, 'Car loan EMI', 13776);
+    const screen = await render(<AutopayReviewCard items={[item]} {...props} />);
+    expect(screen.getByText('Autopay added this')).toBeTruthy();
+    expect(screen.getByText('Car loan EMI')).toBeTruthy();
+    expect(screen.getByText('−₹13,776')).toBeTruthy();
+    expect(screen.getByText(/from SBI Bank/)).toBeTruthy();
+    expect(screen.queryByTestId('autopay-review-see-all')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Confirm' }));
+    expect(props.onConfirm).toHaveBeenCalledWith(item);
+    await fireEvent.press(screen.getByRole('button', { name: 'Fix it' }));
+    expect(props.onFix).toHaveBeenCalledWith(item);
+    await fireEvent.press(screen.getByText('Car loan EMI'));
+    expect(props.onOpen).toHaveBeenCalledWith(item);
+  });
+
+  it('shows only the top charge of many, with a way to all of them', async () => {
+    const props = handlers();
+    const items = [charge(1, 'Car loan EMI', 13776), charge(2, 'Netflix', 649), charge(3, 'Salary', 90000, 'income')];
+    const screen = await render(<AutopayReviewCard items={items} {...props} />);
+    expect(screen.getByText('Car loan EMI')).toBeTruthy();
+    expect(screen.queryByText('Netflix')).toBeNull();
+    expect(screen.queryByText(/Confirm all/)).toBeNull();
+
+    await fireEvent.press(screen.getByText('1 of 3 · See all'));
+    expect(props.onSeeAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('brings the next charge forward once the top one is gone', async () => {
+    const props = handlers();
+    const items = [charge(1, 'Car loan EMI', 13776), charge(3, 'Salary', 90000, 'income')];
+    const screen = await render(<AutopayReviewCard items={items} {...props} />);
+    await screen.rerender(<AutopayReviewCard items={items.slice(1)} {...props} />);
+    expect(screen.queryByText('Car loan EMI')).toBeNull();
+    expect(screen.getByText('Income added for you')).toBeTruthy();
+    expect(screen.getByText('+₹90,000')).toBeTruthy();
+    expect(screen.getByText(/to SBI Bank/)).toBeTruthy();
+  });
+
+  it('offers everything on the card as screen-reader actions', async () => {
+    const props = handlers();
+    const items = [charge(1, 'Car loan EMI', 13776), charge(2, 'Netflix', 649)];
+    const screen = await render(<AutopayReviewCard items={items} {...props} />);
+    const card = screen.getByTestId('autopay-review-1');
+    expect(card.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual([
+      'activate',
+      'confirm',
+      'fix',
+      'seeAll',
+    ]);
+    const act = (actionName: string) => fireEvent(card, 'accessibilityAction', { nativeEvent: { actionName } });
+    await act('activate');
+    await act('fix');
+    await act('seeAll');
+    await act('confirm');
+    expect(props.onOpen).toHaveBeenCalledWith(items[0]);
+    expect(props.onFix).toHaveBeenCalledWith(items[0]);
+    expect(props.onSeeAll).toHaveBeenCalledTimes(1);
+    expect(props.onConfirm).toHaveBeenCalledWith(items[0]);
+  });
+
+  it('swipes right to confirm and left to fix, past a clear distance', () => {
+    expect(autopaySwipeOutcome(AUTOPAY_SWIPE_COMMIT)).toBe('confirm');
+    expect(autopaySwipeOutcome(-AUTOPAY_SWIPE_COMMIT)).toBe('fix');
+    expect(autopaySwipeOutcome(AUTOPAY_SWIPE_COMMIT - 1)).toBeNull();
+    expect(autopaySwipeOutcome(-(AUTOPAY_SWIPE_COMMIT - 1))).toBeNull();
+  });
+
+  it('shows nothing once every charge is answered', async () => {
+    const screen = await render(<AutopayReviewCard items={[]} {...handlers()} />);
+    expect(screen.toJSON()).toBeNull();
   });
 });
 
