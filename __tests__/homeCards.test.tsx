@@ -280,6 +280,16 @@ describe('SaveConfirmationToast', () => {
     expect('paddingVertical' in style).toBe(false);
   });
 
+  it('keeps a long message inside the screen, wrapping instead of overflowing', async () => {
+    const message = 'QA Home insurance and every other long autopay name confirmed';
+    const screen = await render(<SaveConfirmationToast message={message} anim={new RNAnimated.Value(1)} />);
+    const style = pillStyle(screen, message);
+    expect(typeof style.maxWidth).toBe('number');
+    const text = screen.getByTestId('save-toast-message');
+    expect(text.props.numberOfLines).toBe(2);
+    expect(StyleSheet.flatten(text.props.style)).toEqual(expect.objectContaining({ flexShrink: 1 }));
+  });
+
   it('tightens the padding round an Undo action', async () => {
     const screen = await render(
       <SaveConfirmationToast message="3 saved" anim={new RNAnimated.Value(1)} actionLabel="Undo" onAction={jest.fn()} />
