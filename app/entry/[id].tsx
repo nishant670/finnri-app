@@ -219,8 +219,13 @@ export default function TransactionDetailsScreen() {
     };
   }, [navigation]);
 
+  // Once only, like Repeat below: the refetch after a save hands back a new
+  // `transaction`, and re-running this reopened the form that had just saved
+  // (seen from an autopay charge's Fix it, 9 Dec).
+  const editRequested = useRef(false);
   useEffect(() => {
-    if (params.edit === '1' && transaction && !isLoading && pushSettled) {
+    if (params.edit === '1' && !editRequested.current && transaction && !isLoading && pushSettled) {
+      editRequested.current = true;
       setIsEditModalVisible(true);
     }
   }, [isLoading, params.edit, pushSettled, transaction]);
