@@ -127,6 +127,15 @@ export type SubscriptionOccurrence = {
   due_date: string;
   status: 'pending' | 'confirmed' | 'reverted';
   subscription?: Subscription;
+  /** The transaction autopay wrote; the API preloads it with its account. */
+  entry?: {
+    id: number;
+    title?: string;
+    type?: 'income' | 'expense' | string;
+    amount?: number | string;
+    date?: string;
+    account?: { id: number; name: string } | null;
+  } | null;
 };
 
 export const syncSubscriptionAutomation = async (token?: string | null): Promise<number> => {

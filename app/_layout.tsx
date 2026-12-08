@@ -27,10 +27,12 @@ import { startAnalytics } from '@/lib/analytics';
 import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
+import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
   isNewPushTap,
+  markAppLaunching,
   markAppOpen,
   markPushTapRead,
   openPushDestination,
@@ -125,6 +127,18 @@ export default function RootLayout() {
     [colorScheme, themeTokens.colors]
   );
 
+  // Before Home first renders (it waits for `isAppReady`, set just below), so
+  // the Home mounted under the splash holds any widget hand-off until the
+  // launch knows where it is going (`lib/launch-handoff`). A fresh MainActivity
+  // in a live process remounts this layout with the store still saying
+  // "settled" from the last launch, hence the reset. Push taps and incoming
+  // links are held on the same terms (`lib/push-tap`, `app/+native-intent.ts`):
+  // nothing opens over the splash or the PIN screen.
+  useEffect(() => {
+    beginLaunch();
+    markAppLaunching();
+  }, []);
+
   useEffect(() => {
     // Simulate asset loading or just wait for the custom splash
     const prepare = async () => {
@@ -155,6 +169,11 @@ export default function RootLayout() {
   const handleCustomSplashComplete = useCallback(async () => {
     await waitForAuthHydration();
     const initialRoute = await resolveInitialRoute();
+    // To Home: the Home under the splash stays (the replace below doesn't remount
+    // it) and takes the widget's hand-off now. To the PIN screen: unsettled until
+    // it is passed, since this replace unmounts the Home under the splash.
+    // Anywhere else: dropped. See `lib/launch-handoff`.
+    settleLaunchFor(initialRoute);
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
     if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));

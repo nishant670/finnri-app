@@ -30,6 +30,7 @@ const MODE_NOUN: Record<string, string> = {
   'Bank Account': 'bank account',
   UPI: 'UPI account',
   'Credit Card': 'credit card',
+  Wallets: 'wallet',
 };
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -39,6 +40,7 @@ const MODE_ICON: Record<string, IconName> = {
   'Bank Account': 'bank-outline',
   UPI: 'cellphone',
   'Credit Card': 'credit-card-outline',
+  Wallets: 'wallet-outline',
 };
 
 const accountIcon = (account: Account): IconName => {

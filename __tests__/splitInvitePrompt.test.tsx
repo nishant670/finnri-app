@@ -65,7 +65,9 @@ describe('split invite prompt', () => {
     await fireEvent.press(acceptButton);
 
     expect(accept).toHaveBeenCalledWith('auth-token', 'token-2');
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/split'));
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith({ pathname: '/(tabs)/split', params: { groupId: '2' } })
+    );
     expect(screen.queryByText('Join Goa?')).toBeNull();
   });
 

@@ -853,6 +853,21 @@ export const fetchSplitBills = async (token: string): Promise<SplitBill[]> => {
   return (payload as SplitBill[]).map(normalizeSplitBill);
 };
 
+/** The split an entry carries, or `null` when it has none. */
+export const fetchSplitBillByEntry = async (
+  token: string,
+  entryID: number | string
+): Promise<SplitBill | null> => {
+  const response = await fetch(`${API_BASE_URL}/v1/split/bills/by-entry/${entryID}`, {
+    headers: authHeaders(token),
+  });
+  if (!response.ok) {
+    throw await readSplitError(response, 'Unable to load this split right now.');
+  }
+  const payload: unknown = await response.json();
+  return payload && typeof payload === 'object' ? normalizeSplitBill(payload as SplitBill) : null;
+};
+
 export const createSplitBill = async (
   token: string,
   payload: SplitBillPayload

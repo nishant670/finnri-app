@@ -56,6 +56,35 @@ describe('opening a tapped push', () => {
     expect(open).toHaveBeenCalledWith('/billing');
   });
 
+  it('holds taps again on a relaunch in a live process (a fresh activity, the PIN screen up)', () => {
+    const tap = load();
+    const open = jest.fn();
+    tap.markAppOpen(open); // the previous launch
+    tap.markAppLaunching(); // the root layout remounts
+    tap.openPushDestination('/billing', open);
+    expect(open).not.toHaveBeenCalled();
+    tap.markAppOpen(open); // the PIN screen is passed
+    expect(open).toHaveBeenCalledWith('/billing');
+  });
+
+  it('a relaunch forgets what the last launch still held', () => {
+    const tap = load();
+    const open = jest.fn();
+    tap.openPushDestination('/billing', open);
+    tap.markAppLaunching();
+    tap.markAppOpen(open);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('holds a link from the PIN screen until it is passed', () => {
+    const tap = load();
+    const open = jest.fn();
+    tap.holdDestination('/invite/split/abc');
+    expect(open).not.toHaveBeenCalled();
+    tap.markAppOpen(open);
+    expect(open).toHaveBeenCalledWith('/invite/split/abc');
+  });
+
   it('handles the same tap once', () => {
     const tap = load();
     expect(tap.isNewPushTap('a')).toBe(true);

@@ -36,9 +36,13 @@ jest.mock('@/lib/splits', () => ({
 }));
 
 const mockConfirmOccurrence = jest.fn().mockResolvedValue(undefined);
+const mockRevertOccurrence = jest.fn();
+const mockFetchOccurrences = jest.fn().mockResolvedValue([]);
 jest.mock('@/lib/subscriptions', () => ({
   ...jest.requireActual('@/lib/subscriptions'),
   confirmSubscriptionOccurrence: (...args: unknown[]) => mockConfirmOccurrence(...args),
+  revertSubscriptionOccurrence: (...args: unknown[]) => mockRevertOccurrence(...args),
+  fetchSubscriptionOccurrences: (...args: unknown[]) => mockFetchOccurrences(...args),
 }));
 
 // eslint-disable-next-line import/first
@@ -285,6 +289,42 @@ describe('an autopay notification (2026-11-11)', () => {
 
     expect(screen.getByText('Autopay transaction added')).toBeTruthy();
     expect(screen.getByText('Fix it')).toBeTruthy();
+  });
+});
+
+// Device feedback 8 Dec: Fix it used to mark the charge fixed before the
+// transaction opened, so backing out without a change lost it.
+describe('autopay Fix it', () => {
+  it('opens the edit form and leaves the charge unanswered', async () => {
+    mockPush.mockClear();
+    mockRevertOccurrence.mockClear();
+    mockFetchOccurrences.mockResolvedValue([
+      { id: 9, subscription_id: 1, entry_id: 55, due_date: '2026-12-04', status: 'pending' },
+    ]);
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({
+          id: 43,
+          type: 'subscription.autopay',
+          title: 'Autopay transaction added',
+          action_url: '/subscription-occurrences/9',
+        }),
+      ],
+      unread_count: 1,
+    });
+
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('Fix it')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByText('Fix it'));
+    });
+
+    expect(mockRevertOccurrence).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/entry/[id]',
+      params: { id: '55', edit: '1', autopayOccurrence: '9' },
+    });
+    expect(screen.getByText('Autopay transaction added')).toBeTruthy();
   });
 });
 

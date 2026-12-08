@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resetDismissedPaywalls } from '@/hooks/use-entitlement-gate';
+import { dropLaunchHandoff } from '@/lib/launch-handoff';
 import { resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
 
 export type User = {
@@ -36,9 +37,11 @@ export const useAuthStore = create<AuthState>()(
         })),
       clearAuth: () => {
         // A dismissed paywall must not follow one account into the next, and
-        // neither must a "check later" on somebody else's group invite.
+        // neither must a "check later" on somebody else's group invite, or a
+        // widget recording still waiting to be read (a paid read).
         resetDismissedPaywalls();
         resetDeferredSplitInvites();
+        dropLaunchHandoff();
         set({ user: null, token: null });
       },
     }),

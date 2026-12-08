@@ -31,6 +31,7 @@ import { useCountUp } from '@/hooks/use-count-up';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { accountForParsedDraft, fetchAccounts, type Account } from '@/lib/accounts';
+import { fetchSplitFriends, fetchSplitGroups, type SplitFriend, type SplitGroup } from '@/lib/splits';
 import {
   MAX_BILLS_PER_BATCH,
   affordableBills,
@@ -137,6 +138,9 @@ export default function BillsScreen() {
   const [ready, setReady] = useState(false);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  // For the form's split picker: without them "Split this bill" shows no groups.
+  const [splitFriends, setSplitFriends] = useState<SplitFriend[]>([]);
+  const [splitGroups, setSplitGroups] = useState<SplitGroup[]>([]);
   const [saveMode, setSaveMode] = useState<'separate' | 'one'>('separate');
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [isSavingAll, setIsSavingAll] = useState(false);
@@ -245,6 +249,12 @@ export default function BillsScreen() {
       .catch(() => undefined);
     void fetchAccounts(token)
       .then((list) => mounted.current && setAccounts(list))
+      .catch(() => undefined);
+    void fetchSplitFriends(token)
+      .then((list) => mounted.current && setSplitFriends(list))
+      .catch(() => undefined);
+    void fetchSplitGroups(token)
+      .then((list) => mounted.current && setSplitGroups(list))
       .catch(() => undefined);
   }, [token]);
 
@@ -1153,6 +1163,8 @@ export default function BillsScreen() {
         heading={openKey === MERGED_KEY ? 'One total' : 'Check this bill'}
         aiReview={openItem?.aiReview ?? (openKey === MERGED_KEY ? { inputSource: 'receipt' } : null)}
         accounts={accounts}
+        splitFriends={splitFriends}
+        splitGroups={splitGroups}
         authToken={token}
       />
     </SafeAreaView>

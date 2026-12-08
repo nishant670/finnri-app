@@ -1,4 +1,5 @@
 import { redirectSystemPath } from '@/app/+native-intent';
+import { useLaunchHandoff } from '@/lib/launch-handoff';
 import { buildNotificationSections, needsYou } from '@/lib/notification-jobs';
 import {
   emiActionTarget,
@@ -103,6 +104,9 @@ describe('where an EMI link opens', () => {
 });
 
 describe('a deep link to one month', () => {
+  // Past the splash and any PIN screen: a link arriving before that is held, not routed.
+  beforeEach(() => useLaunchHandoff.setState({ settled: true }));
+
   it('turns the month into a parameter of the EMI’s screen', () => {
     expect(redirectSystemPath({ path: '/split/emi-requests/9/dues/102', initial: true })).toBe(
       '/split/emi-requests/9?due=102'

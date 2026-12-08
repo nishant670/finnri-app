@@ -18,7 +18,7 @@ import Animated, {
 
 import { GiftPassModal } from '@/components/billing/GiftPassModal';
 import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
-import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
+import { AutopayReviewCard, describeAutopayCharge } from '@/components/home/AutopayReviewCard';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
@@ -45,6 +45,7 @@ import { PlansOfferSheet } from '@/components/billing/PlansOfferSheet';
 import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
 import { useAppUpdateStore } from '@/lib/app-update';
+import { useWidgetHandoff } from '@/hooks/use-widget-handoff';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
 import type { PlansSheetReason } from '@/lib/plans-prompt';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -103,7 +104,7 @@ import {
 } from '@/lib/splits';
 import { resolveSplitDraft } from '@/lib/split-draft';
 import { fetchDashboard, type DashboardResponse } from '@/lib/insights';
-import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, revertSubscriptionOccurrence, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
+import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { fetchBudgets } from '@/lib/budgets';
@@ -234,7 +235,6 @@ export default function HomeScreen() {
     end_date?: string;
     statementId?: string;
   }>();
-  const consumedCaptureFile = useRef<string | null>(null);
   const consumedStatementComposer = useRef<string | null>(null);
   const statementComposerReturnId = useRef<string | null>(null);
   /**
@@ -1087,17 +1087,22 @@ export default function HomeScreen() {
     await startRecording();
   }, [blockCaptureWithoutCredits, isRecording, startRecording, stopRecording]);
 
-  useEffect(() => {
-    const uri = Array.isArray(captureFile) ? captureFile[0] : captureFile;
-    if (!uri || consumedCaptureFile.current === uri) return;
-    consumedCaptureFile.current = uri;
-    setErrorMessage(null);
-    setParseFailure(null);
-    setRecordedUri(uri);
-    captureAwaitingSubmit.current = true;
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
-    router.setParams({ captureFile: '' });
-  }, [captureFile, router, scrollRef]);
+  /**
+   * A widget recording, once the launch has settled (`hooks/use-widget-handoff`,
+   * `lib/launch-handoff`). On a launch through the PIN screen the Home under the
+   * splash is replaced, along with any read it started, so the recording waits
+   * for the Home after the PIN screen.
+   */
+  const receiveWidgetCapture = useCallback(
+    (uri: string) => {
+      setErrorMessage(null);
+      setParseFailure(null);
+      setRecordedUri(uri);
+      captureAwaitingSubmit.current = true;
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    },
+    [scrollRef]
+  );
 
   /**
    * Tapping the collapsed pill puts the card back and the cursor in it.
@@ -1118,14 +1123,15 @@ export default function HomeScreen() {
   }, [scrollRef]);
 
   /**
-   * "Type" on the home-screen widget (board R14-Widget) opens Home with
-   * `compose=type`: the capture card, open, with the cursor in it.
+   * The widget's mic (`captureFile`) and its "Type" button (board R14-Widget,
+   * `compose=type`: the capture card, open, with the cursor in it).
    */
-  useEffect(() => {
-    if (compose !== 'type') return;
-    router.setParams({ compose: '' });
-    handleExpandCapture();
-  }, [compose, handleExpandCapture, router]);
+  useWidgetHandoff({
+    captureFile,
+    compose,
+    onCapture: receiveWidgetCapture,
+    onTyping: handleExpandCapture,
+  });
 
   /** Recording from the pill brings the card back with it, same as expanding. */
   const handlePillMicPress = useCallback(() => {
@@ -1205,6 +1211,46 @@ export default function HomeScreen() {
     haptics.removed();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saveUndoIds, token]);
+
+  /**
+   * Confirms one autopay charge for Home's card, and says which one it was so
+   * the next card coming forward can't look like the same one back (device
+   * feedback 8–9 Dec). It throws on failure, so the card can put itself back;
+   * the error is said here, once.
+   */
+  const confirmAutopay = async (item: SubscriptionOccurrence) => {
+    if (!token) throw new Error('Please sign in again.');
+    try {
+      await confirmSubscriptionOccurrence(token, item.id);
+    } catch (error) {
+      haptics.rejected();
+      void dialog.alert({
+        title: "Couldn't confirm it",
+        message: getFriendlyErrorMessage(error, 'Check your connection and try again.'),
+        tone: 'error',
+      });
+      throw error;
+    }
+    setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id));
+    haptics.saved();
+    setSaveUndoIds([]);
+    setSaveConfirmation(`${describeAutopayCharge(item).name} confirmed`);
+  };
+
+  /**
+   * Fix it opens the transaction's edit form and nothing else. The charge
+   * stays on the card until that form is saved (the entry screen marks it
+   * fixed then), so closing without a change loses nothing.
+   */
+  const openAutopayCharge = (item: SubscriptionOccurrence, edit: boolean) => {
+    router.push({
+      pathname: '/entry/[id]',
+      params: {
+        id: String(item.entry_id),
+        ...(edit ? { edit: '1', autopayOccurrence: String(item.id) } : {}),
+      },
+    });
+  };
 
   /**
    * The new-row highlight is a one-shot. Holding the id would re-run the
@@ -2047,27 +2093,13 @@ export default function HomeScreen() {
           }}>
           <UpdateCard />
 
-          {autopayReviews[0] ? (
-            <AutopayReviewCard
-              onConfirm={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void confirmSubscriptionOccurrence(token, item.id).then(() =>
-                  setAutopayReviews((items) => items.filter((entry) => entry.id !== item.id))
-                );
-              }}
-              onRevert={() => {
-                const item = autopayReviews[0];
-                if (!token) return;
-                void revertSubscriptionOccurrence(token, item.id).then((result) =>
-                  router.push({
-                    pathname: '/entry/[id]',
-                    params: { id: String(result.entry_id), edit: '1' },
-                  })
-                );
-              }}
-            />
-          ) : null}
+          <AutopayReviewCard
+            items={autopayReviews}
+            onConfirm={confirmAutopay}
+            onFix={(item) => openAutopayCharge(item, true)}
+            onOpen={(item) => openAutopayCharge(item, false)}
+            onSeeAll={() => router.push('/notifications')}
+          />
 
           {showGuestUpgradePrompt ? (
             <GuestUpgradePrompt
