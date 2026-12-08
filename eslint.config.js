@@ -94,6 +94,22 @@ const noStyleCallback = [
     message:
       'Pass plain styles, not a function: NativeWind drops a style callback on a device, and every rule in it. Use PressableView from @/components/ui/PressableView with pressedStyle for the pressed look.',
   },
+  // A style key that can be `undefined` beside a className (9 Dec). NativeWind
+  // merges `style` over `className`, and an explicit undefined is a value, not
+  // "leave it": `paddingRight: hasAction ? 4 : undefined` wiped px-3's right
+  // padding off the Saved toast for three weeks without a test noticing.
+  // Spread the override in only when it applies:
+  // `...(hasAction ? { paddingRight: 4 } : null)`.
+  ...[
+    "JSXOpeningElement:has(> JSXAttribute[name.name='className']) > JSXAttribute[name.name='style'] Property > ConditionalExpression > Identifier[name='undefined']",
+    "JSXOpeningElement:has(> JSXAttribute[name.name='className']) > JSXAttribute[name.name='style'] Property > Identifier.value[name='undefined']",
+    "JSXSelfClosingElement:has(> JSXAttribute[name.name='className']) > JSXAttribute[name.name='style'] Property > ConditionalExpression > Identifier[name='undefined']",
+    "JSXSelfClosingElement:has(> JSXAttribute[name.name='className']) > JSXAttribute[name.name='style'] Property > Identifier.value[name='undefined']",
+  ].map((selector) => ({
+    selector,
+    message:
+      "Don't set a style key to undefined on an element with a className: NativeWind merges style over className, so undefined erases the class's value (the Saved toast lost its right padding this way). Spread the key in only when it applies: ...(cond ? { paddingRight: 4 } : null).",
+  })),
 ];
 
 const hapticsMessage =
