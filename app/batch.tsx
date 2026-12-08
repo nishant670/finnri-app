@@ -39,7 +39,7 @@ import { haptics } from '@/lib/haptics';
 import { resolveAccountForEntry } from '@/lib/home-capture';
 import { formatMoney } from '@/lib/money';
 import { describeParseFailure, isParseAnswer, isParseBatch, parseEntryDraft, type ParseBatch } from '@/lib/parse';
-import { fetchSplitFriends, fetchSplitGroups } from '@/lib/splits';
+import { fetchSplitFriends, fetchSplitGroups, type SplitFriend, type SplitGroup } from '@/lib/splits';
 import {
   DuplicateSaveCancelled,
   describeLikelyDuplicate,
@@ -131,6 +131,10 @@ export default function DayBatchScreen() {
   const [batchId, setBatchId] = useState(() => createDayBatchId());
   const [ready, setReady] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  // The form's split picker needs the saved friends and groups, or a row
+  // opened from the tray shows no groups at all (8 Dec device report).
+  const [splitFriends, setSplitFriends] = useState<SplitFriend[]>([]);
+  const [splitGroups, setSplitGroups] = useState<SplitGroup[]>([]);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [saveMode, setSaveMode] = useState<SaveMode>('separate');
   const [oneMode, setOneMode] = useState<OneMode>('one');
@@ -230,6 +234,8 @@ export default function DayBatchScreen() {
       if (cancelled) return;
       setAccounts(accountList);
       accountsRef.current = accountList;
+      setSplitFriends(friends);
+      setSplitGroups(groups);
       const rows = dayItemsFromBatch(intake.batch, {
         accounts: accountList,
         smartSorting,
@@ -259,6 +265,12 @@ export default function DayBatchScreen() {
     if (!intake) {
       void fetchAccounts(token)
         .then((list) => mounted.current && setAccounts(list))
+        .catch(() => undefined);
+      void fetchSplitFriends(token)
+        .then((list) => mounted.current && setSplitFriends(list))
+        .catch(() => undefined);
+      void fetchSplitGroups(token)
+        .then((list) => mounted.current && setSplitGroups(list))
         .catch(() => undefined);
     }
   }, [intake, token]);
@@ -1094,6 +1106,8 @@ export default function DayBatchScreen() {
         }
         aiReview={openItem?.aiReview ?? (openKey === MERGED_KEY ? { inputSource } : null)}
         accounts={accounts}
+        splitFriends={splitFriends}
+        splitGroups={splitGroups}
         authToken={token}
       />
     </SafeAreaView>
