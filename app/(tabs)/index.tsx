@@ -45,13 +45,7 @@ import { PlansOfferSheet } from '@/components/billing/PlansOfferSheet';
 import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
 import { useAppUpdateStore } from '@/lib/app-update';
-import {
-  handOverCapture,
-  requestTyping,
-  takeCapture,
-  takeTypingRequest,
-  useLaunchHandoff,
-} from '@/lib/launch-handoff';
+import { useWidgetHandoff } from '@/hooks/use-widget-handoff';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
 import type { PlansSheetReason } from '@/lib/plans-prompt';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -1094,34 +1088,21 @@ export default function HomeScreen() {
   }, [blockCaptureWithoutCredits, isRecording, startRecording, stopRecording]);
 
   /**
-   * A widget recording goes through `lib/launch-handoff` rather than straight
-   * into state. On a cold start this Home is mounted under the splash and then
-   * replaced by a new one, so whatever it started (the read, the sheet) would
-   * be thrown away mid-read. The store holds the recording until the launch has
-   * settled, and the Home still standing then is the one that sends it.
+   * A widget recording, once the launch has settled (`hooks/use-widget-handoff`,
+   * `lib/launch-handoff`). On a launch through the PIN screen the Home under the
+   * splash is replaced, along with any read it started, so the recording waits
+   * for the Home after the PIN screen.
    */
-  useEffect(() => {
-    const uri = Array.isArray(captureFile) ? captureFile[0] : captureFile;
-    if (!uri) return;
-    router.setParams({ captureFile: '' });
-    handOverCapture(uri);
-  }, [captureFile, router]);
-
-  // Read once, at mount. The splash replaces the Home it was mounted over, so a
-  // Home born before the launch settled is the one about to be thrown away;
-  // asking at mount rather than live keeps it out of the race with the replace.
-  const [launchSettled] = useState(() => useLaunchHandoff.getState().settled);
-  const pendingCaptureUri = useLaunchHandoff((state) => state.captureUri);
-  useEffect(() => {
-    if (!launchSettled || !pendingCaptureUri) return;
-    const uri = takeCapture();
-    if (!uri) return;
-    setErrorMessage(null);
-    setParseFailure(null);
-    setRecordedUri(uri);
-    captureAwaitingSubmit.current = true;
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [launchSettled, pendingCaptureUri, scrollRef]);
+  const receiveWidgetCapture = useCallback(
+    (uri: string) => {
+      setErrorMessage(null);
+      setParseFailure(null);
+      setRecordedUri(uri);
+      captureAwaitingSubmit.current = true;
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    },
+    [scrollRef]
+  );
 
   /**
    * Tapping the collapsed pill puts the card back and the cursor in it.
@@ -1142,21 +1123,15 @@ export default function HomeScreen() {
   }, [scrollRef]);
 
   /**
-   * "Type" on the home-screen widget (board R14-Widget) opens Home with
-   * `compose=type`: the capture card, open, with the cursor in it.
+   * The widget's mic (`captureFile`) and its "Type" button (board R14-Widget,
+   * `compose=type`: the capture card, open, with the cursor in it).
    */
-  useEffect(() => {
-    if (compose !== 'type') return;
-    router.setParams({ compose: '' });
-    // Held like a recording, for the same reason: on a cold start the Home that
-    // gets the param is replaced before anyone sees its open card.
-    requestTyping();
-  }, [compose, router]);
-  const typingRequested = useLaunchHandoff((state) => state.typingRequested);
-  useEffect(() => {
-    if (!launchSettled || !typingRequested || !takeTypingRequest()) return;
-    handleExpandCapture();
-  }, [handleExpandCapture, launchSettled, typingRequested]);
+  useWidgetHandoff({
+    captureFile,
+    compose,
+    onCapture: receiveWidgetCapture,
+    onTyping: handleExpandCapture,
+  });
 
   /** Recording from the pill brings the card back with it, same as expanding. */
   const handlePillMicPress = useCallback(() => {

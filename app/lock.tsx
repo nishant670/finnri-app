@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthPinLoginScreen } from '@/components/auth/AuthPinLoginScreen';
@@ -8,6 +8,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { loginUser } from '@/lib/auth';
+import { settleLaunch } from '@/lib/launch-handoff';
 import { getDeviceId } from '@/lib/device';
 import { unregisterPushDevice } from '@/lib/push-device';
 import { markAppOpen } from '@/lib/push-tap';
@@ -21,7 +22,12 @@ export default function LockScreen() {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    const enteredRef = useRef(false);
+
     const enterApp = () => {
+        enteredRef.current = true;
+        // The Home this opens takes what the widget handed over on this launch.
+        settleLaunch({ toHome: true });
         router.replace('/(tabs)');
         // A push that launched the app has been waiting behind this screen.
         markAppOpen((destination) => router.push(destination));
@@ -30,9 +36,18 @@ export default function LockScreen() {
     // Any other way out (Switch account, an expired session) drops a held tap:
     // it belongs to the person who didn't get past this screen.
     useEffect(() => () => markAppOpen(), []);
+    // The same for a widget recording or Type request: dropped, and the launch
+    // settled so the next Home (after a sign-in) works normally from then on.
+    useEffect(
+        () => () => {
+            if (!enteredRef.current) settleLaunch({ toHome: false });
+        },
+        []
+    );
 
     const handleUnlock = async (pin: string) => {
         if (!user) {
+            settleLaunch({ toHome: false });
             clearAuth();
             router.replace('/auth');
             return;
@@ -98,6 +113,7 @@ export default function LockScreen() {
                     // Whoever signs in next may not be this person: their bills
                     // must stop reaching this phone now, not at the next sign-in.
                     if (token) void unregisterPushDevice(token);
+                    settleLaunch({ toHome: false });
                     clearAuth(); // Clear stale user data
                     router.replace('/auth');
                 }}
