@@ -1,3 +1,8 @@
+import type { Href } from 'expo-router';
+
+import { isLaunchSettled, takeWidgetLink } from '@/lib/launch-handoff';
+import { holdDestination } from '@/lib/push-tap';
+
 /**
  * What to do with a deep link before the router sees it.
  *
@@ -19,10 +24,21 @@
  * screen of its own: it opens the EMI's screen with the month picked out, so
  * the tail is turned into a `due` parameter here.
  *
+ * A link that arrives while the launch is unsettled (under the splash, or on
+ * the PIN screen before it is passed) is never routed: routing it pushed its
+ * screen over the PIN screen, so a widget tap opened Home without unlocking.
+ * The widget's own links go into the hand-off store (`lib/launch-handoff`),
+ * which the Home opened by unlocking reads exactly once; anything else is held
+ * like a push tap (`lib/push-tap`) and opened once the PIN screen is passed.
+ * Leaving the PIN screen any other way (Switch account) drops both. The link
+ * that starts the app (`initial`) is routed as before: the screen it mounts
+ * sits under the splash, and the launch replaces it before anyone sees it.
+ *
  * Everything else, `finnri://` split-group invites included, passes through
  * untouched.
  */
-export function redirectSystemPath({ path }: { path: string; initial: boolean }) {
+export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
+  let target = path;
   try {
     if (path.includes('oauth2redirect')) {
       return null;
@@ -31,11 +47,29 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
       /^(.*\/(?:split\/emi-requests|emi-plans)\/\d+)\/dues\/(\d+)\/?(?:[?#].*)?$/
     );
     if (emiMonth) {
-      return `${emiMonth[1]}?due=${emiMonth[2]}`;
+      target = `${emiMonth[1]}?due=${emiMonth[2]}`;
     }
   } catch {
     // A malformed URL is not worth crashing a cold start over; let the router
     // deal with it as it did before.
   }
-  return path;
+  if (!initial && !isLaunchSettled()) {
+    const inApp = inAppPath(target);
+    if (!takeWidgetLink(inApp)) holdDestination(inApp as Href);
+    return null;
+  }
+  return target;
+}
+
+/**
+ * The in-app path of a link: `finnri://invite/split/x`, an App Link
+ * `https://finnri.app/invite/split/x` and `/invite/split/x` are all
+ * `/invite/split/x`; the widget's `com.finnri.app://?compose=type` is
+ * `/?compose=type`. A custom scheme's "host" is the path's first segment.
+ */
+export function inAppPath(url: string): string {
+  if (url.startsWith('/')) return url;
+  const web = url.match(/^https?:\/\/[^/?#]*(.*)$/i);
+  const rest = web ? web[1] : (url.match(/^[a-z][a-z0-9+.-]*:\/\/(.*)$/i)?.[1] ?? url);
+  return rest.startsWith('/') ? rest : `/${rest}`;
 }
