@@ -1,5 +1,5 @@
 import { fireEvent, render } from '@testing-library/react-native';
-import { Animated as RNAnimated } from 'react-native';
+import { Animated as RNAnimated, StyleSheet } from 'react-native';
 
 import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
 import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
@@ -198,5 +198,39 @@ describe('SaveConfirmationToast', () => {
       <SaveConfirmationToast message="Saved with refund" anim={new RNAnimated.Value(1)} />
     );
     expect(screen.getByText('Saved with refund')).toBeTruthy();
+  });
+
+  // 9 Dec: `paddingRight: undefined` on the plain toast erased px-3's right
+  // padding (NativeWind merges style over className) and clipped "Saved".
+  const pillStyle = (screen: { getByText: (text: string) => { parent: unknown } }, text: string) => {
+    let node = screen.getByText(text) as unknown as { parent: any; props: any };
+    while (node && node.props?.accessibilityLiveRegion !== 'polite') node = node.parent;
+    return StyleSheet.flatten(node.props.style) as Record<string, unknown>;
+  };
+
+  it('leaves the class padding alone without an action', async () => {
+    const screen = await render(<SaveConfirmationToast message="Saved" anim={new RNAnimated.Value(1)} />);
+    const style = pillStyle(screen, 'Saved');
+    expect('paddingRight' in style).toBe(false);
+    expect('paddingVertical' in style).toBe(false);
+  });
+
+  it('keeps a long message inside the screen, wrapping instead of overflowing', async () => {
+    const message = 'QA Home insurance and every other long autopay name confirmed';
+    const screen = await render(<SaveConfirmationToast message={message} anim={new RNAnimated.Value(1)} />);
+    const style = pillStyle(screen, message);
+    expect(typeof style.maxWidth).toBe('number');
+    const text = screen.getByTestId('save-toast-message');
+    expect(text.props.numberOfLines).toBe(2);
+    expect(StyleSheet.flatten(text.props.style)).toEqual(expect.objectContaining({ flexShrink: 1 }));
+  });
+
+  it('tightens the padding round an Undo action', async () => {
+    const screen = await render(
+      <SaveConfirmationToast message="3 saved" anim={new RNAnimated.Value(1)} actionLabel="Undo" onAction={jest.fn()} />
+    );
+    const style = pillStyle(screen, '3 saved');
+    expect(style.paddingRight).toBe(4);
+    expect(style.paddingVertical).toBe(2);
   });
 });
