@@ -15,6 +15,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useEntitlementGate } from '@/hooks/use-entitlement-gate';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { joinedGroupRoute } from '@/lib/split-joined-group';
 import {
   acceptSplitGroupInvite,
   fetchSplitGroupInvite,
@@ -67,8 +68,11 @@ export default function SplitInviteScreen() {
     setAccepting(true);
     setError(null);
     try {
-      await acceptSplitGroupInvite(authToken, inviteToken);
-      router.replace('/(tabs)/split');
+      const joined = await acceptSplitGroupInvite(authToken, inviteToken);
+      // Straight into the group they just joined, not the Splits list: for
+      // someone who installed the app from this invite, the group is the
+      // whole reason they are here.
+      router.replace(joinedGroupRoute(joined?.group?.id));
     } catch (acceptError) {
       if (captureEntitlement(acceptError)) {
         presentUpgrade();
