@@ -1207,13 +1207,10 @@ export default function HomeScreen() {
   }, [saveUndoIds, token]);
 
   /**
-   * Autopay review (device feedback 8 Dec): each charge is answered by name,
-   * and a confirm says which one it was, so the next charge sliding up can't
-   * look like the same card coming back.
-   */
-  /**
-   * Confirms one charge for the card. It throws on failure, so the card can
-   * put itself back; the error is said here, once.
+   * Confirms one autopay charge for Home's card, and says which one it was so
+   * the next card coming forward can't look like the same one back (device
+   * feedback 8–9 Dec). It throws on failure, so the card can put itself back;
+   * the error is said here, once.
    */
   const confirmAutopay = async (item: SubscriptionOccurrence) => {
     if (!token) throw new Error('Please sign in again.');

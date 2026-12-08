@@ -216,6 +216,28 @@ describe('AutopayReviewCard', () => {
     expect(screen.getByText(/to SBI Bank/)).toBeTruthy();
   });
 
+  it('offers everything on the card as screen-reader actions', async () => {
+    const props = handlers();
+    const items = [charge(1, 'Car loan EMI', 13776), charge(2, 'Netflix', 649)];
+    const screen = await render(<AutopayReviewCard items={items} {...props} />);
+    const card = screen.getByTestId('autopay-review-1');
+    expect(card.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual([
+      'activate',
+      'confirm',
+      'fix',
+      'seeAll',
+    ]);
+    const act = (actionName: string) => fireEvent(card, 'accessibilityAction', { nativeEvent: { actionName } });
+    await act('activate');
+    await act('fix');
+    await act('seeAll');
+    await act('confirm');
+    expect(props.onOpen).toHaveBeenCalledWith(items[0]);
+    expect(props.onFix).toHaveBeenCalledWith(items[0]);
+    expect(props.onSeeAll).toHaveBeenCalledTimes(1);
+    expect(props.onConfirm).toHaveBeenCalledWith(items[0]);
+  });
+
   it('swipes right to confirm and left to fix, past a clear distance', () => {
     expect(autopaySwipeOutcome(AUTOPAY_SWIPE_COMMIT)).toBe('confirm');
     expect(autopaySwipeOutcome(-AUTOPAY_SWIPE_COMMIT)).toBe('fix');

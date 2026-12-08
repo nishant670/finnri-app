@@ -240,13 +240,20 @@ export function AutopayReviewCard({ items, onConfirm, onFix, onOpen, onSeeAll }:
             testID={`autopay-review-${top.id}`}
             accessible
             accessibilityLabel={`${title}: ${charge.name}, ${charge.amountLabel}${charge.meta ? `, ${charge.meta}` : ''}`}
+            // One focusable card for a screen reader, so everything inside it
+            // is offered as an action: grouping hides the inner controls.
             accessibilityActions={[
+              { name: 'activate', label: `Open ${charge.name}` },
               { name: 'confirm', label: 'Confirm' },
               { name: 'fix', label: 'Fix it' },
+              ...(items.length > 1 ? [{ name: 'seeAll', label: `See all ${items.length}` }] : []),
             ]}
             onAccessibilityAction={(event) => {
-              if (event.nativeEvent.actionName === 'confirm') void confirm();
-              if (event.nativeEvent.actionName === 'fix') fix();
+              const action = event.nativeEvent.actionName;
+              if (action === 'activate') onOpen(top);
+              if (action === 'confirm') void confirm();
+              if (action === 'fix') fix();
+              if (action === 'seeAll') onSeeAll();
             }}
             style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }, frontStyle]}>
             <View className="flex-row items-center gap-2">
