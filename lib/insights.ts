@@ -39,7 +39,8 @@ export type DashboardSummary = {
 
 /**
  * What left the account in the window. Investments are not spending, but the
- * money is gone today, so surplus and "over income" are measured against this.
+ * money is gone today, so the burn-rate "days left" estimate is measured
+ * against this. "Kept" is not: investments count as kept (`lib/kept.ts`).
  * An older API folded investments into `total_spent`, which then is the answer.
  */
 export const moneyOutOf = (summary: DashboardSummary) =>

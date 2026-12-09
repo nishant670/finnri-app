@@ -5,6 +5,7 @@ import type { DashboardResponse, DashboardSummary } from '@/lib/insights';
 import {
   keptFigures,
   keptLine,
+  keptSentence,
   previousMonthName,
   previousMonthRange,
   shouldFetchClosedMonth,
@@ -26,7 +27,14 @@ const dayTwo = new Date(2026, 11, 2);
 describe('keptFigures', () => {
   it('K1: counts investments as kept (income − spent) and names them', () => {
     expect(
-      keptFigures(summary({ total_income: 60000, total_spent: 35000, total_invested: 10000, money_out: 45000 }))
+      keptFigures(
+        summary({
+          total_income: 60000,
+          total_spent: 35000,
+          total_invested: 10000,
+          money_out: 45000,
+        })
+      )
     ).toEqual({ amount: 25000, pct: 42, invested: 10000, over: false });
   });
 
@@ -43,6 +51,12 @@ describe('keptFigures', () => {
     });
   });
 
+  it('a few paise over income reads ₹0 kept, never -₹0', () => {
+    const figures = keptFigures(summary({ total_income: 100, total_spent: 100.4 }));
+    expect(figures).toMatchObject({ amount: 0, pct: 0, over: false });
+    expect(Object.is(figures?.amount, -0)).toBe(false);
+  });
+
   it('rounds to the rupee and the whole percent; zero kept is 0%', () => {
     expect(keptFigures(summary({ total_income: 30000, total_spent: 30000 }))).toMatchObject({
       amount: 0,
@@ -54,7 +68,9 @@ describe('keptFigures', () => {
 
 describe('keptLine', () => {
   it('mid-month shows the month so far', () => {
-    expect(keptLine(summary({ total_income: 50000, total_spent: 20000 }), { today: midMonth })).toMatchObject({
+    expect(
+      keptLine(summary({ total_income: 50000, total_spent: 20000 }), { today: midMonth })
+    ).toMatchObject({
       kind: 'month',
       amount: 30000,
       pct: 60,
@@ -86,9 +102,9 @@ describe('keptLine', () => {
   });
 
   it('falls back to the prompt when last month had no income either', () => {
-    expect(keptLine(summary({}), { today: dayTwo, previous: summary({ total_spent: 100 }) }).kind).toBe(
-      'no_income'
-    );
+    expect(
+      keptLine(summary({}), { today: dayTwo, previous: summary({ total_spent: 100 }) }).kind
+    ).toBe('no_income');
   });
 });
 
@@ -101,8 +117,35 @@ describe('closed-month fetch', () => {
 
   it('names last calendar month, across a year end', () => {
     expect(previousMonthRange(dayTwo)).toEqual({ start: '2026-11-01', end: '2026-11-30' });
-    expect(previousMonthRange(new Date(2027, 0, 1))).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    expect(previousMonthRange(new Date(2027, 0, 1))).toEqual({
+      start: '2026-12-01',
+      end: '2026-12-31',
+    });
     expect(previousMonthName(new Date(2027, 0, 1))).toBe('December');
+  });
+
+  it('ends February on the 28th, or the 29th in a leap year', () => {
+    expect(previousMonthRange(new Date(2027, 2, 2)).end).toBe('2027-02-28');
+    expect(previousMonthRange(new Date(2028, 2, 2)).end).toBe('2028-02-29');
+  });
+});
+
+describe('keptSentence (screen readers)', () => {
+  it('reads each state as one sentence', () => {
+    expect(keptSentence({ kind: 'no_income' })).toBe('Log your salary to see what you kept.');
+    expect(
+      keptSentence({ kind: 'month', amount: 25000, pct: 42, invested: 10000, over: false })
+    ).toMatch(/^Kept so far ₹25,000, 42% of your income\. ₹10,000 of it invested\.$/);
+    expect(
+      keptSentence({
+        kind: 'closed_month',
+        month: 'November',
+        amount: 4200,
+        pct: null,
+        invested: 0,
+        over: true,
+      })
+    ).toBe('Over income by ₹4,200 in November.');
   });
 });
 
@@ -157,6 +200,37 @@ describe('MonthStrip kept line', () => {
     );
     expect(screen.getByText(/Over income by/)).toBeTruthy();
     expect(screen.queryByText(/% of your income/)).toBeNull();
+  });
+
+  it('K4: on the 1st with nothing logged yet, last month still shows', async () => {
+    const screen = await render(
+      <MonthStrip
+        dashboard={dashboard({ transaction_count: 0 })}
+        previousSummary={summary({ total_income: 60000, total_spent: 35000 })}
+        loading={false}
+        onPress={jest.fn()}
+        today={new Date(2026, 11, 1)}
+      />
+    );
+    expect(screen.getByText(/Nothing logged in/)).toBeTruthy();
+    expect(screen.getByText(/You kept/)).toBeTruthy();
+  });
+
+  it('puts the kept line in the card label and offers Add income as an action', async () => {
+    const onAddIncome = jest.fn();
+    const screen = await render(
+      <MonthStrip
+        dashboard={dashboard({ total_spent: 4000 })}
+        loading={false}
+        onPress={jest.fn()}
+        onAddIncome={onAddIncome}
+        today={midMonth}
+      />
+    );
+    const card = screen.getByLabelText(/Log your salary to see what you kept\. Open insights\./);
+    expect(card.props.accessibilityActions).toEqual([{ name: 'addIncome', label: 'Add income' }]);
+    fireEvent(card, 'accessibilityAction', { nativeEvent: { actionName: 'addIncome' } });
+    expect(onAddIncome).toHaveBeenCalledTimes(1);
   });
 
   it('K4: "You kept ₹X in November" on day 2', async () => {

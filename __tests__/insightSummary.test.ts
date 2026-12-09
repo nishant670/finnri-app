@@ -104,7 +104,7 @@ describe('getPeriodPulse', () => {
     ).toBe('No income recorded');
   });
 
-  it('counts investments as money out', () => {
+  it('counts investments as kept, not as spending (B1, K1)', () => {
     const pulse = getPeriodPulse(
       summary({
         transaction_count: 2,
@@ -114,7 +114,7 @@ describe('getPeriodPulse', () => {
       }),
       0
     );
-    expect(pulse.label).toBe('Spending ahead of income');
+    expect(pulse.label).not.toBe('Spending ahead of income');
   });
 
   it('is on track when income exceeds what left', () => {

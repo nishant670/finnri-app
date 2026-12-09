@@ -628,8 +628,12 @@ export default function HomeScreen() {
    * Failures are swallowed. This is a secondary widget on the primary screen —
    * it renders nothing rather than putting an error where money should be.
    */
+  /** Only the latest month-strip load may set its state (two can overlap). */
+  const monthLoadSeq = useRef(0);
   const fetchMonthSummary = useCallback(
     async (silent = false) => {
+      const seq = ++monthLoadSeq.current;
+      const isLatest = () => seq === monthLoadSeq.current;
       if (!token) {
         setMonthDashboard(null);
         setIsMonthLoading(false);
@@ -638,24 +642,27 @@ export default function HomeScreen() {
       if (!silent) setIsMonthLoading(true);
       try {
         const dashboard = await fetchDashboard(token);
+        if (!isLatest()) return;
         setMonthDashboard(dashboard);
         // Only in the first days of a month with no income logged yet: the
         // month just closed leads the kept line until then.
         if (shouldFetchClosedMonth(dashboard.summary)) {
           const { start, end } = previousMonthRange();
           try {
-            setClosedMonthSummary((await fetchDashboard(token, start, end)).summary);
+            const closed = (await fetchDashboard(token, start, end)).summary;
+            if (isLatest()) setClosedMonthSummary(closed);
           } catch {
-            setClosedMonthSummary(null);
+            if (isLatest()) setClosedMonthSummary(null);
           }
         } else {
           setClosedMonthSummary(null);
         }
       } catch {
+        if (!isLatest()) return;
         setMonthDashboard(null);
         setClosedMonthSummary(null);
       } finally {
-        setIsMonthLoading(false);
+        if (isLatest()) setIsMonthLoading(false);
       }
     },
     [token]

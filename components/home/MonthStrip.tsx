@@ -11,7 +11,7 @@ import {
   type DashboardResponse,
   type DashboardSummary,
 } from '@/lib/insights';
-import { keptLine, type KeptLine } from '@/lib/kept';
+import { keptLine, keptSentence, type KeptLine } from '@/lib/kept';
 import { formatMoney } from '@/lib/money';
 
 /**
@@ -68,6 +68,7 @@ export function MonthStrip({
   if (!dashboard && !loading) return <View style={styles.gapOnly} />;
 
   const month = monthLabel(dashboard?.period?.start);
+  const kept = dashboard ? keptLine(dashboard.summary, { today, previous: previousSummary }) : null;
 
   /**
    * A month with nothing in it is a line, not a panel.
@@ -82,9 +83,18 @@ export function MonthStrip({
    */
   if (dashboard && dashboard.summary.transaction_count === 0) {
     return (
-      <ThemedText tone="muted" style={styles.emptyLine}>
-        Nothing logged in {month} yet — your first expense starts the story.
-      </ThemedText>
+      <>
+        <ThemedText tone="muted" style={styles.emptyLine}>
+          Nothing logged in {month} yet — your first expense starts the story.
+        </ThemedText>
+        {/* The 1st of the month is when "You kept ₹X in November" matters
+            most, and nothing has been logged yet (B1, K4). */}
+        {kept?.kind === 'closed_month' ? (
+          <View style={styles.closedOnEmpty}>
+            <KeptRow kept={kept} />
+          </View>
+        ) : null}
+      </>
     );
   }
 
@@ -115,7 +125,6 @@ export function MonthStrip({
           : 'trending-neutral';
     const topCategory = topCategories?.[0];
     const categoryIcon = topCategory ? categoryVisual(topCategory.category) : null;
-    const kept = keptLine(summary, { today, previous: previousSummary });
 
     return (
       <>
@@ -126,7 +135,7 @@ export function MonthStrip({
           {formatMoney(summary.total_spent)}
         </ThemedText>
 
-        <KeptRow kept={kept} onAddIncome={onAddIncome} />
+        {kept ? <KeptRow kept={kept} onAddIncome={onAddIncome} /> : null}
 
         <View style={styles.factRow}>
           {summary.spend_change_comparable ? (
@@ -168,7 +177,19 @@ export function MonthStrip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${month} so far. Open insights.`}
+      accessibilityLabel={`${month} so far.${
+        dashboard ? ` Spent ${formatMoney(dashboard.summary.total_spent)}.` : ''
+      }${kept ? ` ${keptSentence(kept)}` : ''} Open insights.`}
+      // The card is one button, so its inner "Add income" is offered as an
+      // action to screen readers instead of a control they can't reach.
+      accessibilityActions={
+        kept?.kind === 'no_income' && onAddIncome
+          ? [{ name: 'addIncome', label: 'Add income' }]
+          : undefined
+      }
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'addIncome') onAddIncome?.();
+      }}
       onPress={onPress}
       style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
       <View style={styles.titleRow}>
@@ -301,6 +322,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
+  },
+  closedOnEmpty: {
+    marginTop: -8,
+    marginBottom: 14,
+    marginHorizontal: 16,
   },
   /** Lines up under the text of the row above, past its 16px icon and gap. */
   subLine: {

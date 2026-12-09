@@ -1,4 +1,5 @@
 import type { DashboardSummary } from './insights';
+import { formatMoney } from './money';
 
 /**
  * "Kept so far" (B1, ../docs/kept-this-month/PLAN_2026-12-09.md): what the
@@ -34,7 +35,8 @@ export const CLOSED_MONTH_DAYS = 3;
 export const keptFigures = (summary: DashboardSummary): KeptFigures | null => {
   const income = summary.total_income ?? 0;
   if (!(income > 0)) return null;
-  const kept = Math.round(income - (summary.total_spent ?? 0));
+  // `|| 0` turns a rounded -0 (spent a few paise over) into a plain ₹0.
+  const kept = Math.round(income - (summary.total_spent ?? 0)) || 0;
   const invested = Math.max(0, Math.round(summary.total_invested ?? 0));
   if (kept < 0) return { amount: -kept, pct: null, invested, over: true };
   return { amount: kept, pct: Math.round((kept / income) * 100), invested, over: false };
@@ -64,6 +66,17 @@ export const keptLine = (
   }
 
   return figures ? { kind: 'month', ...figures } : { kind: 'no_income' };
+};
+
+/** The line as one plain sentence, for screen readers (the strip is one button). */
+export const keptSentence = (line: KeptLine) => {
+  if (line.kind === 'no_income') return 'Log your salary to see what you kept.';
+  const month = line.kind === 'closed_month' ? ` in ${line.month}` : '';
+  if (line.over) return `Over income by ${formatMoney(line.amount)}${month}.`;
+  const invested = line.invested > 0 ? ` ${formatMoney(line.invested)} of it invested.` : '';
+  return line.kind === 'closed_month'
+    ? `You kept ${formatMoney(line.amount)}${month}, ${line.pct}% of your income.${invested}`
+    : `Kept so far ${formatMoney(line.amount)}, ${line.pct}% of your income.${invested}`;
 };
 
 /** Last month is needed only early in a month that has no income yet. */
