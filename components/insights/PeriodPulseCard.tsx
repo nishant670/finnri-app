@@ -4,7 +4,8 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { CountUpMoney } from '@/components/ui/CountUpMoney';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { DashboardResponse, moneyOutOf } from '@/lib/insights';
+import { DashboardResponse } from '@/lib/insights';
+import { keptFigures } from '@/lib/kept';
 import { getBurnRateCopy, getPeriodPulse } from '@/lib/insight-summary';
 import {
   Eyebrow,
@@ -28,7 +29,9 @@ export function PeriodPulseCard({
 }) {
   const { colors } = useThemeTokens();
   const pulse = getPeriodPulse(dashboard, reviewCount);
-  const surplus = dashboard.summary.total_income - moneyOutOf(dashboard.summary);
+  // Kept = income − spent, investments counted as kept (B1, K1). With no
+  // income logged there is no figure: missing income is not overspending (K2).
+  const kept = keptFigures(dashboard.summary);
   const invested = dashboard.summary.total_invested ?? 0;
 
   const metrics = [
@@ -36,8 +39,8 @@ export function PeriodPulseCard({
     { label: 'Spent', value: <PulseValue amount={dashboard.summary.total_spent} /> },
     ...(invested > 0 ? [{ label: 'Invested', value: <PulseValue amount={invested} /> }] : []),
     {
-      label: surplus >= 0 ? 'Surplus' : 'Over income',
-      value: <PulseValue amount={Math.abs(surplus)} />,
+      label: kept?.over ? 'Over income' : 'Kept',
+      value: kept ? <PulseValue amount={kept.amount} /> : <NoIncomeValue />,
     },
     { label: 'Daily avg', value: <PulseValue amount={dashboard.summary.daily_average} /> },
   ];
@@ -73,11 +76,24 @@ export function PeriodPulseCard({
 
       <View style={styles.foot}>
         <ThemedText tone="muted" style={[insightText.caption, styles.footText]}>
-          The more you log, the sharper these get.
+          Based on what you logged. Kept is income minus spending; investments count as kept.
         </ThemedText>
         <Tag label={`L${insightLevel}/4`} color={colors.text} background={colors.track} />
       </View>
     </InsightCard>
+  );
+}
+
+/** Kept needs income logged in the period; until then it is a dash, not ₹0. */
+function NoIncomeValue() {
+  const { colors } = useThemeTokens();
+  return (
+    <ThemedText
+      accessibilityLabel="No income logged"
+      numberOfLines={1}
+      style={[metricValueStyle, { color: colors.muted }]}>
+      —
+    </ThemedText>
   );
 }
 

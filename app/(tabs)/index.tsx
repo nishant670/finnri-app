@@ -103,7 +103,8 @@ import {
   type SplitGroup,
 } from '@/lib/splits';
 import { resolveSplitDraft } from '@/lib/split-draft';
-import { fetchDashboard, type DashboardResponse } from '@/lib/insights';
+import { fetchDashboard, type DashboardResponse, type DashboardSummary } from '@/lib/insights';
+import { previousMonthRange, shouldFetchClosedMonth } from '@/lib/kept';
 import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
@@ -351,6 +352,8 @@ export default function HomeScreen() {
   const [entriesError, setEntriesError] = useState<string | null>(null);
   const [monthDashboard, setMonthDashboard] = useState<DashboardResponse | null>(null);
   const [isMonthLoading, setIsMonthLoading] = useState(true);
+  /** Last month's figures for "You kept ₹X in November" (B1, K4); usually null. */
+  const [closedMonthSummary, setClosedMonthSummary] = useState<DashboardSummary | null>(null);
   // Measured, not assumed: the pinned block's two halves tell the feed how far
   // to pad itself, and the capture card's height changes with its state.
   const [pinnedTopHeight, setPinnedTopHeight] = useState(0);
@@ -636,8 +639,21 @@ export default function HomeScreen() {
       try {
         const dashboard = await fetchDashboard(token);
         setMonthDashboard(dashboard);
+        // Only in the first days of a month with no income logged yet: the
+        // month just closed leads the kept line until then.
+        if (shouldFetchClosedMonth(dashboard.summary)) {
+          const { start, end } = previousMonthRange();
+          try {
+            setClosedMonthSummary((await fetchDashboard(token, start, end)).summary);
+          } catch {
+            setClosedMonthSummary(null);
+          }
+        } else {
+          setClosedMonthSummary(null);
+        }
       } catch {
         setMonthDashboard(null);
+        setClosedMonthSummary(null);
       } finally {
         setIsMonthLoading(false);
       }
@@ -1286,6 +1302,18 @@ export default function HomeScreen() {
     setIsBlankEntry(true);
     setIsEditOpen(true);
   }, [createBlankForm]);
+
+  /** "Log your salary to see what you kept" (B1, K2): the same form, as income. */
+  const handleOpenIncomeEntry = useCallback(() => {
+    handleOpenManualEntry();
+    setForm({
+      ...createBlankForm(),
+      type: 'Income',
+      // The prompt asks for the salary, so the form starts there.
+      category: 'Salary',
+      tag: 'General',
+    });
+  }, [createBlankForm, handleOpenManualEntry]);
 
   useEffect(() => {
     if (
@@ -2218,6 +2246,8 @@ export default function HomeScreen() {
             <MonthStrip
               dashboard={monthDashboard}
               loading={isMonthLoading}
+              previousSummary={closedMonthSummary}
+              onAddIncome={handleOpenIncomeEntry}
               onPress={() =>
                 router.push({ pathname: '/(tabs)/insight', params: { period: 'this_month' } })
               }

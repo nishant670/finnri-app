@@ -1,0 +1,87 @@
+import type { DashboardSummary } from './insights';
+
+/**
+ * "Kept so far" (B1, ../docs/kept-this-month/PLAN_2026-12-09.md): what the
+ * user kept out of the income they logged. Rules only, no AI.
+ *
+ * - K1: investments count as kept, so kept = income − spent. `total_spent`
+ *   already leaves SIPs and Investment-tagged entries out; they are shown as
+ *   "₹X of it invested" instead.
+ * - K2: with no income logged there is no number at all, only a prompt to log
+ *   it. A negative "kept" made of missing income would be false.
+ * - K3: the percentage is of all income logged, never "of your salary".
+ * - K6: spending past income reads "Over income by ₹X", with no percentage.
+ */
+export type KeptFigures = {
+  /** Rupees kept, rounded; never negative (see `over`). */
+  amount: number;
+  /** Whole percent of income logged; null when over income. */
+  pct: number | null;
+  /** Rupees invested in the window, rounded; 0 when none. */
+  invested: number;
+  over: boolean;
+};
+
+export type KeptLine =
+  | { kind: 'no_income' }
+  | ({ kind: 'month' } & KeptFigures)
+  /** The month just closed, shown in the first days of the next one (K4). */
+  | ({ kind: 'closed_month'; month: string } & KeptFigures);
+
+/** For how many days of a new month Home still shows the month just closed. */
+export const CLOSED_MONTH_DAYS = 3;
+
+export const keptFigures = (summary: DashboardSummary): KeptFigures | null => {
+  const income = summary.total_income ?? 0;
+  if (!(income > 0)) return null;
+  const kept = Math.round(income - (summary.total_spent ?? 0));
+  const invested = Math.max(0, Math.round(summary.total_invested ?? 0));
+  if (kept < 0) return { amount: -kept, pct: null, invested, over: true };
+  return { amount: kept, pct: Math.round((kept / income) * 100), invested, over: false };
+};
+
+/**
+ * What the Home line says. `previous` is last calendar month's summary, which
+ * Home fetches only when `shouldFetchClosedMonth` says so.
+ */
+export const keptLine = (
+  current: DashboardSummary,
+  options: { today?: Date; previous?: DashboardSummary | null; previousMonth?: string } = {}
+): KeptLine => {
+  const today = options.today ?? new Date();
+  const figures = keptFigures(current);
+
+  // The closed month leads until the first income of the new month lands.
+  if (!figures && today.getDate() <= CLOSED_MONTH_DAYS && options.previous) {
+    const closed = keptFigures(options.previous);
+    if (closed) {
+      return {
+        kind: 'closed_month',
+        month: options.previousMonth ?? previousMonthName(today),
+        ...closed,
+      };
+    }
+  }
+
+  return figures ? { kind: 'month', ...figures } : { kind: 'no_income' };
+};
+
+/** Last month is needed only early in a month that has no income yet. */
+export const shouldFetchClosedMonth = (current: DashboardSummary, today = new Date()) =>
+  today.getDate() <= CLOSED_MONTH_DAYS && !((current.total_income ?? 0) > 0);
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/** First and last day of the calendar month before `today`, as YYYY-MM-DD. */
+export const previousMonthRange = (today = new Date()) => {
+  const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const end = new Date(today.getFullYear(), today.getMonth(), 0);
+  const iso = (date: Date) =>
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return { start: iso(start), end: iso(end) };
+};
+
+export const previousMonthName = (today = new Date()) =>
+  new Date(today.getFullYear(), today.getMonth() - 1, 1).toLocaleString('en-US', {
+    month: 'long',
+  });
