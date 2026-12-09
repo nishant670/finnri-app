@@ -38,7 +38,8 @@ export const upiPayUrl = ({
   note?: string;
 }) => {
   const params = [
-    `pa=${encodeURIComponent(normalizeUpiId(upiId))}`,
+    // '@' stays as is: some UPI apps don't read pa=name%40bank.
+    `pa=${encodeURIComponent(normalizeUpiId(upiId)).replace(/%40/g, '@')}`,
     ...(payeeName?.trim() ? [`pn=${encodeURIComponent(payeeName.trim())}`] : []),
     `am=${Math.max(0, amount).toFixed(2)}`,
     'cu=INR',

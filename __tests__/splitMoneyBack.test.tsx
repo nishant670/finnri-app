@@ -41,7 +41,7 @@ describe('UPI helpers', () => {
 
   it('builds a pay link with payee, amount and note', () => {
     expect(upiPayUrl({ upiId: 'Rahul@YBL', payeeName: 'Rahul S', amount: 1500 })).toBe(
-      'upi://pay?pa=rahul%40ybl&pn=Rahul%20S&am=1500.00&cu=INR&tn=Finnri%3A%20shared%20expenses'
+      'upi://pay?pa=rahul@ybl&pn=Rahul%20S&am=1500.00&cu=INR&tn=Finnri%3A%20shared%20expenses'
     );
   });
 
@@ -196,7 +196,7 @@ describe('Settle up by UPI (S1)', () => {
       fireEvent.press(screen.getByTestId('settle-pay-by-upi'));
     });
     expect(open).toHaveBeenCalledWith(
-      expect.stringMatching(/^upi:\/\/pay\?pa=asha%40ybl&pn=Asha&am=1200\.00/)
+      expect.stringMatching(/^upi:\/\/pay\?pa=asha@ybl&pn=Asha&am=1200\.00/)
     );
     expect(onChangePaymentMode).toHaveBeenCalledWith('upi');
     expect(onSave).not.toHaveBeenCalled();
