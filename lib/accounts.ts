@@ -455,9 +455,16 @@ export const accountForParsedDraft = (
   return clearWinner(matchAccountsToHint({ accountHint: draft.merchant }, wallets));
 };
 
-/** The payment mode an account is used through, e.g. a wallet's "Wallets". */
+/**
+ * The payment mode an account is used through, e.g. a wallet's "Wallets".
+ *
+ * A debit card draws from a bank balance, so it is paid through Bank Account —
+ * the API's own account→mode contract. It has no entry in the defaults above
+ * (nobody creates a debit card from a mode), so it is named here.
+ */
 export const paymentModeForAccountType = (type?: string | null): string | null => {
   const accountType = normalizeAccountType(type);
+  if (accountType === 'debit_card') return 'Bank Account';
   return (
     Object.entries(paymentModeAccountDefaults).find(([, value]) => value.type === accountType)?.[0] ??
     null
