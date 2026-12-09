@@ -126,7 +126,8 @@ export function BudgetsPanel({ embedded = false, startAdding = false }: MoneyPan
   }, []);
 
   useEffect(() => {
-    if (source !== 'insight' || editing || routePrefillConsumed) return;
+    // Insights and the first-week recap (B3) open the form on a category.
+    if ((source !== 'insight' && source !== 'first_week') || editing || routePrefillConsumed) return;
     if (budgetId && budgets.length > 0) {
       const matchedBudget = budgets.find((budget) => String(budget.id) === budgetId);
       if (matchedBudget) {
