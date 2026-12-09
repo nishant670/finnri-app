@@ -58,7 +58,9 @@ describe('The Home card', () => {
       title: 'Your first leak',
       body: 'Based on what you logged: Food is 31% of your spending.',
     });
-    expect(firstWeekCard(week({ leak: null }))?.title).toBe('Your first leak is almost ready');
+    expect(firstWeekCard(week({ leak: null, entries: 2 }))?.title).toBe('Your first leak is almost ready');
+    // Logged 3 already, nothing stands out: no card asking for more.
+    expect(firstWeekCard(week({ leak: null, entries: 5 }))).toBeNull();
   });
 
   it('stealth mode keeps figures and names off Home', () => {

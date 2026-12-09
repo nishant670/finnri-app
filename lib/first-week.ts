@@ -79,6 +79,9 @@ export const firstWeekCard = (
   if (!week?.active) return null;
   if (week.step === 'day3') {
     if (!week.leak) {
+      // Logged enough but nothing stands out yet: no card, rather than asking
+      // for entries they already made.
+      if (week.entries >= week.target) return null;
       return {
         title: 'Your first leak is almost ready',
         body: 'Log 3 things you spent to see where your money goes.',
