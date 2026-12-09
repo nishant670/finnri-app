@@ -82,6 +82,7 @@
         }
       ],
       "./plugins/withFinnriAndroidCapture",
+      "./plugins/withR8FullOptimization",
       "./plugins/withOptionalPortraitScreen",
       [
         "expo-splash-screen",
