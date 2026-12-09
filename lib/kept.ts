@@ -19,7 +19,7 @@ import { formatMoney } from './money';
 export type KeptFigures = {
   /** Rupees kept, rounded; never negative (see `over`). */
   amount: number;
-  /** Whole percent of income logged; null when over income. */
+  /** Whole percent of income logged, at most 100; null when over income. */
   pct: number | null;
   /** Rupees invested in the window, rounded; 0 when none. */
   invested: number;
@@ -47,7 +47,9 @@ export const keptFigures = (summary: DashboardSummary): KeptFigures | null => {
   const kept = Math.round(income - (summary.total_spent ?? 0)) || 0;
   const invested = Math.max(0, Math.round(summary.total_invested ?? 0));
   if (kept < 0) return { amount: -kept, pct: null, invested, over: true };
-  return { amount: kept, pct: Math.round((kept / earned) * 100), invested, over: false };
+  // Capped: `kept` counts refunds and cashback that `earned` leaves out, so
+  // a refund in a month of little spending would read "102% of your income".
+  return { amount: kept, pct: Math.min(100, Math.round((kept / earned) * 100)), invested, over: false };
 };
 
 /**

@@ -84,6 +84,17 @@ describe('earned income (refunds and statement credits are not a salary)', () =>
     ).toEqual({ amount: 26000, pct: 52, invested: 0, over: false });
   });
 
+  it('never reads more than 100% when refunds push kept past earned income', () => {
+    // Salary ₹50,000, a ₹2,000 refund, ₹1,000 spent: kept is ₹51,000 of ₹50,000 earned.
+    expect(
+      keptFigures(summary({ total_income: 52000, total_earned: 50000, total_spent: 1000 }))
+    ).toMatchObject({ amount: 51000, pct: 100, over: false });
+    // A small earned income beside a large refund.
+    expect(
+      keptFigures(summary({ total_income: 7500, total_earned: 1000, total_spent: 500 }))
+    ).toMatchObject({ amount: 7000, pct: 100, over: false });
+  });
+
   it('falls back to total_income on APIs without total_earned', () => {
     const older = summary({ total_income: 40000, total_spent: 10000 });
     expect(earnedIncome(older)).toBe(40000);

@@ -61,7 +61,8 @@ export function FriendDetailModal({
 }) {
   const theme = useThemeTokens().colors;
   const listBottom = useBottomInset(132);
-  const remindFriend = useRemindFriend();
+  // "Add UPI ID" opens the profile, which would otherwise open under this sheet.
+  const remindFriend = useRemindFriend({ beforeNavigate: onClose });
   const summaryRef = useRef<FriendDetailSummary | null>(liveSummary);
   if (liveSummary) summaryRef.current = liveSummary;
   const summary = summaryRef.current;
