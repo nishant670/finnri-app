@@ -11,6 +11,9 @@ import { formatMoney } from './money';
  * - K2: with no income logged there is no number at all, only a prompt to log
  *   it. A negative "kept" made of missing income would be false.
  * - K3: the percentage is of all income logged, never "of your salary".
+ * - K2 and K3 read *earned* income (`total_earned`): refunds and card-statement
+ *   cashback are stored as income, and a ₹300 cashback is not a salary. The
+ *   kept amount still uses `total_income`, since that money did come in.
  * - K6: spending past income reads "Over income by ₹X", with no percentage.
  */
 export type KeptFigures = {
@@ -32,14 +35,19 @@ export type KeptLine =
 /** For how many days of a new month Home still shows the month just closed. */
 export const CLOSED_MONTH_DAYS = 3;
 
+/** Income earned in the window; falls back to all income on older APIs. */
+export const earnedIncome = (summary: DashboardSummary) =>
+  summary.total_earned ?? summary.total_income ?? 0;
+
 export const keptFigures = (summary: DashboardSummary): KeptFigures | null => {
+  const earned = earnedIncome(summary);
+  if (!(earned > 0)) return null;
   const income = summary.total_income ?? 0;
-  if (!(income > 0)) return null;
   // `|| 0` turns a rounded -0 (spent a few paise over) into a plain ₹0.
   const kept = Math.round(income - (summary.total_spent ?? 0)) || 0;
   const invested = Math.max(0, Math.round(summary.total_invested ?? 0));
   if (kept < 0) return { amount: -kept, pct: null, invested, over: true };
-  return { amount: kept, pct: Math.round((kept / income) * 100), invested, over: false };
+  return { amount: kept, pct: Math.round((kept / earned) * 100), invested, over: false };
 };
 
 /**
@@ -81,7 +89,7 @@ export const keptSentence = (line: KeptLine) => {
 
 /** Last month is needed only early in a month that has no income yet. */
 export const shouldFetchClosedMonth = (current: DashboardSummary, today = new Date()) =>
-  today.getDate() <= CLOSED_MONTH_DAYS && !((current.total_income ?? 0) > 0);
+  today.getDate() <= CLOSED_MONTH_DAYS && !(earnedIncome(current) > 0);
 
 const pad = (value: number) => String(value).padStart(2, '0');
 

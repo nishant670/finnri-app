@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { MonthStrip } from '@/components/home/MonthStrip';
 import type { DashboardResponse, DashboardSummary } from '@/lib/insights';
 import {
+  earnedIncome,
   keptFigures,
   keptLine,
   keptSentence,
@@ -63,6 +64,52 @@ describe('keptFigures', () => {
       pct: 0,
       over: false,
     });
+  });
+});
+
+describe('earned income (refunds and statement credits are not a salary)', () => {
+  it('K2: a ₹300 cashback with no salary prompts for salary, not "over by ₹19,700"', () => {
+    const cashbackOnly = summary({ total_income: 300, total_earned: 0, total_spent: 20000 });
+    expect(keptFigures(cashbackOnly)).toBeNull();
+    expect(keptLine(cashbackOnly, { today: midMonth })).toEqual({ kind: 'no_income' });
+    expect(keptSentence(keptLine(cashbackOnly, { today: midMonth }))).toBe(
+      'Log your salary to see what you kept.'
+    );
+  });
+
+  it('K1: the kept amount still counts refunds; K3: the % is of earned income', () => {
+    // ₹50,000 salary + ₹2,000 refund − ₹26,000 spent = ₹26,000 kept, 52% of ₹50,000.
+    expect(
+      keptFigures(summary({ total_income: 52000, total_earned: 50000, total_spent: 26000 }))
+    ).toEqual({ amount: 26000, pct: 52, invested: 0, over: false });
+  });
+
+  it('falls back to total_income on APIs without total_earned', () => {
+    const older = summary({ total_income: 40000, total_spent: 10000 });
+    expect(earnedIncome(older)).toBe(40000);
+    expect(keptFigures(older)).toMatchObject({ amount: 30000, pct: 75 });
+  });
+
+  it('reads total_earned when present, even at 0', () => {
+    expect(earnedIncome(summary({ total_income: 500, total_earned: 0 }))).toBe(0);
+  });
+
+  it('still fetches last month early on when only refunds came in', () => {
+    expect(shouldFetchClosedMonth(summary({ total_income: 800, total_earned: 0 }), dayTwo)).toBe(
+      true
+    );
+    expect(shouldFetchClosedMonth(summary({ total_income: 800, total_earned: 1 }), dayTwo)).toBe(
+      false
+    );
+  });
+
+  it('a closed month leads over a new month that only has a refund', () => {
+    const line = keptLine(summary({ total_income: 800, total_earned: 0 }), {
+      today: dayTwo,
+      previous: summary({ total_income: 60000, total_earned: 60000, total_spent: 45000 }),
+      previousMonth: 'November',
+    });
+    expect(line).toMatchObject({ kind: 'closed_month', month: 'November', amount: 15000, pct: 25 });
   });
 });
 

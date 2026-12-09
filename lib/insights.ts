@@ -4,6 +4,12 @@ import { API_BASE_URL, type ApiEntry } from './transactions';
 export type DashboardSummary = {
     total_spent: number;
     total_income: number;
+    /**
+     * `total_income` without refunds received and card-statement credits
+     * (cashback, reversals): money earned, not money that came back. Absent
+     * on APIs older than finnri-api#148.
+     */
+    total_earned?: number;
     daily_average: number;
     transaction_count: number;
     lifetime_transaction_count?: number;
