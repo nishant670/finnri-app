@@ -324,9 +324,15 @@ export const filterVisibleGroups = ({
 }) => {
   return groupSummaries.filter((summary) => {
     const matchesSearch = groupMatchesSearch(summary, normalizedSearch);
+    // Kept on the open list while it is still being set up: a group with no
+    // expenses yet, or one with expenses that nobody has joined to share. The
+    // second is not settled up, it is waiting, and hiding it as settled made a
+    // freshly filled group vanish from the list.
     const isNewEmptyGroup = summary.billCount === 0 && summary.netBalance === 0;
+    const isWaitingForPeople =
+      summary.netBalance === 0 && !summary.roster.some((person) => !person.isViewer);
     const matchesBalance =
-      balanceFilter === 'open' && isNewEmptyGroup
+      balanceFilter === 'open' && (isNewEmptyGroup || isWaitingForPeople)
         ? true
         : matchesBalanceFilter(balanceFilter, summary.netBalance);
     return matchesSearch && matchesBalance;

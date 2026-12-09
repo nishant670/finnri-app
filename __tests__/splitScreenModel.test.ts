@@ -444,12 +444,13 @@ describe('matchesBalanceFilter', () => {
 });
 
 describe('visible filters', () => {
-  const summary = (name: string, net: number, billCount: number) =>
+  const others = [{ slot: '3', name: 'Riya', isViewer: false }];
+  const summary = (name: string, net: number, billCount: number, roster: unknown[] = others) =>
     ({
       group: { id: name.length, name },
       netBalance: net,
       billCount,
-      roster: [],
+      roster,
       memberIds: [],
     }) as unknown as SplitGroupSummary;
 
@@ -466,6 +467,19 @@ describe('visible filters', () => {
     expect(names('open')).toEqual(['Fresh', 'Owed']);
     expect(names('all')).toEqual(['Fresh', 'Settled', 'Owed']);
     expect(names('owed_to_me')).toEqual(['Owed']);
+  });
+
+  it('keeps a group nobody has joined under "open" even once it has expenses', () => {
+    // Its expenses wait for people to join; it is not settled up.
+    const waiting = summary('Waiting', 0, 2, [{ slot: 'owner', name: 'You', isViewer: true }]);
+    const settled = summary('Settled', 0, 3);
+    expect(
+      filterVisibleGroups({
+        groupSummaries: [waiting, settled],
+        normalizedSearch: '',
+        balanceFilter: 'open',
+      }).map((s) => s.group.name)
+    ).toEqual(['Waiting']);
   });
 
   it('filters friends by name, phone or email and by balance', () => {

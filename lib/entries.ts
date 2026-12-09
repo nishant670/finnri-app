@@ -50,6 +50,8 @@ export type EntryMutationPayload = {
     group_id?: number | null;
     group_name?: string;
     notes?: string;
+    /** Split equally with everyone in the group, including people who join; the server works out the shares. */
+    split_with_group?: boolean;
     participants: Array<{
       friend_id?: number;
       friend?: {

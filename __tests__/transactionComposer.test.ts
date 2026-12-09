@@ -122,6 +122,27 @@ it('uses the same complete mapping for Home and an entry-backed split, including
   expect(payload.refund_reminder_at).toBeTruthy();
 });
 
+it('splits with the group, sending no shares, for a group its owner is alone in', async () => {
+  // The server divides it over whoever joins; any stale shares in the form
+  // must not reach it.
+  const payload = await buildTransactionPayload('token', form({ splitWithGroup: true }));
+  expect(payload.split).toEqual({
+    group_id: 9,
+    notes: 'Group dinner',
+    split_with_group: true,
+    participants: [],
+  });
+});
+
+it('splits with named friends when there is no group to split with', async () => {
+  const payload = await buildTransactionPayload(
+    'token',
+    form({ splitWithGroup: true, splitGroupId: null })
+  );
+  expect(payload.split).not.toHaveProperty('split_with_group');
+  expect(payload.split?.participants).toHaveLength(1);
+});
+
 it('does not create a transaction if the receipt upload fails', async () => {
   jest.mocked(resolveAttachmentForSave).mockRejectedValueOnce(new Error('Upload failed'));
   await expect(

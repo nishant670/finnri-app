@@ -158,6 +158,12 @@ export type EntryForm = {
   splitGroupId: number | null;
   splitGroupName: string;
   splitParticipants: SplitParticipantForm[];
+  /**
+   * Split equally with everybody in `splitGroupId`, including people who join
+   * later; the server works out the shares, so `splitParticipants` is unused.
+   * Only the split screen sets it, for a group its owner is alone in.
+   */
+  splitWithGroup?: boolean;
   refundableAmount: string;
   refundExpectedOn: string;
   refundReminderEnabled: boolean;

@@ -73,7 +73,19 @@ export async function buildTransactionPayload(
           refund_status: options.refundStatus ?? 'pending',
         }
       : {}),
-    ...(form.splitEnabled && form.type === 'Expense'
+    // A group its owner is alone in: the server divides the expense over
+    // whoever joins, so there are no shares to send.
+    ...(form.splitEnabled && form.type === 'Expense' && form.splitWithGroup && form.splitGroupId
+      ? {
+          split: {
+            group_id: form.splitGroupId,
+            notes: form.notes.trim(),
+            split_with_group: true,
+            participants: [],
+          },
+        }
+      : {}),
+    ...(form.splitEnabled && form.type === 'Expense' && !(form.splitWithGroup && form.splitGroupId)
       ? {
           split: {
             group_id: form.splitGroupId,
