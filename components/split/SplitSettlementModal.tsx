@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Linking, View } from 'react-native';
 
 import {
   DirectionChip,
@@ -16,6 +17,9 @@ import {
   type SplitFriend,
 } from '@/lib/splits';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { PressableView } from '@/components/ui/PressableView';
+import { formatMoney } from '@/lib/money';
+import { upiPayUrl } from '@/lib/split-share';
 
 type SplitSettlementModalProps = {
   visible: boolean;
@@ -62,6 +66,54 @@ export function SplitSettlementModal({
   onClose,
 }: SplitSettlementModalProps) {
   const theme = useThemeTokens().colors;
+
+  // B5: paying a friend who saved a UPI ID. Finnri only opens the user's UPI
+  // app; nothing is recorded until they say the payment went through.
+  const friend = friends.find((candidate) => candidate.id === friendId) ?? null;
+  const payAmount = Number(amount.replace(/,/g, ''));
+  const canPayByUpi =
+    direction === 'user_paid_friend' &&
+    Boolean(friend?.upi_id) &&
+    Number.isFinite(payAmount) &&
+    payAmount > 0;
+  const awaitingReturn = useRef(false);
+  const [askPaid, setAskPaid] = useState(false);
+  const [upiError, setUpiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && awaitingReturn.current) {
+        awaitingReturn.current = false;
+        setAskPaid(true);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) {
+      awaitingReturn.current = false;
+      setAskPaid(false);
+      setUpiError(null);
+    }
+  }, [visible]);
+
+  const payByUpi = async () => {
+    if (!friend?.upi_id) return;
+    setUpiError(null);
+    setAskPaid(false);
+    onChangePaymentMode('upi');
+    awaitingReturn.current = true;
+    try {
+      await Linking.openURL(
+        upiPayUrl({ upiId: friend.upi_id, payeeName: friend.name, amount: payAmount })
+      );
+    } catch {
+      awaitingReturn.current = false;
+      setUpiError('No UPI app opened. Pay the way you usually do, then save this settlement.');
+    }
+  };
+
   return (
     <SplitModal
       visible={visible}
@@ -130,7 +182,54 @@ export function SplitSettlementModal({
       />
       <FormInput label="Date" value={date} onChangeText={onChangeDate} />
       <FormInput label="Notes" value={notes} onChangeText={onChangeNotes} multiline />
-      <PrimaryModalButton label="Save settlement" loading={saving} onPress={onSave} />
+      {askPaid ? (
+        <View
+          testID="settle-upi-question"
+          accessibilityLiveRegion="polite"
+          className="gap-3 rounded-2xl border p-4"
+          style={{ borderColor: theme.border, backgroundColor: theme.card }}>
+          <TText className="text-base font-semibold" style={{ color: theme.text }}>
+            Did {formatMoney(payAmount)} reach {friend?.name.split(/\s+/)[0] ?? 'them'}?
+          </TText>
+          <View className="flex-row gap-2">
+            <View className="flex-1">
+              <PrimaryModalButton label="Yes, save it" loading={saving} onPress={onSave} />
+            </View>
+            <PressableView
+              accessibilityRole="button"
+              onPress={() => setAskPaid(false)}
+              pressedStyle={{ opacity: 0.6 }}
+              className="items-center justify-center px-4">
+              <TText className="text-sm font-semibold" style={{ color: theme.muted }}>
+                Not yet
+              </TText>
+            </PressableView>
+          </View>
+        </View>
+      ) : null}
+      {canPayByUpi && !askPaid ? (
+        <PressableView
+          testID="settle-pay-by-upi"
+          accessibilityRole="button"
+          accessibilityLabel={`Pay ${formatMoney(payAmount)} by UPI`}
+          onPress={() => void payByUpi()}
+          pressedStyle={{ opacity: 0.7 }}
+          className="flex-row items-center justify-center gap-2 rounded-full border py-3"
+          style={{ borderColor: theme.accent }}>
+          <MaterialCommunityIcons name="qrcode" size={18} color={theme.accent} />
+          <TText className="text-base font-semibold" style={{ color: theme.accent }}>
+            Pay {formatMoney(payAmount)} by UPI
+          </TText>
+        </PressableView>
+      ) : null}
+      {upiError ? (
+        <TText className="text-sm" style={{ color: theme.negative }}>
+          {upiError}
+        </TText>
+      ) : null}
+      {askPaid ? null : (
+        <PrimaryModalButton label="Save settlement" loading={saving} onPress={onSave} />
+      )}
     </SplitModal>
   );
 }

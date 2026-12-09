@@ -34,6 +34,7 @@ import {
   EMAIL_LOGIN_ENABLED,
 } from '@/lib/auth';
 import { getMonogram } from '@/lib/monogram';
+import { isValidUpiId, normalizeUpiId, saveMyUpiId } from '@/lib/split-share';
 
 
 /** The backend issues six-digit codes; the boxes on screen have to say so. */
@@ -55,6 +56,7 @@ export default function EditProfileScreen() {
   const [name, setName] = useState(user?.username || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [upiId, setUpiId] = useState(user?.upi_id || '');
   const [isLoading, setIsLoading] = useState(false);
   // Off the field rather than off the stored user, so the monogram follows the
   // name as it is typed — it is the same identity being edited.
@@ -130,6 +132,14 @@ export default function EditProfileScreen() {
       return;
     }
     if (!token) return;
+    if (!isValidUpiId(upiId)) {
+      showAlert({
+        title: 'Check your UPI ID',
+        message: 'A UPI ID looks like name@bank, for example rahul@okhdfc.',
+        tone: 'warning',
+      });
+      return;
+    }
 
     const emailChanged = (user?.email || '') !== email.trim();
     const phoneChanged = (user?.phone || '') !== phone.trim();
@@ -211,6 +221,10 @@ export default function EditProfileScreen() {
         claim_token: claimToken,
       });
       updateUser(result.user);
+      // B5: where friends pay you back. Its own endpoint, saved only when changed.
+      if (normalizeUpiId(upiId) !== (user?.upi_id || '')) {
+        updateUser({ upi_id: await saveMyUpiId(token, upiId) });
+      }
       showAlert({
         title: 'Saved',
         message: 'Your profile is up to date.',
@@ -355,6 +369,30 @@ export default function EditProfileScreen() {
 
             <ThemedText tone="muted" style={styles.note}>
               Keep these up to date so your account stays easy to recover.
+            </ThemedText>
+
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={styles.row}>
+                <ThemedText tone="muted" style={styles.rowLabel}>
+                  UPI ID
+                </ThemedText>
+                <TextInput
+                  testID="profile-upi-id"
+                  accessibilityLabel="Your UPI ID"
+                  value={upiId}
+                  onChangeText={setUpiId}
+                  placeholder="name@bank"
+                  placeholderTextColor={colors.muted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[styles.input, { color: colors.text }]}
+                />
+              </View>
+            </View>
+            <ThemedText tone="muted" style={styles.note}>
+              Optional. Reminders you send carry a link where friends can pay you by UPI. Finnri never
+              moves money.
             </ThemedText>
           </ScrollView>
 

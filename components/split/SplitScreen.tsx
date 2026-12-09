@@ -41,6 +41,7 @@ import {
   BalanceFilterSheet,
   type BalanceFilter,
 } from '@/components/split/sheets/BalanceFilterSheet';
+import { PaymentClaimRequests } from '@/components/split/PaymentClaimRequests';
 import { SettlementRequests } from '@/components/split/SettlementRequests';
 import { BillSortSheet } from '@/components/split/sheets/BillSortSheet';
 import { DeleteGroupSheet } from '@/components/split/sheets/DeleteGroupSheet';
@@ -107,7 +108,15 @@ import { GroupHeader, SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import type { ActivityListItem, ActivityRowModel } from '@/lib/split-screen-model';
 import { SplitFriendFormModal } from '@/components/split/SplitFriendFormModal';
 import { SplitFriendsSection } from '@/components/split/SplitFriendsSection';
-import { remindFriend } from '@/lib/split-remind';
+import { useRemindFriend } from '@/hooks/use-remind-friend';
+import {
+  dismissPaymentClaim,
+  fetchPaymentClaims,
+  isValidUpiId,
+  normalizeUpiId,
+  recordPaymentClaim,
+  type PaymentClaim,
+} from '@/lib/split-share';
 import { SplitEMIStrip } from '@/components/split/SplitEMIStrip';
 import {
   buildEMIStrip,
@@ -150,6 +159,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
   const dialog = useAppDialog();
+  const remindFriend = useRemindFriend();
   const currentUserName = userDisplayName(user?.username, 'You');
   const currentUserContact = user?.email?.trim() || user?.phone?.trim() || '';
 
@@ -196,6 +206,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   // EMIs the reader pays somebody back for.
   const [emiItems, setEmiItems] = useState<EMIStripItem[]>([]);
   const [decidingSettlementId, setDecidingSettlementId] = useState<number | null>(null);
+  /** "I've paid" from a friend's private link, waiting on this user (B5). */
+  const [paymentClaims, setPaymentClaims] = useState<PaymentClaim[]>([]);
+  const [decidingClaimId, setDecidingClaimId] = useState<number | null>(null);
   const [unreadSplitCount, setUnreadSplitCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -271,6 +284,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const [friendName, setFriendName] = useState('');
   const [friendPhone, setFriendPhone] = useState('');
   const [friendEmail, setFriendEmail] = useState('');
+  const [friendUpiId, setFriendUpiId] = useState('');
 
   const duplicateFriendPair = useMemo<DuplicateFriendPair | null>(() => {
     for (const group of groups) {
@@ -473,15 +487,18 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const refreshSettlementRequests = useCallback(async () => {
     if (!token) {
       setSettlementRequests([]);
+      setPaymentClaims([]);
       setUnreadSplitCount(0);
       return;
     }
-    const [requests, unread] = await Promise.all([
+    const [requests, unread, claims] = await Promise.all([
       fetchPendingSplitSettlements(token).catch(() => null),
       fetchUnreadNotificationCount(token, SPLIT_NOTIFICATION_PREFIX).catch(() => null),
+      fetchPaymentClaims(token).catch(() => null),
     ]);
     if (requests) setSettlementRequests(requests);
     if (unread !== null) setUnreadSplitCount(unread);
+    if (claims) setPaymentClaims(claims);
   }, [token]);
 
   const loadSplitData = useCallback(async () => {
@@ -957,6 +974,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setFriendName('');
     setFriendPhone('');
     setFriendEmail('');
+    setFriendUpiId('');
   };
 
   const resetGroupForm = () => {
@@ -1041,6 +1059,10 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       setError('Friend name is required.');
       return;
     }
+    if (!isValidUpiId(friendUpiId)) {
+      setError('A UPI ID looks like name@bank, for example rahul@okhdfc.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -1048,6 +1070,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         name: friendName.trim(),
         phone: friendPhone.trim(),
         email: friendEmail.trim(),
+        upi_id: normalizeUpiId(friendUpiId),
       };
       const savedFriend = editingFriendId
         ? await updateSplitFriend(token, editingFriendId, payload)
@@ -1311,6 +1334,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setFriendName(friend.name);
     setFriendPhone(friend.phone ?? '');
     setFriendEmail(friend.email ?? '');
+    setFriendUpiId(friend.upi_id ?? '');
     setEditingFriendId(friend.id);
     setPendingFriendGroupId(null);
     setError(null);
@@ -2215,6 +2239,30 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
    * again. A `null` result means somebody already answered it — another device,
    * or the same tap twice — which is the same outcome from here: it is gone.
    */
+  /** Record or dismiss a friend's "I've paid" (B5). Recording moves the balance. */
+  const decidePaymentClaim = async (claim: PaymentClaim, decision: 'record' | 'dismiss') => {
+    if (!token || decidingClaimId) return;
+    setDecidingClaimId(claim.id);
+    try {
+      if (decision === 'record') {
+        await recordPaymentClaim(token, claim.id);
+      } else {
+        await dismissPaymentClaim(token, claim.id);
+      }
+      setPaymentClaims((current) => current.filter((row) => row.id !== claim.id));
+      if (decision === 'record') await loadSplitData();
+    } catch (decisionError) {
+      // 409: already answered on another device, so it is gone either way.
+      if ((decisionError as { status?: number })?.status === 409) {
+        setPaymentClaims((current) => current.filter((row) => row.id !== claim.id));
+      } else {
+        reportSplitError(decisionError, 'Unable to update that payment.');
+      }
+    } finally {
+      setDecidingClaimId(null);
+    }
+  };
+
   const decideSettlementRequest = async (
     settlement: SplitSettlement,
     decision: 'confirm' | 'deny'
@@ -2321,7 +2369,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       onLongPress={() => setSelectedFriendActions(friend)}
       groupCount={groupCountByFriendId.get(friend.id) ?? 0}
       onRemind={() =>
-        void remindFriend(friend.name, balanceByFriendId.get(friend.id)?.net_balance ?? 0)
+        void remindFriend(friend, balanceByFriendId.get(friend.id)?.net_balance ?? 0)
       }
       onSettle={() => void openSettlementForFriend(friend.id)}
     />
@@ -2489,6 +2537,13 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
                      * thing on this screen that is waiting on the user rather than
                      * describing what they already have.
                      */}
+                    <PaymentClaimRequests
+                      claims={paymentClaims}
+                      decidingId={decidingClaimId}
+                      onDecide={(claim, decision) => {
+                        void decidePaymentClaim(claim, decision);
+                      }}
+                    />
                     <SettlementRequests
                       settlements={settlementRequests}
                       decidingId={decidingSettlementId}
@@ -2818,6 +2873,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           onChangeName={setFriendName}
           onChangePhone={setFriendPhone}
           onChangeEmail={setFriendEmail}
+          upiId={friendUpiId}
+          onChangeUpiId={setFriendUpiId}
           onSave={() => void handleSaveFriend()}
           onClose={closeModal}
         />
