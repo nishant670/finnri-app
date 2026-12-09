@@ -66,6 +66,7 @@ const KINDS: Record<string, NotificationKind> = {
   'split.group_invite.accepted': { icon: 'account-group-outline', ...HUES.split, action: 'Open Splits' },
   'split.balance_alert': { icon: 'bell-alert-outline', ...HUES.late, action: 'Open Splits' },
   'split.settlement.recorded': { icon: 'hand-coin-outline', ...HUES.split, action: 'Review in Splits' },
+  'split.payment_claim': { icon: 'cash-check', ...HUES.split, action: 'Review in Splits' },
   'split.settlement.confirmed': { icon: 'check', ...HUES.done, action: 'Open Splits' },
   'split.settlement.denied': { icon: 'close-circle-outline', ...HUES.late, action: 'Open Splits' },
   // Friend's EMI. The friend's side opens their EMI screen; the owner's side
@@ -158,6 +159,9 @@ export function notificationDestination(
   // Splits: the prompt to confirm or deny sits at the top of it, and the
   // outcome is a row in its activity feed.
   if (/^\/split\/(groups|settlements)\/\d+$/.test(url ?? '')) return '/(tabs)/split';
+  // A friend's "I've paid" from their private link (B5): the card to record
+  // or dismiss it sits at the top of Splits.
+  if (url === '/split/payment-claims') return '/(tabs)/split';
 
   const inviteToken = splitInviteTokenFromActionURL(url);
   if (inviteToken) return { pathname: '/invite/split/[token]', params: { token: inviteToken } };

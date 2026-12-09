@@ -30,7 +30,7 @@ import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import type { SplitBill, SplitFriend } from '@/lib/splits';
-import { remindFriend } from '@/lib/split-remind';
+import { useRemindFriend } from '@/hooks/use-remind-friend';
 
 const TText = cssInterop(ThemedText, { className: 'style' });
 
@@ -61,6 +61,7 @@ export function FriendDetailModal({
 }) {
   const theme = useThemeTokens().colors;
   const listBottom = useBottomInset(132);
+  const remindFriend = useRemindFriend();
   const summaryRef = useRef<FriendDetailSummary | null>(liveSummary);
   if (liveSummary) summaryRef.current = liveSummary;
   const summary = summaryRef.current;
@@ -210,7 +211,7 @@ export function FriendDetailModal({
               <DetailPill
                 label="Remind"
                 icon="bell-ring-outline"
-                onPress={() => void remindFriend(friend.name, netBalance)}
+                onPress={() => void remindFriend(friend, netBalance)}
               />
             ) : null}
           </ScrollView>

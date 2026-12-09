@@ -11,6 +11,11 @@ import {
   type SplitGroup,
 } from '@/lib/splits';
 
+// The friend page's Remind asks once for a UPI ID through the themed dialog (B5).
+jest.mock('@/components/ui/AppDialogProvider', () => ({
+  useAppDialog: () => ({ confirm: jest.fn().mockResolvedValue(false), alert: jest.fn() }),
+}));
+
 const settlement = (overrides: Partial<SplitActivityItem>): SplitActivityItem => ({
   id: `settlement-${overrides.record_id ?? 1}`,
   type: 'settlement',

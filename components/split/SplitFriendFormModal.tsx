@@ -17,6 +17,9 @@ type SplitFriendFormModalProps = {
   onChangeName: (value: string) => void;
   onChangePhone: (value: string) => void;
   onChangeEmail: (value: string) => void;
+  /** Their UPI ID (B5). The row shows only when the caller handles it. */
+  upiId?: string;
+  onChangeUpiId?: (value: string) => void;
   onSave: () => void;
   onClose: () => void;
 };
@@ -33,6 +36,8 @@ export function SplitFriendFormModal({
   onChangeName,
   onChangePhone,
   onChangeEmail,
+  upiId = '',
+  onChangeUpiId,
   onSave,
   onClose,
 }: SplitFriendFormModalProps) {
@@ -68,6 +73,17 @@ export function SplitFriendFormModal({
           autoCapitalize="none"
           divider
         />
+        {onChangeUpiId ? (
+          <FormRow
+            label="UPI ID"
+            value={upiId}
+            onChangeText={onChangeUpiId}
+            placeholder="Optional, to pay them back"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            divider
+          />
+        ) : null}
       </FormRowsCard>
       {/*
        * Saying what these are *for* is the point. Typing a phone number
@@ -79,6 +95,7 @@ export function SplitFriendFormModal({
       <ThemedText tone="muted" style={{ fontSize: 13, lineHeight: 18 }}>
         Nothing is sent to these. They are how Finnri recognises this person if they join, so the
         balance you keep for them follows them in.
+        {onChangeUpiId ? ' With a UPI ID, Settle up can open your UPI app to pay them.' : ''}
       </ThemedText>
     </SplitModal>
   );

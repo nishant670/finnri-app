@@ -14,6 +14,8 @@ export type SplitFriend = {
   phone_normalized?: string;
   linked_user_id?: number;
   archived: boolean;
+  /** Their UPI ID, when saved: "Settle up" can then pay them by UPI (B5). */
+  upi_id?: string;
   created_at?: string;
   updated_at?: string;
 };
@@ -401,6 +403,8 @@ export type SplitFriendPayload = {
   name: string;
   email?: string;
   phone?: string;
+  /** Sent only when the form shows it: an absent key keeps the saved one. */
+  upi_id?: string;
 };
 
 export type SplitBillPayload = {

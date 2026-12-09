@@ -30,6 +30,7 @@ import { CAPTURE_COLLAPSED_HEIGHT, CollapsibleCapture } from '@/components/home/
 import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCard';
 import { HomeHeader } from '@/components/home/HomeHeader';
 import { MonthStrip } from '@/components/home/MonthStrip';
+import { OwedToYouRow } from '@/components/home/OwedToYouRow';
 import { QuickPrompts } from '@/components/home/QuickPrompts';
 import { ParseErrorCard } from '@/components/home/ParseErrorCard';
 import {
@@ -97,6 +98,7 @@ import {
 import { loadDayBatch, putDayBatch, takeDaySavedToast } from '@/lib/batch-store';
 import { deleteEntry } from '@/lib/entries';
 import {
+  fetchSplitBalances,
   fetchSplitFriends,
   fetchSplitGroups,
   type SplitFriend,
@@ -105,6 +107,7 @@ import {
 import { resolveSplitDraft } from '@/lib/split-draft';
 import { fetchDashboard, type DashboardResponse, type DashboardSummary } from '@/lib/insights';
 import { previousMonthRange, shouldFetchClosedMonth } from '@/lib/kept';
+import { owedToYou } from '@/lib/split-share';
 import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
@@ -353,6 +356,8 @@ export default function HomeScreen() {
   const [monthDashboard, setMonthDashboard] = useState<DashboardResponse | null>(null);
   const [isMonthLoading, setIsMonthLoading] = useState(true);
   /** Last month's figures for "You kept ₹X in November" (B1, K4); usually null. */
+  /** Gross money friends owe this user, for the Home row (B5). */
+  const [owedTotal, setOwedTotal] = useState(0);
   const [closedMonthSummary, setClosedMonthSummary] = useState<DashboardSummary | null>(null);
   // Measured, not assumed: the pinned block's two halves tell the feed how far
   // to pad itself, and the capture card's height changes with its state.
@@ -684,6 +689,7 @@ export default function HomeScreen() {
     if (!token) {
       setSplitFriends([]);
       setSplitGroups([]);
+      setOwedTotal(0);
       return;
     }
     try {
@@ -696,6 +702,12 @@ export default function HomeScreen() {
     } catch {
       setSplitFriends([]);
       setSplitGroups([]);
+    }
+    // "Friends owe you" (B5): its own request, so a failure only hides the row.
+    try {
+      setOwedTotal(owedToYou(await fetchSplitBalances(token)));
+    } catch {
+      setOwedTotal(0);
     }
   }, [token]);
 
@@ -2259,6 +2271,7 @@ export default function HomeScreen() {
                 router.push({ pathname: '/(tabs)/insight', params: { period: 'this_month' } })
               }
             />
+            <OwedToYouRow amount={owedTotal} onPress={() => router.push('/(tabs)/split')} />
           </View>
 
           <CollapsibleCapture
