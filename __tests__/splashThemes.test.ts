@@ -4,7 +4,7 @@ import { nativeTheme, splashThemeName } from '@/lib/native-theme';
 
 // Node-side config plugin: plain CommonJS.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { SPLASH_BACKGROUNDS } = require('../plugins/withFinnriSplashThemes');
+const { SPLASH_BACKGROUNDS, SPLASH_STYLE_NAMES } = require('../plugins/withFinnriSplashThemes');
 
 /**
  * The system splash opens on the user's mood (owner, 9 Dec 2026). The plugin
@@ -26,6 +26,14 @@ describe('splash themes', () => {
     expect(splashThemeName({ themeColor: 'mint', appearance: 'system' })).toBe('finnri_splash_mint_auto');
     expect(splashThemeName({ themeColor: 'sky', appearance: 'dark' })).toBe('finnri_splash_sky_dark');
     expect(nativeTheme({ themeColor: 'plum', appearance: 'light' }).splashTheme).toBe('finnri_splash_plum_light');
+  });
+
+  it('asks only for styles the plugin writes', () => {
+    for (const themeColor of moods) {
+      for (const appearance of ['system', 'light', 'dark'] as const) {
+        expect(SPLASH_STYLE_NAMES).toContain(splashThemeName({ themeColor, appearance }));
+      }
+    }
   });
 
   it('draws the logo as the launcher does: coral mark on charcoal, in every mood', () => {

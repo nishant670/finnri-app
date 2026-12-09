@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useColorScheme as useSystemColorScheme, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
 import { FinnriLogoMark } from '@/components/FinnriLogoMark';
 import { FinnriWordmark } from '@/components/FinnriWordmark';
 import { SPLASH_TILE_DP } from '@/constants/brand';
-import { Colors, Fonts } from '@/constants/theme';
+import { Colors, Fonts, getMoodColors } from '@/constants/theme';
+import { useAppMoodStore } from '@/hooks/use-app-mood-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMotion } from '@/hooks/use-motion';
 
@@ -21,6 +22,32 @@ const TILE = 88;
 const LIFT = 32;
 /** How long the finished intro stays on screen before Home takes over. */
 const HOLD_MS = 650;
+/** Android 13: the first version that lets the app pick its splash style. */
+const SPLASH_THEME_API = 33;
+
+/**
+ * The background Android drew the native splash on, when it can't be the
+ * user's mood: before Android 13 the system only knows the manifest's style,
+ * the default Finnri mood in the phone's light or dark. `null` where it matches.
+ */
+function useManifestSplashGround(): string | null {
+  const phoneDark = useSystemColorScheme() === 'dark';
+  if (Platform.OS !== 'android' || Number(Platform.Version) >= SPLASH_THEME_API) return null;
+  return getMoodColors('finnri')[phoneDark ? 'dark' : 'light'].background;
+}
+
+/** True once the stored mood is loaded, so the first frame draws the user's background. */
+function useMoodHydrated() {
+  const [hydrated, setHydrated] = useState(() => useAppMoodStore.persist.hasHydrated());
+  useEffect(() => {
+    if (hydrated) return undefined;
+    const stop = useAppMoodStore.persist.onFinishHydration(() => setHydrated(true));
+    // It may have finished between the first render and this effect.
+    if (useAppMoodStore.persist.hasHydrated()) setHydrated(true);
+    return stop;
+  }, [hydrated]);
+  return hydrated;
+}
 
 /**
  * The launch intro, continuing the native splash without a seam.
@@ -32,11 +59,19 @@ const HOLD_MS = 650;
  * the hand-off can't be seen. Then the tile settles to its intro size and rises,
  * the tagline's two halves follow, then the wordmark.
  *
+ * Before Android 13 the native splash can only use the default mood, so the
+ * intro starts on that and fades to the user's own background as the tile moves.
+ * Nothing is drawn until the stored mood has loaded, or the first frame would
+ * be the default mood and then jump.
+ *
  * Reduced motion shows the finished frame at once.
  */
 export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: FinnriSplashScreenProps) {
   const theme = Colors[useColorScheme() ?? 'light'];
   const motion = useMotion();
+  const hydrated = useMoodHydrated();
+  const manifestGround = useManifestSplashGround();
+  const fromGround = manifestGround && manifestGround.toUpperCase() !== theme.background.toUpperCase() ? manifestGround : null;
   // The window until the first layout, then this view's own size: under
   // edge-to-edge it is the whole screen, which is what the native splash
   // centres its logo in, and some phones' window height leaves out the
@@ -47,6 +82,7 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
   const height = size?.height ?? window.height;
 
   const tileScale = useSharedValue(1);
+  const ground = useSharedValue(1);
   const lift = useSharedValue(0);
   const line1 = useSharedValue(0);
   const line2 = useSharedValue(0);
@@ -55,7 +91,7 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
   useEffect(() => {
     // Waits for the first layout: every position below comes from it, and
     // starting on the window's guess could shift the tile mid-move.
-    if (!size) return undefined;
+    if (!size || !hydrated) return undefined;
     // Laid out, so this frame draws the native splash's picture. Hide the
     // native one behind it, then move from the frame after.
     let done: ReturnType<typeof setTimeout> | undefined;
@@ -71,14 +107,15 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
       cancelAnimationFrame(next);
       if (done) clearTimeout(done);
     };
-    // Runs once per launch, as soon as the size is known.
+    // Runs once per launch, as soon as the size and the mood are known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size !== null]);
+  }, [size !== null && hydrated]);
 
   const start = () => {
     const settle = motion.enter('intro');
     tileScale.value = withTiming(TILE / SPLASH_TILE_DP, settle);
     lift.value = withTiming(-LIFT, settle);
+    ground.value = withTiming(0, settle);
 
     // The words start once the tile has mostly arrived.
     const after = Math.round(motion.duration('intro') * 0.6);
@@ -91,6 +128,7 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
     return setTimeout(() => onAnimationComplete?.(), total);
   };
 
+  const groundStyle = useAnimatedStyle(() => ({ opacity: ground.value }));
   const tileStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: lift.value }, { scale: tileScale.value }],
   }));
@@ -112,6 +150,12 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
       accessible
       accessibilityRole="image"
       accessibilityLabel="Finnri. Track money. Save money.">
+      {fromGround ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: fromGround }, groundStyle]}
+        />
+      ) : null}
       <Animated.View
         pointerEvents="none"
         style={[

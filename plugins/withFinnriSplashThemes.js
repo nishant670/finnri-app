@@ -78,3 +78,7 @@ const withFinnriSplashThemes = (config) => {
 
 module.exports = withFinnriSplashThemes;
 module.exports.SPLASH_BACKGROUNDS = SPLASH_BACKGROUNDS;
+/** Every style this plugin writes, for the test that keeps the app's names in step. */
+module.exports.SPLASH_STYLE_NAMES = Object.keys(SPLASH_BACKGROUNDS).flatMap((mood) =>
+  ['auto', 'light', 'dark'].map((appearance) => styleName(mood, appearance)),
+);
