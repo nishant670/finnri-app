@@ -26,6 +26,7 @@ import { describeWaiting } from '@/components/home/OfflineQueueCard';
 import { unregisterPushDevice } from '@/lib/push-device';
 import { appVersionLabel } from '@/lib/app-version';
 
+
 /**
  * Identity, plan, security, support — and nothing else.
  *
@@ -106,8 +107,7 @@ export default function ProfileScreen() {
     if (!token) return;
     updateUser({ first_week_off: !on });
     try {
-      const off = await setFirstWeekOff(token, !on);
-      updateUser({ first_week_off: off });
+      updateUser({ first_week_off: await setFirstWeekOff(token, !on) });
     } catch (error) {
       updateUser({ first_week_off: on });
       void dialog.alert({
@@ -164,44 +164,22 @@ export default function ProfileScreen() {
             : 'No AI credits left today — they reset tomorrow';
 
   return (
-    <SafeAreaView
-      style={[styles.flex, { backgroundColor: colors.background }]}
-      edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
       <TabHeader
         title="Profile"
-        actions={[
-          {
-            icon: 'magic-staff',
-            accessibilityLabel: 'App mood',
-            onPress: () => router.push('/app-mood'),
-          },
-        ]}
+        actions={[{ icon: 'magic-staff', accessibilityLabel: 'App mood', onPress: () => router.push('/app-mood') }]}
       />
 
-      <ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}>
-        <View
-          style={[
-            styles.card,
-            styles.identity,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}>
+      <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+        <View style={[styles.card, styles.identity, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {user?.profile_photo_uri ? (
-            <Image
-              source={{ uri: user.profile_photo_uri }}
-              style={styles.avatar}
-              resizeMode="cover"
-            />
+            <Image source={{ uri: user.profile_photo_uri }} style={styles.avatar} resizeMode="cover" />
           ) : (
             <View
               accessible
               accessibilityLabel={`${displayName} monogram`}
               style={[styles.avatar, styles.monogram, { backgroundColor: colors.selectedFill }]}>
-              <ThemedText style={[styles.monogramText, { color: colors.text }]}>
-                {monogram}
-              </ThemedText>
+              <ThemedText style={[styles.monogramText, { color: colors.text }]}>{monogram}</ThemedText>
             </View>
           )}
           <View style={styles.identityText}>
@@ -218,17 +196,12 @@ export default function ProfileScreen() {
             accessibilityRole="button"
             accessibilityLabel={isProfileIncomplete ? 'Edit profile, incomplete' : 'Edit profile'}
             onPress={() => router.push('/edit-profile')}
-            style={[
-              styles.editButton,
-              { borderColor: colors.borderStrong, backgroundColor: colors.card },
-            ]}
+            style={[styles.editButton, { borderColor: colors.borderStrong, backgroundColor: colors.card }]}
             pressedStyle={styles.pressed}>
             <MaterialCommunityIcons name="pencil-outline" size={16} color={colors.text} />
             <ThemedText style={[styles.editLabel, { color: colors.text }]}>Edit</ThemedText>
             {isProfileIncomplete ? (
-              <View
-                style={[styles.dot, { backgroundColor: colors.warning, borderColor: colors.card }]}
-              />
+              <View style={[styles.dot, { backgroundColor: colors.warning, borderColor: colors.card }]} />
             ) : null}
           </PressableView>
         </View>
@@ -248,12 +221,7 @@ export default function ProfileScreen() {
         ) : null}
 
         <SettingsSection title="Plan & AI">
-          <SettingsRow
-            icon="creation"
-            title="Plans & credits"
-            subtitle={creditLine}
-            onPress={() => router.push('/billing')}
-          />
+          <SettingsRow icon="creation" title="Plans & credits" subtitle={creditLine} onPress={() => router.push('/billing')} />
           <SettingsRow
             icon="tag-outline"
             title="What uses AI credits"
@@ -273,13 +241,7 @@ export default function ProfileScreen() {
             title="Smart Sorting"
             subtitle="Auto-apply AI category, tag and payment suggestions"
             divider
-            accessory={
-              <HapticSwitch
-                accessibilityLabel="Smart Sorting"
-                value={smartSorting}
-                onValueChange={setSmartSorting}
-              />
-            }
+            accessory={<HapticSwitch accessibilityLabel="Smart Sorting" value={smartSorting} onValueChange={setSmartSorting} />}
           />
         </SettingsSection>
         {isGuest ? (
@@ -360,20 +322,14 @@ export default function ProfileScreen() {
             accessibilityLabel="Log out of Finnri"
             disabled={isLoggingOut}
             onPress={() => void handleLogout()}
-            style={[
-              styles.card,
-              styles.logout,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
+            style={[styles.card, styles.logout, { backgroundColor: colors.card, borderColor: colors.border }]}
             pressedStyle={styles.pressed}>
             {isLoggingOut ? (
               <ActivityIndicator size="small" color={colors.negative} />
             ) : (
               <MaterialCommunityIcons name="logout" size={18} color={colors.negative} />
             )}
-            <ThemedText style={[styles.logoutLabel, { color: colors.negative }]}>
-              Log out
-            </ThemedText>
+            <ThemedText style={[styles.logoutLabel, { color: colors.negative }]}>Log out</ThemedText>
           </PressableView>
         )}
 

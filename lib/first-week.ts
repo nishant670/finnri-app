@@ -68,16 +68,28 @@ export const setFirstWeekOff = async (token: string, off: boolean): Promise<bool
   return ((await response.json()) as { off: boolean }).off;
 };
 
-/** What the Home card says for the current step, or null for no card. */
-export const firstWeekCard = (week: FirstWeek | null): { title: string; body: string } | null => {
+/**
+ * What the Home card says for the current step, or null for no card. With
+ * stealth mode on ("Hide amounts on Home") it carries no figures or names.
+ */
+export const firstWeekCard = (
+  week: FirstWeek | null,
+  hideAmounts = false
+): { title: string; body: string } | null => {
   if (!week?.active) return null;
   if (week.step === 'day3') {
-    return week.leak
-      ? { title: 'Your first leak', body: `Based on what you logged: ${week.leak.text}.` }
-      : {
-          title: 'Your first leak is almost ready',
-          body: 'Log 3 things you spent to see where your money goes.',
-        };
+    if (!week.leak) {
+      return {
+        title: 'Your first leak is almost ready',
+        body: 'Log 3 things you spent to see where your money goes.',
+      };
+    }
+    return {
+      title: 'Your first leak',
+      body: hideAmounts
+        ? 'Based on what you logged. Tap to see it.'
+        : `Based on what you logged: ${week.leak.text}.`,
+    };
   }
   if (week.step === 'day7') {
     return {

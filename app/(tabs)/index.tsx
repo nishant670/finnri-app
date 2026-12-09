@@ -110,6 +110,7 @@ import { fetchDashboard, type DashboardResponse, type DashboardSummary } from '@
 import { previousMonthRange, shouldFetchClosedMonth } from '@/lib/kept';
 import { owedToYou } from '@/lib/split-share';
 import { fetchFirstWeek, type FirstWeek } from '@/lib/first-week';
+import { track } from '@/lib/analytics';
 import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
@@ -360,6 +361,15 @@ export default function HomeScreen() {
   /** Last month's figures for "You kept ₹X in November" (B1, K4); usually null. */
   /** The first-week ritual's state (B3): Get started's "Log 3" and the day 3/7 card. */
   const [firstWeek, setFirstWeek] = useState<FirstWeek | null>(null);
+  /** Each first-week step is counted as shown once per app session (B3). */
+  const firstWeekShown = useRef(new Set<string>());
+  useEffect(() => {
+    const step = firstWeek?.active ? firstWeek.step : '';
+    if (step && !firstWeekShown.current.has(step)) {
+      firstWeekShown.current.add(step);
+      track('first_week_step_shown', step);
+    }
+  }, [firstWeek]);
   /** Gross money friends owe this user, for the Home row (B5). */
   const [owedTotal, setOwedTotal] = useState(0);
   const [closedMonthSummary, setClosedMonthSummary] = useState<DashboardSummary | null>(null);
@@ -689,6 +699,19 @@ export default function HomeScreen() {
     }
   }, [token]);
 
+  /** The first week (B3): a failure only hides its card and step. */
+  const refreshFirstWeek = useCallback(async () => {
+    if (!token) {
+      setFirstWeek(null);
+      return;
+    }
+    try {
+      setFirstWeek(await fetchFirstWeek(token));
+    } catch {
+      setFirstWeek(null);
+    }
+  }, [token]);
+
   const fetchSplitOptions = useCallback(async () => {
     if (!token) {
       setSplitFriends([]);
@@ -714,13 +737,8 @@ export default function HomeScreen() {
     } catch {
       setOwedTotal(0);
     }
-    // The first week (B3): a failure only hides its card and step.
-    try {
-      setFirstWeek(await fetchFirstWeek(token));
-    } catch {
-      setFirstWeek(null);
-    }
-  }, [token]);
+    await refreshFirstWeek();
+  }, [refreshFirstWeek, token]);
 
   const fetchCredits = useCallback(
     async () => {
@@ -933,8 +951,10 @@ export default function HomeScreen() {
         // A strip that still reads yesterday's total after a save is worse
         // than no strip at all.
         void fetchMonthSummary(true);
+        // Saves from the trays and the widget move "Log 3 (n/3)" too (B3).
+        void refreshFirstWeek();
       }),
-    [fetchEntries, fetchMonthSummary]
+    [fetchEntries, fetchMonthSummary, refreshFirstWeek]
   );
 
   // This is deliberately a cold-start check, not a focus check. The server
@@ -2201,7 +2221,14 @@ export default function HomeScreen() {
             onLongPress={handleLongPressPrompt}
           />
 
-          <FirstWeekCard week={firstWeek} onPress={() => router.push('/first-week')} />
+          <FirstWeekCard
+            week={firstWeek}
+            hideAmounts={isStealthMode}
+            onPress={() => {
+              track('first_week_step_tapped', firstWeek?.step);
+              router.push('/first-week');
+            }}
+          />
 
           {showGetStarted ? (
             <GetStartedCard
@@ -2214,7 +2241,10 @@ export default function HomeScreen() {
                 void dismissGetStarted();
               }}
               onOpen={(step) => {
-                if (step.key === 'log') handleOpenManualEntry();
+                if (step.key === 'log') {
+                  track('first_week_step_tapped', 'day1');
+                  handleOpenManualEntry();
+                }
                 else if (step.key === 'accounts') router.push('/accounts/manage');
                 else if (step.key === 'budget') router.push('/budgets');
                 else router.push('/security');

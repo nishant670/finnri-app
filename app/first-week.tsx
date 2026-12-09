@@ -126,7 +126,9 @@ export default function FirstWeekScreen() {
             <ThemedText style={[styles.body, { color: colors.text }]}>
               {leak
                 ? `${leak.text}.`
-                : `Log ${Math.max(0, week.target - week.entries)} more of what you spent to see where your money goes.`}
+                : week.entries < week.target
+                  ? `Log ${week.target - week.entries} more of what you spent to see where your money goes.`
+                  : 'Log a few expenses to see where your money goes.'}
             </ThemedText>
             {leak ? (
               <Button

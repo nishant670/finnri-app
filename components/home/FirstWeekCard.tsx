@@ -10,9 +10,18 @@ import { firstWeekCard, type FirstWeek } from '@/lib/first-week';
  * Day 3 "Your first leak" and day 7 "Your first week" on Home (B3). Opens the
  * first-week screen. Day 1 lives in Get started instead ("Log 3 entries").
  */
-export function FirstWeekCard({ week, onPress }: { week: FirstWeek | null; onPress: () => void }) {
+export function FirstWeekCard({
+  week,
+  onPress,
+  hideAmounts = false,
+}: {
+  week: FirstWeek | null;
+  onPress: () => void;
+  /** Stealth mode: no figures or names on Home. */
+  hideAmounts?: boolean;
+}) {
   const { colors } = useThemeTokens();
-  const card = firstWeekCard(week);
+  const card = firstWeekCard(week, hideAmounts);
   if (!card) return null;
   const recap = week?.step === 'day7';
 

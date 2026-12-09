@@ -61,6 +61,18 @@ describe('The Home card', () => {
     expect(firstWeekCard(week({ leak: null }))?.title).toBe('Your first leak is almost ready');
   });
 
+  it('stealth mode keeps figures and names off Home', () => {
+    expect(
+      firstWeekCard(
+        week({ leak: { kind: 'owed', text: 'Rahul owes you ₹1,500', amount: 1500 } }),
+        true
+      )
+    ).toEqual({
+      title: 'Your first leak',
+      body: 'Based on what you logged. Tap to see it.',
+    });
+  });
+
   it('shows nothing on day 1, between steps, or when inactive', () => {
     expect(firstWeekCard(week({ step: 'day1' }))).toBeNull();
     expect(firstWeekCard(week({ step: '' }))).toBeNull();
