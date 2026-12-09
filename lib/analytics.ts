@@ -41,6 +41,9 @@ export const PRODUCT_EVENTS = [
   'card_added',
   'card_picked',
   'recurring_income_created',
+  // The first-week ritual (B3); the label is the step.
+  'first_week_step_shown',
+  'first_week_step_tapped',
 ] as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENTS)[number];

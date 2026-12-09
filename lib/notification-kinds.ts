@@ -66,6 +66,9 @@ const KINDS: Record<string, NotificationKind> = {
   'split.group_invite.accepted': { icon: 'account-group-outline', ...HUES.split, action: 'Open Splits' },
   'split.balance_alert': { icon: 'bell-alert-outline', ...HUES.late, action: 'Open Splits' },
   'split.settlement.recorded': { icon: 'hand-coin-outline', ...HUES.split, action: 'Review in Splits' },
+  'first_week.day1': { icon: 'pencil-plus-outline', ...HUES.split, action: 'Log now' },
+  'first_week.day3': { icon: 'water-alert-outline', ...HUES.split, action: 'See your leak' },
+  'first_week.day7': { icon: 'calendar-star', ...HUES.split, action: 'See your week' },
   'split.payment_claim': { icon: 'cash-check', ...HUES.split, action: 'Review in Splits' },
   'split.settlement.confirmed': { icon: 'check', ...HUES.done, action: 'Open Splits' },
   'split.settlement.denied': { icon: 'close-circle-outline', ...HUES.late, action: 'Open Splits' },
@@ -162,6 +165,9 @@ export function notificationDestination(
   // A friend's "I've paid" from their private link (B5): the card to record
   // or dismiss it sits at the top of Splits.
   if (url === '/split/payment-claims') return '/(tabs)/split';
+
+  // The first week (B3): day 1 opens Home to log, days 3 and 7 the first-week screen.
+  if (notification.type.startsWith('first_week.')) return url === '/first-week' ? '/first-week' : '/(tabs)';
 
   const inviteToken = splitInviteTokenFromActionURL(url);
   if (inviteToken) return { pathname: '/invite/split/[token]', params: { token: inviteToken } };

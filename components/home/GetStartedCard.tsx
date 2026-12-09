@@ -8,7 +8,7 @@ import { withAlpha } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 export type GetStartedStep = {
-  key: 'accounts' | 'budget' | 'lock';
+  key: 'log' | 'accounts' | 'budget' | 'lock';
   title: string;
   detail: string;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
@@ -23,11 +23,28 @@ export const getStartedSteps = ({
   hasAccount,
   hasBudget,
   hasLock,
+  firstWeekLog,
 }: {
   hasAccount: boolean;
   hasBudget: boolean;
   hasLock: boolean;
+  /**
+   * Day 1 of the first week (B3): "Log 3 entries", first, while the server
+   * says that step is on. Absent otherwise.
+   */
+  firstWeekLog?: { logged: number; target: number } | null;
 }): GetStartedStep[] => [
+  ...(firstWeekLog
+    ? [
+        {
+          key: 'log' as const,
+          title: `Log ${firstWeekLog.target} entries (${Math.min(firstWeekLog.logged, firstWeekLog.target)}/${firstWeekLog.target})`,
+          detail: 'Your first leak shows up on day 3',
+          icon: 'pencil-plus-outline' as const,
+          done: firstWeekLog.logged >= firstWeekLog.target,
+        },
+      ]
+    : []),
   {
     key: 'accounts',
     title: 'Add your accounts',
