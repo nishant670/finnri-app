@@ -1504,6 +1504,30 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     [adjustSplitTab, splitFullAmount, splitPayerKey, splitSelectedKeys, splitWeights]
   );
 
+  /**
+   * Whether this expense is split with everyone who joins the group rather
+   * than with named friends. It is how an owner records expenses in a group
+   * nobody has joined yet: the composer used to let them fill in the whole
+   * expense and then refuse it at Save ("Choose at least one friend for this
+   * split"). The server divides it again each time somebody joins. An edit keeps
+   * it that way until the split itself is changed by hand.
+   */
+  const billSplitsWithGroup = (): boolean => {
+    if (!selectedBillGroup?.viewer_can_manage || splitPayerKey !== CURRENT_USER_KEY) return false;
+    if (editingBill) {
+      return Boolean(
+        editingBill.split_with_group &&
+        editingBill.group_id === selectedBillGroup.id &&
+        !billAllocationChanged.current
+      );
+    }
+    const groupIsEmpty = !(groupComposerMembers(selectedBillGroup) ?? []).some((member) =>
+      friendById.has(member.friend_id)
+    );
+    const keys = splitParticipantKeys(billSplitSelection);
+    return groupIsEmpty && keys.length > 0 && keys.every((key) => key === CURRENT_USER_KEY);
+  };
+
   const buildParticipantsFromSplitChoice = (): ParticipantDraft[] | null => {
     const built = buildParticipantsFromSelection(billSplitSelection, parseAmount(billAmount));
     if (!built.ok) {
@@ -1514,8 +1538,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   };
 
   const applySplitChoice = () => {
-    const nextParticipants = buildParticipantsFromSplitChoice();
-    if (!nextParticipants) return;
+    if (!billSplitsWithGroup() && !buildParticipantsFromSplitChoice()) return;
     setExpenseFlowScreen('expense');
     setError(null);
   };
@@ -1523,6 +1546,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const handleCreateBill = async (form: EntryForm) => {
     if (!token) throw new Error('Please sign in again before saving this expense.');
     const amount = parseAmount(form.amount);
+    const splitWithGroup = billSplitsWithGroup();
     const built = buildParticipantsFromSelection(billSplitSelection, amount);
     const participants =
       editingBill && !billAllocationChanged.current && amount === editingBill.total_amount
@@ -1534,11 +1558,13 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         : built.ok
           ? built.participants
           : null;
-    if (!participants?.length)
+    if (!splitWithGroup && !participants?.length)
       throw new Error(built.ok ? 'Choose at least one friend.' : built.error);
     setSaving(true);
     setError(null);
     try {
+      // A split with the group is always the owner's own payment, so it takes
+      // this path: the only one on which the server works out the shares.
       const personalPayment =
         Boolean(editingEntry) || (!editingBill && splitPayerKey === CURRENT_USER_KEY);
       if (personalPayment) {
@@ -1547,7 +1573,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           splitEnabled: true,
           splitGroupId: billGroupId,
           splitGroupName: '',
-          splitParticipants: participants.map((participant) => ({
+          splitWithGroup,
+          splitParticipants: (splitWithGroup ? [] : (participants ?? [])).map((participant) => ({
             friendId: participant.friend_id,
             friendName: '',
             shareAmount: String(participant.share_amount),
@@ -1577,7 +1604,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         notifyTransactionsChanged();
       } else {
         const attachment = await resolveAttachmentForSave(token, form.attachment);
-        const payload = buildSplitBillPayload(form, billGroupId, participants, attachment);
+        const payload = buildSplitBillPayload(form, billGroupId, participants ?? [], attachment);
         if (editingBillId) await updateSplitBill(token, editingBillId, payload);
         else await createSplitBill(token, payload);
       }
@@ -2890,7 +2917,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         <ThemedConfirmDialog
           visible={Boolean(soloGroupPromptSummary)}
           title="You are the only person in this group."
-          message="Do you need to add anyone to your group before you start adding expenses?"
+          message="Add them now, or start adding expenses: each one is split equally with everyone who joins from the group link."
           iconName="account-multiple-plus-outline"
           confirmLabel="Start adding expenses"
           cancelLabel="Add group members"
@@ -3082,6 +3109,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           isGroupLocked={isBillGroupLocked}
           people={billSplitPeople}
           selection={billSplitSelection}
+          splitWithGroup={modal === 'bill' && billSplitsWithGroup()}
           onChangeAmount={setBillAmount}
           onSelectGroup={(groupId) => {
             billAllocationChanged.current = true;

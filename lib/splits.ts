@@ -263,6 +263,13 @@ export type SplitBill = {
   notes?: string;
   participants: SplitParticipant[];
   /**
+   * Split equally with everybody in the group, whoever joins later. The server
+   * works the shares out again each time somebody is added, until the split is
+   * edited by hand or somebody in the group settles up. Lets an owner record
+   * expenses in a group nobody has joined yet.
+   */
+  split_with_group?: boolean;
+  /**
    * This bill restated for whoever asked for it. Prefer it over `participants`
    * on any screen that says "you": `participants` only ever describes the
    * author.

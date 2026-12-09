@@ -27,11 +27,13 @@ function Composer({
   personalPayment = true,
   isEdit = true,
   draft = initialData,
+  splitWithGroup = false,
 }: {
   onSave: jest.Mock;
   personalPayment?: boolean;
   isEdit?: boolean;
   draft?: Partial<EntryForm>;
+  splitWithGroup?: boolean;
 }) {
   const [flowScreen, setFlowScreen] = useState<ExpenseFlowScreen>('expense');
   const [amount, setAmount] = useState('1000');
@@ -46,6 +48,7 @@ function Composer({
       flowScreen={flowScreen}
       onChangeFlowScreen={setFlowScreen}
       personalPayment={personalPayment}
+      splitWithGroup={splitWithGroup}
       payerLocked={false}
       groups={[]}
       selectedGroup={null}
@@ -85,6 +88,16 @@ it('infers new split expense categories from the collapsed title field', async (
   expect(await ui.findByLabelText('Category Transport')).toBeTruthy();
   await fireEvent.press(await ui.findByTestId('entry-save-button'));
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ title: 'Metro ride', category: 'Transport' }));
+});
+
+it('says a solo group\'s expense is split with everyone who joins, and saves it', async () => {
+  const onSave = jest.fn().mockResolvedValue(undefined);
+  const ui = await render(<Composer onSave={onSave} isEdit={false} splitWithGroup />);
+  expect(
+    await ui.findByLabelText('Change split. Split equally with everyone who joins.')
+  ).toBeTruthy();
+  await fireEvent.press(await ui.findByTestId('entry-save-button'));
+  await waitFor(() => expect(onSave).toHaveBeenCalled());
 });
 
 it('offers Home payment/account and optional fields in Split and saves their edits', async () => {

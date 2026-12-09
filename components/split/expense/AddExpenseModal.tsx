@@ -68,6 +68,7 @@ export function AddExpenseModal({
   isGroupLocked,
   people,
   selection,
+  splitWithGroup = false,
   personalPayment,
   payerLocked,
   onChangeAmount,
@@ -97,6 +98,8 @@ export function AddExpenseModal({
   isGroupLocked: boolean;
   people: SplitSlotPerson[];
   selection: SplitSelection;
+  /** Split equally with everyone in the group, including people who join later. */
+  splitWithGroup?: boolean;
   personalPayment: boolean;
   payerLocked: boolean;
   onChangeAmount: (value: string) => void;
@@ -111,7 +114,9 @@ export function AddExpenseModal({
   onSave: (form: EntryForm) => Promise<void>;
   onClose: () => void;
 }) {
-  const splitLabel = describeSplitChoice(selection, people);
+  const splitLabel = splitWithGroup
+    ? 'Split equally with everyone who joins.'
+    : describeSplitChoice(selection, people);
   const onDraftChange = useCallback(
     (form: EntryForm) => onChangeAmount(form.amount),
     [onChangeAmount]
