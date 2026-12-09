@@ -44,12 +44,12 @@ export const finnriMarkTransform = (heightRatio: number = FINNRI_TILE_MARK_RATIO
 export const APP_TILE = { fill: BRAND.charcoal, ink: BRAND.coral } as const;
 
 /**
- * The logo tile on the native splash is this wide in dp: `splash-icon.png`
- * draws it at 0.56 of its 200 dp image (docs/brand/src/build.mjs, SPLASH_TILE).
- * At 112 dp the tile's corners stay inside Android 12's 192 dp icon circle.
+ * The bare mark on the native splash is this tall in dp (`splash-icon.png`
+ * draws it at 0.48 of its 200 dp image; docs/brand/src/build.mjs, SPLASH_F).
+ * The splash is the launcher icon full-screen: this coral mark on charcoal.
  * The in-app intro starts from exactly this, so the hand-off is invisible.
  */
-export const SPLASH_TILE_DP = 112;
+export const SPLASH_MARK_HEIGHT_DP = 96;
 
 /**
  * The "finnri" wordmark: Mukta ExtraBold (SIL OFL 1.1), always lowercase and

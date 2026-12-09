@@ -11,7 +11,7 @@ The full brief is `PRODUCT_BRIEF.md` in the shared `finnri/docs/` folder, which 
 The ₹-F mark (R1), charcoal on a coral tile; Mukta wordmark `finnri`. Coral `#FF8865`, coral deep `#E8663F` (coral text on light), charcoal `#2D2D2D`, ink `#1A1A1A` (dark background), blush `#FDF5F7` (light background).
 
 - Brand values: `constants/brand.ts`. Theme roles and the four moods (Finnri, Mint, Sky, Plum, each light and dark): `constants/theme.ts`. Use roles, not hex.
-- In the app the mark is always the launcher's **charcoal tile with the coral F** (`APP_TILE`, `FinnriLogoMark`): icon, splash, Home header, widget. It never follows the mood; the splash *background* does (`plugins/withFinnriSplashThemes.js`). Coral tiles are for the web and social.
+- In the app the mark is always the launcher's **charcoal tile with the coral F** (`APP_TILE`, `FinnriLogoMark`): icon, splash, Home header, widget. It never follows the mood. The splash is the launcher icon full-screen (coral mark on charcoal) and the intro shrinks the charcoal into the tile. Coral tiles are for the web and social.
 - Icons, splash and notification icon come from the brand pack in `../docs/brand/` (`app/` folder there). Don't redraw or recolour the mark.
 
 ## Rules (most are lint-enforced)

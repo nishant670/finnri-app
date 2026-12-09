@@ -89,14 +89,13 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#FDF5F7",
+          "backgroundColor": "#2D2D2D",
           "dark": {
             "image": "./assets/images/splash-icon-dark.png",
-            "backgroundColor": "#1A1A1A"
+            "backgroundColor": "#2D2D2D"
           }
         }
       ],
-      "./plugins/withFinnriSplashThemes",
       [
         "expo-audio",
         {

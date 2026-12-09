@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, StyleSheet, useColorScheme as useSystemColorScheme, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 
-import { FinnriLogoMark } from '@/components/FinnriLogoMark';
 import { FinnriWordmark } from '@/components/FinnriWordmark';
-import { SPLASH_TILE_DP } from '@/constants/brand';
-import { Colors, Fonts, getMoodColors } from '@/constants/theme';
+import {
+  APP_TILE,
+  FINNRI_MARK_PATH,
+  FINNRI_TILE_MARK_RATIO,
+  SPLASH_MARK_HEIGHT_DP,
+  finnriMarkTransform,
+} from '@/constants/brand';
+import { Colors, Fonts } from '@/constants/theme';
 import { useAppMoodStore } from '@/hooks/use-app-mood-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMotion } from '@/hooks/use-motion';
@@ -20,23 +26,12 @@ interface FinnriSplashScreenProps {
 const TILE = 88;
 /** How far the tile rises from the centre to make room for the tagline. */
 const LIFT = 32;
+/** The tile's corner, as a share of its side (the brand's 22.5 on 100). */
+const TILE_RADIUS = 0.225;
 /** How long the finished intro stays on screen before Home takes over. */
 const HOLD_MS = 650;
-/** Android 13: the first version that lets the app pick its splash style. */
-const SPLASH_THEME_API = 33;
 
-/**
- * The background Android drew the native splash on, when it can't be the
- * user's mood: before Android 13 the system only knows the manifest's style,
- * the default Finnri mood in the phone's light or dark. `null` where it matches.
- */
-function useManifestSplashGround(): string | null {
-  const phoneDark = useSystemColorScheme() === 'dark';
-  if (Platform.OS !== 'android' || Number(Platform.Version) >= SPLASH_THEME_API) return null;
-  return getMoodColors('finnri')[phoneDark ? 'dark' : 'light'].background;
-}
-
-/** True once the stored mood is loaded, so the first frame draws the user's background. */
+/** True once the stored mood is loaded, so the tile shrinks onto the user's background. */
 function useMoodHydrated() {
   const [hydrated, setHydrated] = useState(() => useAppMoodStore.persist.hasHydrated());
   useEffect(() => {
@@ -52,17 +47,15 @@ function useMoodHydrated() {
 /**
  * The launch intro, continuing the native splash without a seam.
  *
- * Android draws the native splash before any JS runs: the charcoal logo tile
- * (the launcher icon's) on the user's mood background, light or dark
- * (`plugins/withFinnriSplashThemes.js`). This screen's first frame is exactly
- * that, the same background and a tile of the same size in the same place, so
- * the hand-off can't be seen. Then the tile settles to its intro size and rises,
- * the tagline's two halves follow, then the wordmark.
- *
- * Before Android 13 the native splash can only use the default mood, so the
- * intro starts on that and fades to the user's own background as the tile moves.
- * Nothing is drawn until the stored mood has loaded, or the first frame would
- * be the default mood and then jump.
+ * Android draws the native splash before any JS runs: the launcher icon
+ * full-screen, the coral mark on charcoal, in every mood and in dark mode
+ * (app.json, expo-splash-screen). This screen's first frame is exactly that,
+ * the same colours and a mark of the same size in the same place, so the
+ * hand-off can't be seen. Then, in one move, the charcoal draws itself in
+ * around the mark until it is the logo tile, uncovering the user's mood
+ * behind it, the mark settling at the brand's ratio inside it; the tagline's
+ * two halves follow, then the wordmark. It waits for the stored mood first, so
+ * what the charcoal uncovers is the user's background, not the default.
  *
  * Reduced motion shows the finished frame at once.
  */
@@ -70,19 +63,24 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
   const theme = Colors[useColorScheme() ?? 'light'];
   const motion = useMotion();
   const hydrated = useMoodHydrated();
-  const manifestGround = useManifestSplashGround();
-  const fromGround = manifestGround && manifestGround.toUpperCase() !== theme.background.toUpperCase() ? manifestGround : null;
   // The window until the first layout, then this view's own size: under
   // edge-to-edge it is the whole screen, which is what the native splash
-  // centres its logo in, and some phones' window height leaves out the
+  // centres its mark in, and some phones' window height leaves out the
   // navigation bar.
   const window = useWindowDimensions();
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const width = size?.width ?? window.width;
   const height = size?.height ?? window.height;
+  const tileScale = TILE / (Math.max(width, height) * 2.4);
 
-  const tileScale = useSharedValue(1);
-  const ground = useSharedValue(1);
+  // A rounded square big enough that its corners sit off-screen at full size.
+  const cover = Math.max(width, height) * 2.4;
+  // The mark starts at the native splash's size and ends at the tile's ratio.
+  const markEnd = (TILE * FINNRI_TILE_MARK_RATIO) / SPLASH_MARK_HEIGHT_DP;
+  const markBox = SPLASH_MARK_HEIGHT_DP / FINNRI_TILE_MARK_RATIO;
+
+  const coverScale = useSharedValue(1);
+  const markScale = useSharedValue(1);
   const lift = useSharedValue(0);
   const line1 = useSharedValue(0);
   const line2 = useSharedValue(0);
@@ -90,7 +88,7 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
 
   useEffect(() => {
     // Waits for the first layout: every position below comes from it, and
-    // starting on the window's guess could shift the tile mid-move.
+    // starting on the window's guess could shift the mark mid-move.
     if (!size || !hydrated) return undefined;
     // Laid out, so this frame draws the native splash's picture. Hide the
     // native one behind it, then move from the frame after.
@@ -113,9 +111,9 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
 
   const start = () => {
     const settle = motion.enter('intro');
-    tileScale.value = withTiming(TILE / SPLASH_TILE_DP, settle);
+    coverScale.value = withTiming(tileScale, settle);
+    markScale.value = withTiming(markEnd, settle);
     lift.value = withTiming(-LIFT, settle);
-    ground.value = withTiming(0, settle);
 
     // The words start once the tile has mostly arrived.
     const after = Math.round(motion.duration('intro') * 0.6);
@@ -128,9 +126,11 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
     return setTimeout(() => onAnimationComplete?.(), total);
   };
 
-  const groundStyle = useAnimatedStyle(() => ({ opacity: ground.value }));
-  const tileStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: lift.value }, { scale: tileScale.value }],
+  const coverStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: lift.value }, { scale: coverScale.value }],
+  }));
+  const markStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: lift.value }, { scale: markScale.value }],
   }));
   const rise = (value: { value: number }) => {
     'worklet';
@@ -142,6 +142,11 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
 
   const centreX = width / 2;
   const centreY = height / 2;
+  const mark = (fill: string) => (
+    <Svg width={markBox} height={markBox} viewBox="0 0 100 100">
+      <Path d={FINNRI_MARK_PATH} fill={fill} transform={finnriMarkTransform(FINNRI_TILE_MARK_RATIO)} />
+    </Svg>
+  );
 
   return (
     <View
@@ -150,20 +155,29 @@ export function FinnriSplashScreen({ onFirstFrame, onAnimationComplete }: Finnri
       accessible
       accessibilityRole="image"
       accessibilityLabel="Finnri. Track money. Save money.">
-      {fromGround ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: fromGround }, groundStyle]}
-        />
-      ) : null}
       <Animated.View
         pointerEvents="none"
         style={[
           styles.centred,
-          { left: centreX - SPLASH_TILE_DP / 2, top: centreY - SPLASH_TILE_DP / 2 },
-          tileStyle,
+          {
+            width: cover,
+            height: cover,
+            left: centreX - cover / 2,
+            top: centreY - cover / 2,
+            borderRadius: cover * TILE_RADIUS,
+            backgroundColor: APP_TILE.fill,
+          },
+          coverStyle,
+        ]}
+      />
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.centred,
+          { width: markBox, height: markBox, left: centreX - markBox / 2, top: centreY - markBox / 2 },
+          markStyle,
         ]}>
-        <FinnriLogoMark size={SPLASH_TILE_DP} />
+        {mark(APP_TILE.ink)}
       </Animated.View>
 
       <View style={[styles.tagline, { top: centreY - LIFT + TILE / 2 + 24 }]}>
