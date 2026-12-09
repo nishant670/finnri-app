@@ -1,0 +1,89 @@
+import { readApiError } from './api-error';
+import { getClientTimeZone } from './datetime';
+import { API_BASE_URL } from './transactions';
+
+/**
+ * The first-week ritual (B3, ../docs/first-week/PLAN_2026-12-09.md): day 1
+ * "log 3", day 3 "your first leak", day 7 "your first week". The server
+ * decides the day and the step; the app shows it.
+ */
+
+export type FirstWeekLeak = {
+  kind: 'owed' | 'subscription' | 'category';
+  /** "Food is 31% of your spending", "Rahul owes you ₹1,500". */
+  text: string;
+  amount: number;
+  percentage?: number;
+  category?: string;
+};
+
+export type FirstWeekRecap = {
+  entries: number;
+  spent: number;
+  /** Null with no earned income logged: no "kept" figure built on missing income. */
+  kept: number | null;
+  leak: FirstWeekLeak | null;
+  top_category?: string;
+};
+
+export type FirstWeekStep = 'day1' | 'day3' | 'day7' | '';
+
+export type FirstWeek = {
+  active: boolean;
+  day: number;
+  step: FirstWeekStep;
+  entries: number;
+  target: number;
+  leak: FirstWeekLeak | null;
+  recap: FirstWeekRecap | null;
+  off: boolean;
+};
+
+const headers = (token: string, json = false) => ({
+  ...(json ? { 'Content-Type': 'application/json' } : {}),
+  Authorization: `Bearer ${token}`,
+});
+
+export const fetchFirstWeek = async (token: string): Promise<FirstWeek> => {
+  const params = new URLSearchParams({ tz: getClientTimeZone() });
+  const response = await fetch(`${API_BASE_URL}/v1/first-week?${params.toString()}`, {
+    headers: headers(token),
+  });
+  if (!response.ok) {
+    throw await readApiError(response, 'Could not load your first week.');
+  }
+  return response.json();
+};
+
+/** The Profile switch: true turns the cards and pushes off. */
+export const setFirstWeekOff = async (token: string, off: boolean): Promise<boolean> => {
+  const response = await fetch(`${API_BASE_URL}/v1/user/first-week`, {
+    method: 'PUT',
+    headers: headers(token, true),
+    body: JSON.stringify({ off }),
+  });
+  if (!response.ok) {
+    throw await readApiError(response, 'Could not save this setting.');
+  }
+  return ((await response.json()) as { off: boolean }).off;
+};
+
+/** What the Home card says for the current step, or null for no card. */
+export const firstWeekCard = (week: FirstWeek | null): { title: string; body: string } | null => {
+  if (!week?.active) return null;
+  if (week.step === 'day3') {
+    return week.leak
+      ? { title: 'Your first leak', body: `Based on what you logged: ${week.leak.text}.` }
+      : {
+          title: 'Your first leak is almost ready',
+          body: 'Log 3 things you spent to see where your money goes.',
+        };
+  }
+  if (week.step === 'day7') {
+    return {
+      title: 'Your first week with Finnri',
+      body: 'What you logged, spent and kept, and your first leak.',
+    };
+  }
+  return null;
+};

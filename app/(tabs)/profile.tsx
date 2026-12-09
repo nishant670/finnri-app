@@ -12,6 +12,8 @@ import { PressableView } from '@/components/ui/PressableView';
 import { TabHeader } from '@/components/ui/TabHeader';
 import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { setFirstWeekOff } from '@/lib/first-week';
+import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { useHasPassed } from '@/hooks/use-has-passed';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { describeAccess, fetchBillingStatus, type BillingStatus } from '@/lib/billing';
@@ -23,7 +25,6 @@ import { dropAllQueued, flushQueued, listQueued } from '@/lib/offline-queue';
 import { describeWaiting } from '@/components/home/OfflineQueueCard';
 import { unregisterPushDevice } from '@/lib/push-device';
 import { appVersionLabel } from '@/lib/app-version';
-
 
 /**
  * Identity, plan, security, support — and nothing else.
@@ -37,7 +38,7 @@ import { appVersionLabel } from '@/lib/app-version';
 export default function ProfileScreen() {
   const { colors } = useThemeTokens();
   const router = useRouter();
-  const { user, token, clearAuth } = useAuthStore();
+  const { user, token, clearAuth, updateUser } = useAuthStore();
   const dialog = useAppDialog();
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
   const [isBillingLoading, setIsBillingLoading] = useState(false);
@@ -99,6 +100,23 @@ export default function ProfileScreen() {
   );
 
   const { smartSorting, setSmartSorting } = useAppSettingsStore();
+  /** B3: the first-week tips switch, saved on the server (it stops the pushes too). */
+  const firstWeekOn = !user?.first_week_off;
+  const toggleFirstWeek = async (on: boolean) => {
+    if (!token) return;
+    updateUser({ first_week_off: !on });
+    try {
+      const off = await setFirstWeekOff(token, !on);
+      updateUser({ first_week_off: off });
+    } catch (error) {
+      updateUser({ first_week_off: on });
+      void dialog.alert({
+        title: 'Not saved',
+        message: getFriendlyErrorMessage(error, 'Could not change first-week tips. Try again.'),
+        tone: 'error',
+      });
+    }
+  };
   const displayName = userDisplayName(user?.username);
   const monogram = getMonogram(displayName);
   const hasEmail = !!user?.email?.trim();
@@ -146,22 +164,44 @@ export default function ProfileScreen() {
             : 'No AI credits left today — they reset tomorrow';
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={[styles.flex, { backgroundColor: colors.background }]}
+      edges={['top', 'left', 'right']}>
       <TabHeader
         title="Profile"
-        actions={[{ icon: 'magic-staff', accessibilityLabel: 'App mood', onPress: () => router.push('/app-mood') }]}
+        actions={[
+          {
+            icon: 'magic-staff',
+            accessibilityLabel: 'App mood',
+            onPress: () => router.push('/app-mood'),
+          },
+        ]}
       />
 
-      <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        <View style={[styles.card, styles.identity, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <ScrollView
+        ref={scrollRef}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}>
+        <View
+          style={[
+            styles.card,
+            styles.identity,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}>
           {user?.profile_photo_uri ? (
-            <Image source={{ uri: user.profile_photo_uri }} style={styles.avatar} resizeMode="cover" />
+            <Image
+              source={{ uri: user.profile_photo_uri }}
+              style={styles.avatar}
+              resizeMode="cover"
+            />
           ) : (
             <View
               accessible
               accessibilityLabel={`${displayName} monogram`}
               style={[styles.avatar, styles.monogram, { backgroundColor: colors.selectedFill }]}>
-              <ThemedText style={[styles.monogramText, { color: colors.text }]}>{monogram}</ThemedText>
+              <ThemedText style={[styles.monogramText, { color: colors.text }]}>
+                {monogram}
+              </ThemedText>
             </View>
           )}
           <View style={styles.identityText}>
@@ -178,12 +218,17 @@ export default function ProfileScreen() {
             accessibilityRole="button"
             accessibilityLabel={isProfileIncomplete ? 'Edit profile, incomplete' : 'Edit profile'}
             onPress={() => router.push('/edit-profile')}
-            style={[styles.editButton, { borderColor: colors.borderStrong, backgroundColor: colors.card }]}
+            style={[
+              styles.editButton,
+              { borderColor: colors.borderStrong, backgroundColor: colors.card },
+            ]}
             pressedStyle={styles.pressed}>
             <MaterialCommunityIcons name="pencil-outline" size={16} color={colors.text} />
             <ThemedText style={[styles.editLabel, { color: colors.text }]}>Edit</ThemedText>
             {isProfileIncomplete ? (
-              <View style={[styles.dot, { backgroundColor: colors.warning, borderColor: colors.card }]} />
+              <View
+                style={[styles.dot, { backgroundColor: colors.warning, borderColor: colors.card }]}
+              />
             ) : null}
           </PressableView>
         </View>
@@ -203,7 +248,12 @@ export default function ProfileScreen() {
         ) : null}
 
         <SettingsSection title="Plan & AI">
-          <SettingsRow icon="creation" title="Plans & credits" subtitle={creditLine} onPress={() => router.push('/billing')} />
+          <SettingsRow
+            icon="creation"
+            title="Plans & credits"
+            subtitle={creditLine}
+            onPress={() => router.push('/billing')}
+          />
           <SettingsRow
             icon="tag-outline"
             title="What uses AI credits"
@@ -223,7 +273,13 @@ export default function ProfileScreen() {
             title="Smart Sorting"
             subtitle="Auto-apply AI category, tag and payment suggestions"
             divider
-            accessory={<HapticSwitch accessibilityLabel="Smart Sorting" value={smartSorting} onValueChange={setSmartSorting} />}
+            accessory={
+              <HapticSwitch
+                accessibilityLabel="Smart Sorting"
+                value={smartSorting}
+                onValueChange={setSmartSorting}
+              />
+            }
           />
         </SettingsSection>
         {isGuest ? (
@@ -236,6 +292,19 @@ export default function ProfileScreen() {
             sit on Money and Export in the Transactions ⋯; App mood stays on
             the header's wand (P35 declined). */}
         <SettingsSection title="App">
+          <SettingsRow
+            icon="calendar-star"
+            title="First-week tips"
+            subtitle="Day 1, 3 and 7 tips and your first-week recap"
+            divider
+            accessory={
+              <HapticSwitch
+                accessibilityLabel="First-week tips"
+                value={firstWeekOn}
+                onValueChange={(on) => void toggleFirstWeek(on)}
+              />
+            }
+          />
           <SettingsRow
             icon="calculator-variant-outline"
             title="Calculators"
@@ -291,14 +360,20 @@ export default function ProfileScreen() {
             accessibilityLabel="Log out of Finnri"
             disabled={isLoggingOut}
             onPress={() => void handleLogout()}
-            style={[styles.card, styles.logout, { backgroundColor: colors.card, borderColor: colors.border }]}
+            style={[
+              styles.card,
+              styles.logout,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
             pressedStyle={styles.pressed}>
             {isLoggingOut ? (
               <ActivityIndicator size="small" color={colors.negative} />
             ) : (
               <MaterialCommunityIcons name="logout" size={18} color={colors.negative} />
             )}
-            <ThemedText style={[styles.logoutLabel, { color: colors.negative }]}>Log out</ThemedText>
+            <ThemedText style={[styles.logoutLabel, { color: colors.negative }]}>
+              Log out
+            </ThemedText>
           </PressableView>
         )}
 
