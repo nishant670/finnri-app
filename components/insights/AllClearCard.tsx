@@ -2,14 +2,16 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { DashboardResponse, moneyOutOf } from '@/lib/insights';
+import { DashboardResponse } from '@/lib/insights';
+import { keptFigures } from '@/lib/kept';
 import { Eyebrow, HueTile, InsightCard, insightText } from './insight-ui';
 import { PulseMetric } from './PeriodPulseCard';
 
 export function AllClearCard({ dashboard }: { dashboard: DashboardResponse }) {
   const { colors } = useThemeTokens();
   const topCategory = dashboard.top_categories[0];
-  const surplus = dashboard.summary.total_income - moneyOutOf(dashboard.summary);
+  // Same figure as Home's "Kept so far" (B1): income − spent.
+  const kept = keptFigures(dashboard.summary);
 
   return (
     <InsightCard>
@@ -27,7 +29,11 @@ export function AllClearCard({ dashboard }: { dashboard: DashboardResponse }) {
         </View>
       </View>
       <View style={[styles.metrics, { borderTopColor: colors.border }]}>
-        <PulseMetric label={surplus >= 0 ? 'Surplus' : 'Over income'} amount={Math.abs(surplus)} />
+        {kept ? (
+          <PulseMetric label={kept.over ? 'Over income' : 'Kept'} amount={kept.amount} />
+        ) : (
+          <PulseMetric label="Kept" value="—" />
+        )}
         {/* The fallback is a figure and the real thing is a category name, so
             this is two different metrics wearing one label rather than one
             metric with an optional format. */}

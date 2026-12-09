@@ -19,14 +19,15 @@ export const getBurnRateCopy = (dashboard: DashboardResponse) => {
   if (income > out) {
     const remaining = income - out;
     const days = Math.max(1, Math.round(remaining / daily));
-    return `At your current spending pace, your surplus can cover ~${days} more days.`;
+    return `At your current pace, what's left after spending and investing covers ~${days} more days.`;
   }
   return 'Spending has caught up with recorded income for this period.';
 };
 export const getPeriodPulse = (dashboard: DashboardResponse, reviewCount: number) => {
   const { total_income: income, transaction_count: count } = dashboard.summary;
-  // Investments are money going out too; the pulse weighs everything that left.
-  const spent = moneyOutOf(dashboard.summary);
+  // Investments count as kept, not as spending (B1, K1), so the verdict reads
+  // the same figure as the Kept metric beside it.
+  const spent = dashboard.summary.total_spent;
   if (count === 0) {
     return {
       label: 'Waiting for data',
