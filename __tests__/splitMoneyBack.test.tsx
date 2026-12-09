@@ -11,6 +11,7 @@ import { notificationDestination } from '@/lib/notification-kinds';
 import {
   isValidUpiId,
   owedToYou,
+  paymentClaimConflictMessage,
   remindMessageWithLink,
   settleUrl,
   upiPayUrl,
@@ -236,5 +237,15 @@ describe('Payment claims (S2)', () => {
     expect(
       notificationDestination({ type: 'split.payment_claim', action_url: '/split/payment-claims' })
     ).toBe('/(tabs)/split');
+  });
+});
+
+describe('Record refused (409)', () => {
+  it('explains a Record that recorded nothing, and stays quiet for one already answered', () => {
+    expect(paymentClaimConflictMessage('payment_claim_nothing_owed')?.title).toBe(
+      'Nothing left to record'
+    );
+    expect(paymentClaimConflictMessage('payment_claim_friend_gone')?.title).toBe('Friend removed');
+    expect(paymentClaimConflictMessage('payment_claim_already_decided')).toBeNull();
   });
 });

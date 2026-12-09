@@ -112,6 +112,28 @@ export type PaymentClaim = {
   created_at: string;
 };
 
+/**
+ * What to tell the user when Record or Not received is refused (409). The card
+ * goes either way; only a refused Record that recorded nothing needs words.
+ */
+export const paymentClaimConflictMessage = (
+  code?: string
+): { title: string; message: string } | null => {
+  if (code === 'payment_claim_nothing_owed') {
+    return {
+      title: 'Nothing left to record',
+      message: 'This friend owes you nothing now, so the payment was not recorded.',
+    };
+  }
+  if (code === 'payment_claim_friend_gone') {
+    return {
+      title: 'Friend removed',
+      message: 'This friend is no longer in your list, so the payment was not recorded.',
+    };
+  }
+  return null;
+};
+
 export const fetchPaymentClaims = async (token: string): Promise<PaymentClaim[]> => {
   const response = await fetch(`${API_BASE_URL}/v1/split/payment-claims`, {
     headers: headers(token),

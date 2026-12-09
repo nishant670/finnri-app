@@ -12,16 +12,37 @@ import {
   type ExpenseFlowScreen,
 } from '@/components/split/expense/AddExpenseModal';
 import { CreateGroupModal } from '@/components/split/modals/CreateGroupModal';
-import { SearchField, SegmentedSections, SplitScreenFrame, type ActiveSection } from '@/components/split/primitives/SplitChrome';
+import {
+  SearchField,
+  SegmentedSections,
+  SplitScreenFrame,
+  type ActiveSection,
+} from '@/components/split/primitives/SplitChrome';
 import { FriendDetailModal } from '@/components/split/modals/FriendDetailModal';
 import { GroupDetailModal } from '@/components/split/modals/GroupDetailModal';
 import { GroupDefaultSplitModal } from '@/components/split/modals/GroupDefaultSplitModal';
 import { GroupSettingsModal } from '@/components/split/modals/GroupSettingsModal';
-import { PeoplePickerModal, type PeoplePickerTarget } from '@/components/split/modals/PeoplePickerModal';
+import {
+  PeoplePickerModal,
+  type PeoplePickerTarget,
+} from '@/components/split/modals/PeoplePickerModal';
 import { GroupActionModal } from '@/components/split/modals/GroupActionModal';
 import { BillDetailModal } from '@/components/split/modals/BillDetailModal';
-import { composerMemberKeys, contactMatchesFriend, countHiddenSettledGroups, groupKindIconChoices, groupMatchesSearch, parseAmount, suggestGroupKindIcon, todayApiDate } from '@/components/split/split-utils';
-import type { DeviceContactOption, GroupActionMode, SplitGroupSummary } from '@/components/split/split-types';
+import {
+  composerMemberKeys,
+  contactMatchesFriend,
+  countHiddenSettledGroups,
+  groupKindIconChoices,
+  groupMatchesSearch,
+  parseAmount,
+  suggestGroupKindIcon,
+  todayApiDate,
+} from '@/components/split/split-utils';
+import type {
+  DeviceContactOption,
+  GroupActionMode,
+  SplitGroupSummary,
+} from '@/components/split/split-types';
 import type { EntryForm } from '@/components/transactions/TransactionFormModal';
 import {
   billToComposerForm,
@@ -95,11 +116,72 @@ import {
   type SplitSlotPerson,
   type SplitWeights,
 } from '@/lib/split-preferences';
-import { SPLIT_GROUP_OWNER_SLOT, SplitApiError, archiveSplitGroup, archiveSplitFriend, createSplitBill, createSplitFriend, createSplitGroup, createSplitGroupDirectInvite, createSplitGroupInviteLink, createSplitSettlement, decideSplitSettlement, deleteSplitBill, fetchPendingSplitSettlements, fetchSplitActivityPage, fetchSplitBalances, fetchSplitBills, fetchSplitFriends, fetchSplitGroups, fetchSplitGroupDirectInvites, leaveSplitGroup, mergeSplitFriend, newMemberPayload, revokeSplitGroupDirectInvite, splitScreenState, updateSplitBill, updateSplitFriend, setSplitGroupDefaultSplit, updateSplitGroup, type SettlementDirection, type SettlementPaymentMode, type SplitActivityItem, type SplitBalance, type SplitBill, type SplitFriend, type SplitGroup, type SplitGroupEntryDisposition, type SplitGroupDirectInvite, type SplitSettlement, type SplitGroupMemberInvite } from '@/lib/splits';
+import {
+  SPLIT_GROUP_OWNER_SLOT,
+  SplitApiError,
+  archiveSplitGroup,
+  archiveSplitFriend,
+  createSplitBill,
+  createSplitFriend,
+  createSplitGroup,
+  createSplitGroupDirectInvite,
+  createSplitGroupInviteLink,
+  createSplitSettlement,
+  decideSplitSettlement,
+  deleteSplitBill,
+  fetchPendingSplitSettlements,
+  fetchSplitActivityPage,
+  fetchSplitBalances,
+  fetchSplitBills,
+  fetchSplitFriends,
+  fetchSplitGroups,
+  fetchSplitGroupDirectInvites,
+  leaveSplitGroup,
+  mergeSplitFriend,
+  newMemberPayload,
+  revokeSplitGroupDirectInvite,
+  splitScreenState,
+  updateSplitBill,
+  updateSplitFriend,
+  setSplitGroupDefaultSplit,
+  updateSplitGroup,
+  type SettlementDirection,
+  type SettlementPaymentMode,
+  type SplitActivityItem,
+  type SplitBalance,
+  type SplitBill,
+  type SplitFriend,
+  type SplitGroup,
+  type SplitGroupEntryDisposition,
+  type SplitGroupDirectInvite,
+  type SplitSettlement,
+  type SplitGroupMemberInvite,
+} from '@/lib/splits';
 import { TView } from '@/components/split/primitives/themed-interop';
-import { friendsLookIdentical, toDeviceContactOption, getBalanceTone, buildParticipantsFromSelection, getSafeExportFileName, buildGroupExportCsv, formatFriendlySplitError, type ParticipantDraft, type DuplicateFriendPair } from '@/lib/split-screen-helpers';
+import {
+  friendsLookIdentical,
+  toDeviceContactOption,
+  getBalanceTone,
+  buildParticipantsFromSelection,
+  getSafeExportFileName,
+  buildGroupExportCsv,
+  formatFriendlySplitError,
+  type ParticipantDraft,
+  type DuplicateFriendPair,
+} from '@/lib/split-screen-helpers';
 
-import { buildFriendById, buildFriendDetailSummaries, buildGroupSummaries, buildActivityListItems, buildRecentActivity, computeBalanceTotals, describeOpenFriendBalance, filterVisibleActivity, filterVisibleFriends, filterVisibleGroups } from '@/lib/split-screen-model';
+import {
+  buildFriendById,
+  buildFriendDetailSummaries,
+  buildGroupSummaries,
+  buildActivityListItems,
+  buildRecentActivity,
+  computeBalanceTotals,
+  describeOpenFriendBalance,
+  filterVisibleActivity,
+  filterVisibleFriends,
+  filterVisibleGroups,
+} from '@/lib/split-screen-model';
 import { SplitActivityRow } from '@/components/split/rows/SplitActivityRow';
 import { SplitFriendRow } from '@/components/split/rows/SplitFriendRow';
 import { SplitGroupCard } from '@/components/split/rows/SplitGroupCard';
@@ -114,6 +196,7 @@ import {
   fetchPaymentClaims,
   isValidUpiId,
   normalizeUpiId,
+  paymentClaimConflictMessage,
   recordPaymentClaim,
   type PaymentClaim,
 } from '@/lib/split-share';
@@ -545,14 +628,20 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     } finally {
       setLoading(false);
     }
-  }, [captureEntitlement, clearEntitlement, refreshActivity, refreshEMIStrip, refreshSettlementRequests, token]);
+  }, [
+    captureEntitlement,
+    clearEntitlement,
+    refreshActivity,
+    refreshEMIStrip,
+    refreshSettlementRequests,
+    token,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
       void loadSplitData();
     }, [loadSplitData])
   );
-
 
   const loadDeviceContacts = useCallback(async () => {
     setContactsLoading(true);
@@ -652,9 +741,15 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     return new Map(balances.map((balance) => [balance.friend.id, balance]));
   }, [balances]);
 
-  const friendById = useMemo(() => buildFriendById(friends, groups, bills), [bills, friends, groups]);
+  const friendById = useMemo(
+    () => buildFriendById(friends, groups, bills),
+    [bills, friends, groups]
+  );
 
-  const groupSummaries = useMemo(() => buildGroupSummaries({ groups, bills, friendById, currentUserName, currentUserContact }), [bills, currentUserContact, currentUserName, friendById, groups]);
+  const groupSummaries = useMemo(
+    () => buildGroupSummaries({ groups, bills, friendById, currentUserName, currentUserContact }),
+    [bills, currentUserContact, currentUserName, friendById, groups]
+  );
 
   // Arriving from an invite: open the group that was just joined once it has
   // loaded. The param is taken off the route at once and held only for this
@@ -675,9 +770,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setSelectedGroupDetailId(pendingGroupId);
     setPendingGroupId(null);
   }, [groupSummaries, pendingGroupId]);
-  useFocusEffect(
-    useCallback(() => () => setPendingGroupId(null), [])
-  );
+  useFocusEffect(useCallback(() => () => setPendingGroupId(null), []));
 
   const selectedGroupSummary = useMemo(
     () => groupSummaries.find((summary) => summary.group.id === selectedGroupDetailId) ?? null,
@@ -709,7 +802,10 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       if (item.side === 'owner' && item.planId) {
         router.push({ pathname: '/emi-plans/[id]', params: { id: String(item.planId) } });
       } else if (item.requestId) {
-        router.push({ pathname: '/split/emi-requests/[id]', params: { id: String(item.requestId) } });
+        router.push({
+          pathname: '/split/emi-requests/[id]',
+          params: { id: String(item.requestId) },
+        });
       }
     },
     [router]
@@ -756,7 +852,10 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     loadPendingGroupInvites,
   ]);
 
-  const friendDetailSummaries = useMemo(() => buildFriendDetailSummaries({ friends, bills, groupSummaries, balanceByFriendId }), [balanceByFriendId, bills, friends, groupSummaries]);
+  const friendDetailSummaries = useMemo(
+    () => buildFriendDetailSummaries({ friends, bills, groupSummaries, balanceByFriendId }),
+    [balanceByFriendId, bills, friends, groupSummaries]
+  );
 
   const selectedFriendDetailSummary = useMemo(
     () =>
@@ -939,8 +1038,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const hiddenSettledFriendCount = useMemo(
     () =>
       balanceFilter === 'open'
-        ? filterVisibleFriends({ friends, balanceByFriendId, normalizedSearch, balanceFilter: 'settled' })
-            .length
+        ? filterVisibleFriends({
+            friends,
+            balanceByFriendId,
+            normalizedSearch,
+            balanceFilter: 'settled',
+          }).length
         : 0,
     [balanceByFriendId, balanceFilter, friends, normalizedSearch]
   );
@@ -1359,9 +1462,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
      * group is known, not asked for again.
      */
     const groupDefault = nextGroup?.default_split ?? null;
-    const translated = nextGroup && groupDefault
-      ? defaultSplitToComposerKeys(nextGroup, groupDefault)
-      : null;
+    const translated =
+      nextGroup && groupDefault ? defaultSplitToComposerKeys(nextGroup, groupDefault) : null;
     // The default names people by the owner's friend rows. Anything that no
     // longer maps — a member who has left, or the owner themselves seen from
     // another member's expense composer, which can only name that member's own
@@ -1579,7 +1681,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setGroupKind(summary.kind);
     setGroupPhotoUri(summary.group.photo_url || null);
     setGroupKindLabel(summary.group.kind_label ?? '');
-    setGroupKindIcon(summary.group.kind_icon || suggestGroupKindIcon(summary.group.kind_label ?? ''));
+    setGroupKindIcon(
+      summary.group.kind_icon || suggestGroupKindIcon(summary.group.kind_label ?? '')
+    );
     // A saved icon is whatever the user last settled on; keep it unless they
     // pick again.
     setGroupKindIconPicked(Boolean(summary.group.kind_icon));
@@ -1892,7 +1996,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       const savedGroup = await updateSplitGroup(token, memberPickerSummary.group.id, {
         name: memberPickerSummary.group.name,
         kind: memberPickerSummary.kind,
-        friend_ids: [...new Set([...memberPickerFriendIds, ...createdFriends.map((friend) => friend.id)])],
+        friend_ids: [
+          ...new Set([...memberPickerFriendIds, ...createdFriends.map((friend) => friend.id)]),
+        ],
       });
       reportMemberInvites(savedGroup.member_invites ?? []);
       const groupId = memberPickerSummary.group.id;
@@ -2252,9 +2358,17 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       setPaymentClaims((current) => current.filter((row) => row.id !== claim.id));
       if (decision === 'record') await loadSplitData();
     } catch (decisionError) {
-      // 409: already answered on another device, so it is gone either way.
-      if ((decisionError as { status?: number })?.status === 409) {
+      // 409: the server has closed this claim either way (answered on another
+      // device, nothing owed any more, or the friend was removed). The card
+      // goes; a Record that recorded nothing says so.
+      const failure = decisionError as { status?: number; code?: string };
+      if (failure?.status === 409) {
         setPaymentClaims((current) => current.filter((row) => row.id !== claim.id));
+        const notice = paymentClaimConflictMessage(failure.code);
+        if (notice) {
+          await dialog.alert({ ...notice, tone: 'warning' });
+          await loadSplitData();
+        }
       } else {
         reportSplitError(decisionError, 'Unable to update that payment.');
       }
@@ -2368,9 +2482,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       onOpen={() => openFriendDetail(friend.id)}
       onLongPress={() => setSelectedFriendActions(friend)}
       groupCount={groupCountByFriendId.get(friend.id) ?? 0}
-      onRemind={() =>
-        void remindFriend(friend, balanceByFriendId.get(friend.id)?.net_balance ?? 0)
-      }
+      onRemind={() => void remindFriend(friend, balanceByFriendId.get(friend.id)?.net_balance ?? 0)}
       onSettle={() => void openSettlementForFriend(friend.id)}
     />
   );
@@ -2419,7 +2531,6 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   // as they did in the ScrollView this replaced.
   const isActivityList =
     activeSection === 'activity' && !(loadError && screenState === 'unavailable');
-
 
   return (
     <SplitScreenFrame embedded={embedded} backgroundColor={theme.background}>
@@ -2589,13 +2700,11 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
                       hideFilter={visibleFriends.length > 0}
                     />
                   )}
-
                 </>
               )}
             </>
           }
         />
-
 
         <BalanceFilterSheet
           visible={filterSheetVisible}
@@ -2854,11 +2963,17 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           onToggleContact={toggleMemberPickerContact}
           onRequestContactsAccess={() => void requestContactsAccess()}
           onCreateFriend={
-            isAddFriendsPickerOpen ? openFriendComposerFromAddFriends : openFriendComposerFromMembers
+            isAddFriendsPickerOpen
+              ? openFriendComposerFromAddFriends
+              : openFriendComposerFromMembers
           }
-          onClose={() => (isAddFriendsPickerOpen ? closeAddFriendsPicker() : closeMemberPicker(true))}
+          onClose={() =>
+            isAddFriendsPickerOpen ? closeAddFriendsPicker() : closeMemberPicker(true)
+          }
           onSave={() =>
-            void (isAddFriendsPickerOpen ? handleAddFriendsFromContacts() : handleSaveGroupMembers())
+            void (isAddFriendsPickerOpen
+              ? handleAddFriendsFromContacts()
+              : handleSaveGroupMembers())
           }
         />
 
@@ -2880,17 +2995,17 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         />
 
         {/*
-          * The button used to say "Send invite" and what happened next was the
-          * share sheet. Nothing is emailed or texted — there is no mail or SMS
-          * provider behind this — so the label promised a delivery the app has
-          * never made, and an invite that was recorded but never shared looked
-          * exactly like one that was sent and did not arrive.
-          *
-          * The address is still worth collecting, but for the other reason: it
-          * is what matches the person to the friend row when they open the
-          * link, so they land on the balance already kept for them rather than
-          * on a second row of their own.
-          */}
+         * The button used to say "Send invite" and what happened next was the
+         * share sheet. Nothing is emailed or texted — there is no mail or SMS
+         * provider behind this — so the label promised a delivery the app has
+         * never made, and an invite that was recorded but never shared looked
+         * exactly like one that was sent and did not arrive.
+         *
+         * The address is still worth collecting, but for the other reason: it
+         * is what matches the person to the friend row when they open the
+         * link, so they land on the balance already kept for them rather than
+         * on a second row of their own.
+         */}
         <SplitGroupInviteModal
           visible={modal === 'group_invite'}
           errorMessage={modal === 'group_invite' ? error : null}
