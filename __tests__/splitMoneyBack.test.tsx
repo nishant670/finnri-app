@@ -6,7 +6,7 @@ import { OwedToYouRow } from '@/components/home/OwedToYouRow';
 import { PaymentClaimRequests } from '@/components/split/PaymentClaimRequests';
 import { SplitSettlementModal } from '@/components/split/SplitSettlementModal';
 import { useAuthStore } from '@/hooks/use-auth-store';
-import { useRemindFriend } from '@/hooks/use-remind-friend';
+import { SHARE_LINK_DEADLINE_MS, useRemindFriend } from '@/hooks/use-remind-friend';
 import { notificationDestination } from '@/lib/notification-kinds';
 import {
   isValidUpiId,
@@ -123,6 +123,74 @@ describe('Remind with a link (S1, S2)', () => {
     await act(() => result.current(friend, 1500));
     expect(mockConfirm).toHaveBeenCalledTimes(1);
     expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a sheet close itself before Add opens the profile', async () => {
+    // FriendDetailModal is a modal: a screen pushed while it is up opens underneath.
+    useAuthStore.setState({ token: 't', user: { uuid: 'u', is_guest: true, username: 'N' } });
+    mockConfirm.mockResolvedValue(true);
+    const order: string[] = [];
+    mockPush.mockImplementation(() => order.push('push'));
+    const beforeNavigate = jest.fn(() => order.push('close'));
+    const { result } = await renderHook(() => useRemindFriend({ beforeNavigate }));
+    await act(() => result.current(friend, 1500));
+    expect(order).toEqual(['close', 'push']);
+
+    // Only for that one step: an ordinary reminder leaves the sheet alone.
+    await act(() => result.current(friend, 1500));
+    expect(beforeNavigate).toHaveBeenCalledTimes(1);
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a second tap while the first reminder is still being made', async () => {
+    useAuthStore.setState({
+      token: 't',
+      user: { uuid: 'u', is_guest: true, username: 'N', upi_id: 'n@okhdfc' },
+    });
+    let answer: (value: unknown) => void = () => {};
+    global.fetch = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+    ) as unknown as typeof fetch;
+    const { result } = await renderHook(() => useRemindFriend());
+    // The hook keeps no state, so these calls need no act().
+    const first = result.current(friend, 1500);
+    await result.current(friend, 1500);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    answer({ ok: true, json: async () => ({ token: 'tok123', expires_at: '2027-01-08T00:00:00Z' }) });
+    await first;
+    expect(share).toHaveBeenCalledTimes(1);
+
+    // And the next tap works again.
+    const second = result.current(friend, 1500);
+    answer({ ok: true, json: async () => ({ token: 'tok123', expires_at: '2027-01-08T00:00:00Z' }) });
+    await second;
+    expect(share).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends without the link when the link never comes back', async () => {
+    useAuthStore.setState({
+      token: 't',
+      user: { uuid: 'u', is_guest: true, username: 'N', upi_id: 'n@okhdfc' },
+    });
+    // A half-open connection: Android's fetch would wait for good.
+    global.fetch = jest.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+    const { result } = await renderHook(() => useRemindFriend());
+    jest.useFakeTimers();
+    try {
+      const reminder = result.current(friend, 1500);
+      await jest.advanceTimersByTimeAsync(SHARE_LINK_DEADLINE_MS - 1);
+      expect(share).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await reminder;
+      expect(share).toHaveBeenCalledWith({
+        message: expect.stringMatching(/keeping track in Finnri\.$/),
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('still reminds, without a link, when the link cannot be made', async () => {

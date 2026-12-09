@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { Share } from 'react-native';
 
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { withDeadline } from '@/lib/deadline';
 import { fetchShareLink, remindMessageWithLink, settleUrl } from '@/lib/split-share';
 
 /** Asked once per phone: a reminder is a bad moment to be asked twice. */
@@ -27,48 +28,74 @@ const markUpiPromptShown = async () => {
 };
 
 /**
+ * How long Remind waits for the private link. Android's fetch never gives up
+ * on a half-open connection, and Remind used to open the share sheet at once:
+ * past this the reminder goes without the link rather than the tap looking dead.
+ */
+export const SHARE_LINK_DEADLINE_MS = 6000;
+
+type RemindOptions = {
+  /**
+   * Called just before "Add UPI ID" opens the profile. A caller inside a
+   * sheet closes itself here: sheets are modals, and a pushed screen opens
+   * underneath one.
+   */
+  beforeNavigate?: () => void;
+};
+
+/**
  * Remind (B5): the share sheet with what the friend owes and their private
  * link, where they can see the expenses and pay by UPI. The first time, with
  * no UPI ID saved, it offers to add one. If the link can't be made (offline),
  * the reminder still goes, without it.
  */
-export function useRemindFriend() {
+export function useRemindFriend({ beforeNavigate }: RemindOptions = {}) {
   const token = useAuthStore((state) => state.token);
   const upiId = useAuthStore((state) => state.user?.upi_id ?? '');
   const { confirm } = useAppDialog();
+  // One reminder at a time: a second tap while the link is being made would
+  // ask for a second link, and the server turns the first one off.
+  const busy = useRef(false);
 
   return useCallback(
     async (friend: { id: number; name: string }, amount: number) => {
-      if (!upiId && !(await upiPromptShown())) {
-        await markUpiPromptShown();
-        const firstName = friend.name.trim().split(/\s+/)[0] || 'your friend';
-        const add = await confirm({
-          title: 'Add your UPI ID?',
-          message: `Then ${firstName} can pay you in one tap from the reminder's link. You can also add it later in your profile.`,
-          confirmLabel: 'Add UPI ID',
-          cancelLabel: 'Send without it',
-          iconName: 'qrcode',
-        });
-        if (add) {
-          router.push('/edit-profile');
-          return;
-        }
-      }
-
-      let link: string | null = null;
-      if (token) {
-        try {
-          link = settleUrl((await fetchShareLink(token, friend.id)).token);
-        } catch {
-          link = null;
-        }
-      }
+      if (busy.current) return;
+      busy.current = true;
       try {
-        await Share.share({ message: remindMessageWithLink(friend.name, amount, link) });
-      } catch {
-        // Closing the sheet, or a share target failing, is not an app error.
+        if (!upiId && !(await upiPromptShown())) {
+          await markUpiPromptShown();
+          const firstName = friend.name.trim().split(/\s+/)[0] || 'your friend';
+          const add = await confirm({
+            title: 'Add your UPI ID?',
+            message: `Then ${firstName} can pay you in one tap from the reminder's link. You can also add it later in your profile.`,
+            confirmLabel: 'Add UPI ID',
+            cancelLabel: 'Send without it',
+            iconName: 'qrcode',
+          });
+          if (add) {
+            beforeNavigate?.();
+            router.push('/edit-profile');
+            return;
+          }
+        }
+
+        let link: string | null = null;
+        if (token) {
+          try {
+            link = settleUrl((await withDeadline(fetchShareLink(token, friend.id), SHARE_LINK_DEADLINE_MS)).token);
+          } catch {
+            link = null;
+          }
+        }
+        try {
+          await Share.share({ message: remindMessageWithLink(friend.name, amount, link) });
+        } catch {
+          // Closing the sheet, or a share target failing, is not an app error.
+        }
+      } finally {
+        busy.current = false;
       }
     },
-    [confirm, token, upiId]
+    [beforeNavigate, confirm, token, upiId]
   );
 }
