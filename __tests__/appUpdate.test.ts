@@ -12,7 +12,7 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { readReleaseNotesIndex } = require('../scripts/release-notes-index');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { checkReleaseNotes } = require('../scripts/check-release-notes');
+const { checkReleaseNotes, checkPublished, lastPlayBuild, readProductionLatest } = require('../scripts/check-release-notes');
 
 const NOW = 1_800_000_000_000;
 
@@ -199,6 +199,53 @@ describe('checkReleaseNotes (EAS pre-install)', () => {
   it('leaves development builds alone', () => {
     expect(checkReleaseNotes({ profile: 'development', recorded: 99, notes: [] })).toBeNull();
     expect(checkReleaseNotes({ profile: undefined, recorded: 99, notes: [] })).toBeNull();
+  });
+});
+
+describe('published release notes (production API)', () => {
+  const notes = [
+    { file: '1.7.ts', versionCode: 19, versionName: '1.7' },
+    { file: '1.6.ts', versionCode: 18, versionName: '1.6' },
+    { file: '1.5.ts', versionCode: 17, versionName: '1.5' },
+  ];
+
+  it('checks the last Play build: app.json’s on staging, the one before this build on Play', () => {
+    expect(lastPlayBuild({ profile: 'preview', recorded: 18, notes })).toBe(18);
+    expect(lastPlayBuild({ profile: 'production', recorded: 19, notes })).toBe(18);
+    // A gap in the numbers: the newest notes below this build.
+    expect(lastPlayBuild({ profile: 'production', recorded: 21, notes })).toBe(19);
+  });
+
+  it('has nothing to check for a first release, old builds without notes, or development', () => {
+    expect(lastPlayBuild({ profile: 'production', recorded: 17, notes })).toBe(0);
+    expect(lastPlayBuild({ profile: 'preview', recorded: 12, notes })).toBe(0);
+    expect(lastPlayBuild({ profile: 'development', recorded: 18, notes })).toBe(0);
+    expect(lastPlayBuild({ profile: undefined, recorded: 18, notes })).toBe(0);
+  });
+
+  it('stops when production is behind, naming the build and the command', () => {
+    // What happened: builds 17 and 18 shipped while production stayed on 16.
+    const problem = checkPublished({ expected: 18, latest: 16, notes });
+    expect(problem).toMatch(/Play build 18 \(1\.6\)/);
+    expect(problem).toMatch(/newest there: 16/);
+    expect(problem).toMatch(/--env production --version 18/);
+    expect(checkPublished({ expected: 18, latest: 0, notes })).toMatch(/newest there: none/);
+  });
+
+  it('passes when production has that build or a newer one, or there is nothing to check', () => {
+    expect(checkPublished({ expected: 18, latest: 18, notes })).toBeNull();
+    expect(checkPublished({ expected: 18, latest: 19, notes })).toBeNull();
+    expect(checkPublished({ expected: 0, latest: 0, notes })).toBeNull();
+  });
+
+  it('reads the newest published build, and answers null when it cannot', async () => {
+    const answers = (body: unknown, ok = true) => async () => ({ ok, json: async () => body });
+    expect(await readProductionLatest(answers({ latest_version_code: 16, releases: [] }))).toBe(16);
+    expect(await readProductionLatest(answers({ latest_version_code: 0 }))).toBe(0);
+    expect(await readProductionLatest(answers({ error: 'down' }, false))).toBeNull();
+    expect(await readProductionLatest(answers({}))).toBeNull();
+    expect(await readProductionLatest(async () => { throw new Error('offline'); })).toBeNull();
+    expect(await readProductionLatest(null)).toBeNull();
   });
 });
 

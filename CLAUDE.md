@@ -32,7 +32,7 @@ The ₹-F mark (R1), charcoal on a coral tile; Mukta wordmark `finnri`. Coral `#
 ## Variants and releases
 
 - `com.finnri.app` is the Play app. `APP_VARIANT=preview` (the `preview` EAS profile) builds **Finnri Preview**, `com.finnri.app.preview`, against staging, beside it. The Expo slug stays `ez-money` on purpose.
-- Release notes ("What's new") live in `lib/whats-new/<version>.ts`; `npm run release-notes:check` runs before every EAS build.
+- Release notes ("What's new") live in `lib/whats-new/<version>.ts`; `npm run release-notes:check` runs before every EAS build. It also stops a staging or Play build while the last Play build's notes are missing from the production API, and a daily workflow (`release-notes-published.yml`) fails on the default branch until they are published (`npm run release-notes:publish -- --env production`). Publish to production when a release is promoted; waiting for Play's approval is not needed.
 
 ## Where the plans live
 
