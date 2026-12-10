@@ -65,7 +65,7 @@ export const holdDestination = (destination: Href) => {
  * Holds the link that started the app (`app/+native-intent.ts`) until
  * `markAppOpen`, so it opens over the launch's own route instead of under it.
  */
-export const holdLaunchLink = (destination: Href) => {
+export const holdLaunchLink = (destination: Href | null) => {
   launchLink = destination;
 };
 

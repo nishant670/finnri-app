@@ -118,12 +118,6 @@ const readQueryValue = (query: string, key: string): string | null => {
   return null;
 };
 
-/** Home, with or without the widget's query: `/`, `/?compose=type`, `?captureFile=…`. */
-const HOME_LINK = /^\/?(?:\?([^#]*))?(?:#.*)?$/;
-
-/** Whether an in-app path opens Home. Reads nothing into the store. */
-export const isHomeLink = (path: string): boolean => HOME_LINK.test(path);
-
 /**
  * A widget link (`/?captureFile=…`, `/?compose=type`) that arrived while the
  * launch is unsettled, taken straight into the store instead of being routed.
@@ -132,7 +126,7 @@ export const isHomeLink = (path: string): boolean => HOME_LINK.test(path);
  * held as a destination either.
  */
 export const takeWidgetLink = (path: string): boolean => {
-  const match = path.match(HOME_LINK);
+  const match = path.match(/^\/?(?:\?([^#]*))?(?:#.*)?$/);
   if (!match) return false;
   const query = match[1] ?? '';
   const captureFile = readQueryValue(query, 'captureFile');

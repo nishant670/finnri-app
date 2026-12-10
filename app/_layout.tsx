@@ -178,12 +178,15 @@ export default function RootLayout() {
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
     // A link that started the app opens now, over Home. For somebody signed out
-    // only an invite does: it asks them to sign in and comes back to itself,
-    // where any other screen would just fail to load.
+    // only an invite does, and it replaces Welcome or sign-in rather than sitting
+    // on top of it: the invite sends them through sign-in and on into the group,
+    // and Back from there must not land on a sign-in screen. Any other screen
+    // would just fail to load without an account.
     const signedIn = Boolean(useAuthStore.getState().user);
     if (initialRoute !== '/lock') {
       markAppOpen((destination) => {
-        if (signedIn || isSplitInviteLink(destination)) router.push(destination);
+        if (signedIn) router.push(destination);
+        else if (isSplitInviteLink(destination)) router.replace(destination);
       });
     }
 
