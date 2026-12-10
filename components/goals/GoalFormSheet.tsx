@@ -27,8 +27,18 @@ type GoalFormSheetProps = {
   visible: boolean;
   /** The goal being edited; absent for a new one. */
   goal?: Goal | null;
-  /** A starter chip's prefill for a new goal. */
-  starter?: { kind: GoalKind; name: string } | null;
+  /**
+   * A starter chip's prefill for a new goal. "Can I afford it?" (B6) also
+   * fills the target and the month, or the amount a month.
+   */
+  starter?: {
+    kind: GoalKind;
+    name: string;
+    target?: number | null;
+    /** `YYYY-MM`. */
+    month?: string | null;
+    monthly?: number | null;
+  } | null;
   onClose: () => void;
   onSave: (input: GoalInput) => Promise<void>;
 };
@@ -78,12 +88,16 @@ export function GoalFormSheet({ visible, goal, starter, onClose, onSave }: GoalF
     if (!visible) return;
     setName(goal?.name ?? starter?.name ?? '');
     setKind(goal?.kind ?? starter?.kind ?? 'other');
-    setTarget(amountText(goal?.target_amount));
+    setTarget(amountText(goal ? goal.target_amount : starter?.target));
     // An emergency fund has no date; most other goals do.
-    const startsMonthly = goal ? !goal.target_date : (starter?.kind ?? 'other') === 'emergency';
+    const startsMonthly = goal
+      ? !goal.target_date
+      : starter?.month
+        ? false
+        : Boolean(starter?.monthly) || (starter?.kind ?? 'other') === 'emergency';
     setPlanMode(startsMonthly ? 'monthly' : 'month');
-    setTargetMonth(goal?.target_date ? goal.target_date.slice(0, 7) : null);
-    setMonthly(amountText(goal?.monthly_amount));
+    setTargetMonth(goal ? (goal.target_date ? goal.target_date.slice(0, 7) : null) : (starter?.month ?? null));
+    setMonthly(amountText(goal ? goal.monthly_amount : starter?.monthly));
     setStarting(amountText(goal?.starting_amount));
     setError(null);
   }, [goal, starter, visible]);

@@ -11,6 +11,10 @@ export type Budget = {
   currency: 'INR';
   alert_threshold_percent: number;
   active: boolean;
+  /** A pledge (B4b): the goal this budget was lowered for. */
+  goal_id?: number | null;
+  pledge_amount?: number | string | null;
+  pledge_baseline?: number | string | null;
   created_at: string;
   updated_at: string;
 };

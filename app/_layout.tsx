@@ -377,6 +377,10 @@ export default function RootLayout() {
         <Stack.Screen name="ai-credits" />
         <Stack.Screen name="ask" />
         <Stack.Screen name="tools" />
+        <Stack.Screen name="plan-purchase/index" />
+        <Stack.Screen name="plan-purchase/month" />
+        <Stack.Screen name="plan-purchase/room" />
+        <Stack.Screen name="plan-purchase/plan" />
         <Stack.Screen name="about-finnri" />
         <Stack.Screen name="whats-new" />
         <Stack.Screen name="help-support" />

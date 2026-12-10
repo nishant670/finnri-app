@@ -107,7 +107,13 @@ export function SubscriptionsPanel({
   header,
   startAdding = false,
   backRef,
+  onFormDone,
 }: MoneyPanelProps & {
+  /**
+   * Called once when a form opened from a prefill link (`source=afford`)
+   * closes: `saved` true after a save. The host leaves the screen.
+   */
+  onFormDone?: (saved: boolean) => void;
   /**
    * Set to a function the host calls on back; it answers true when the panel
    * used the back itself, to step from a kind's list to the tiles.
@@ -282,6 +288,13 @@ export function SubscriptionsPanel({
   const visibleCandidates = candidatesHidden ? [] : candidates;
 
   const startedAdding = useRef(false);
+  /** The open form came from a prefill link whose host wants to know when it ends. */
+  const prefillSession = useRef(false);
+  const endPrefillSession = (saved: boolean) => {
+    if (!prefillSession.current) return;
+    prefillSession.current = false;
+    onFormDone?.(saved);
+  };
   useEffect(() => {
     if (!startAdding || startedAdding.current) return;
     startedAdding.current = true;
@@ -296,13 +309,26 @@ export function SubscriptionsPanel({
    * cleared once used, so coming back to the list does not reopen it.
    */
   useEffect(() => {
-    if (source !== 'calculator' || editing) return;
+    if ((source !== 'calculator' && source !== 'afford') || editing) return;
     const kind: RecurringKind = prefillKind === 'loan' ? 'loan' : 'investment';
     // Named by the user ("Car loan", "Nifty 50 SIP"): the calculator can't know.
     openCreateForm(kind);
     const amountValue = sanitizeAmount(prefillAmount ?? '');
     if (amountValue) setAmount(amountValue);
     setInterval('monthly');
+    // "Add the EMI" on a purchase plan (B6) knows the name and the first month.
+    if (source === 'afford') {
+      prefillSession.current = true;
+      // The loan's name field is `merchant` ("Car loan, Home loan, iPhone EMI").
+      if (prefillName?.trim()) {
+        setName(prefillName.trim());
+        setMerchant(prefillName.trim());
+      }
+      if (prefillNextDueDate?.match(/^\d{4}-\d{2}-\d{2}$/)) {
+        setNextDueDate(prefillNextDueDate);
+        setStartDate(prefillNextDueDate);
+      }
+    }
     if (kind === 'loan') {
       setPrincipal(sanitizeAmount(prefillPrincipal ?? ''));
       setRatePct(prefillRatePct ?? '');
@@ -322,6 +348,7 @@ export function SubscriptionsPanel({
       ratePct: undefined,
       totalEmis: undefined,
       stepUpPct: undefined,
+      nextDueDate: undefined,
     });
     // Runs once per arrival from the calculator; the form setters are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -656,6 +683,10 @@ export function SubscriptionsPanel({
       haptics.saved();
       resetForm();
       setShowForm(false);
+      if (prefillSession.current && onFormDone) {
+        endPrefillSession(true);
+        return;
+      }
       await load();
       await loadCandidates();
     } catch (saveError) {
@@ -744,6 +775,7 @@ export function SubscriptionsPanel({
   const closeForm = () => {
     resetForm();
     setShowForm(false);
+    endPrefillSession(false);
   };
 
   const selectMerchant = (suggestion: MerchantSuggestion) => {
@@ -1090,6 +1122,8 @@ export function SubscriptionsPanel({
               cards={accounts.filter((account) => normalizeAccountType(account.type) === 'credit_card')}
               colors={colors}
               onOpen={(cardId) => {
+                // Leaving for the card, not back to a purchase plan: one navigation only.
+                prefillSession.current = false;
                 closeForm();
                 if (cardId != null) {
                   router.push({ pathname: '/accounts/[id]', params: { id: String(cardId) } });
