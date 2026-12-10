@@ -46,7 +46,7 @@ describe('Pays from, on a debit card or UPI account', () => {
     expect(ui.getByText('Balance ₹1,13,535')).toBeTruthy();
     expect(ui.getByText(/No balance to type\. ICICI Bank ••8992 holds the money/)).toBeTruthy();
     // The fold no longer holds a balance field for it.
-    expect(ui.getByText('Colour, default')).toBeTruthy();
+    expect(ui.getByText('Look, default')).toBeTruthy();
 
     await fireEvent.press(ui.getByTestId('account-save'));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -68,7 +68,7 @@ describe('Pays from, on a debit card or UPI account', () => {
 
     await fireEvent.press(ui.getByTestId('pays-from-none'));
     expect(ui.getByTestId('pays-from-none').props.accessibilityState).toMatchObject({ selected: true });
-    expect(ui.getByText('Balance, colour, default')).toBeTruthy();
+    expect(ui.getByText('Balance, look, default')).toBeTruthy();
 
     await fireEvent.press(ui.getByTestId('account-save'));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));

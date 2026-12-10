@@ -1,9 +1,7 @@
 import type { Account } from '@/lib/accounts';
 import {
   ACCOUNT_DETAIL_COPY,
-  COLORS,
   DAYS,
-  DEFAULT_ACCOUNT_COLORS,
   DEFAULT_ACCOUNT_NAMES,
   MONTHS,
   PAY_LATER_DETAIL_COPY,
@@ -67,10 +65,9 @@ describe('getMissingSetupCount', () => {
 describe('account form config', () => {
   const types = ['cash', 'upi', 'bank', 'credit_card', 'debit_card', 'wallet', 'other'] as const;
 
-  it('has a name, colour and detail copy for every account type', () => {
+  it('has a name and detail copy for every account type', () => {
     for (const t of types) {
       expect(DEFAULT_ACCOUNT_NAMES[t]).toBeTruthy();
-      expect(DEFAULT_ACCOUNT_COLORS[t]).toMatch(/^#[0-9A-F]{6}$/i);
       expect(ACCOUNT_DETAIL_COPY[t].message).toBeTruthy();
       expect(ACCOUNT_DETAIL_COPY[t].balanceLabel).toBeTruthy();
     }
@@ -108,7 +105,6 @@ describe('account form config', () => {
     expect(DAYS[30]).toBe('31');
     expect(MONTHS).toHaveLength(12);
     expect(MONTHS[0]).toBe('January');
-    expect(COLORS.length).toBeGreaterThan(5);
   });
 });
 

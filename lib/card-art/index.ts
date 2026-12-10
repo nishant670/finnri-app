@@ -1,7 +1,9 @@
 import type { Account, CardNetwork, CardProductSummary } from '@/lib/accounts';
 
+import { parseLook } from './account-art';
 import { CARD_TONES, isCardTone, type CardToneKind } from './tones';
 
+export * from './account-art';
 export * from './drawings';
 export * from './tones';
 
@@ -24,14 +26,20 @@ export type CardArt = {
  */
 const PLAIN_DRAWINGS = ['hairlines', 'facets', 'stitch'];
 
-export function cardArtFor(account: Pick<Account, 'id' | 'card_product'>): CardArt {
+export function cardArtFor(account: Pick<Account, 'id' | 'card_product'> & { color?: string | null }): CardArt {
+  // A look the user picked (the Look picker, stored in `color`) wins over
+  // the product's tone and the seeded one: the choice must always show.
+  const picked = parseLook(account.color);
   const product = account.card_product;
-  if (product && isCardTone(product.tone)) {
-    return { tone: product.tone, drawing: product.drawing, portrait: product.orientation === 'portrait' };
+  if (product) {
+    // A product tone this build does not know falls back to Deep, as
+    // productArt does; the product's drawing is kept either way.
+    const art = productArt(product);
+    return { ...art, tone: picked ?? art.tone };
   }
   const seed = Math.abs(account.id ?? 0);
   return {
-    tone: CARD_TONES[seed % CARD_TONES.length],
+    tone: picked ?? CARD_TONES[seed % CARD_TONES.length],
     drawing: PLAIN_DRAWINGS[Math.floor(seed / CARD_TONES.length) % PLAIN_DRAWINGS.length],
     portrait: false,
   };

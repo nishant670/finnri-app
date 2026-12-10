@@ -1,5 +1,5 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { useColorScheme as useNativeWindColorScheme } from 'nativewind';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -23,7 +23,9 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { startAnalytics } from '@/lib/analytics';
+import { startAnalytics, track } from '@/lib/analytics';
+import { analyticsScreen } from '@/lib/analytics-screens';
+import { startInstallAnalytics } from '@/lib/install-analytics';
 import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
@@ -113,6 +115,7 @@ export default function RootLayout() {
   const [showCustomSplash, setShowCustomSplash] = useState(true);
   const { clearAuth, token } = useAuthStore();
   const router = useRouter();
+  const pathname = usePathname();
   const navigationTheme = useMemo(
     () => ({
       ...(colorScheme === 'dark' ? DarkTheme : DefaultTheme),
@@ -215,9 +218,19 @@ export default function RootLayout() {
     return () => clearTimeout(backstop);
   }, [hideNativeSplash, isAppReady]);
 
-  // After the session guard's effect below would be too late to matter and
-  // before it is harmless: the queue only sends once somebody is signed in.
-  useEffect(() => startAnalytics(), []);
+  useEffect(() => {
+    const stopInstall = startInstallAnalytics();
+    const stopProduct = startAnalytics();
+    return () => {
+      stopProduct();
+      stopInstall();
+    };
+  }, []);
+
+  useEffect(() => {
+    const screen = analyticsScreen(pathname);
+    if (isAppReady && token && screen) track('screen_opened', screen);
+  }, [isAppReady, pathname, token]);
 
   useEffect(() => {
     return installApiSessionGuard(() => {

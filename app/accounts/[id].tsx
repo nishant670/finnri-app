@@ -11,6 +11,7 @@ import { TransactionItem } from '@/components/home/TransactionItem';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { SettingsRow } from '@/components/profile/SettingsRow';
 import { CardLimitRing } from '@/components/accounts/CardLimitRing';
+import { AccountSketch } from '@/components/accounts/AccountSketch';
 import { SketchCard } from '@/components/cards/SketchCard';
 import { CreditUsageBar } from '@/components/accounts/CreditUsageBar';
 import { AnnualFeeCard } from '@/components/accounts/AnnualFeeCard';
@@ -36,7 +37,9 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import {
   getAccountTypeLabel,
+  accountSketchLines,
   accountVisuals,
+  artForAccount,
   formatAccountIdentifier,
   getAccountSetupItems,
   getAccountHeadline,
@@ -689,8 +692,15 @@ export default function AccountDetailsScreen() {
               />
             </View>
           ) : (
-            <View style={[styles.heroTile, { backgroundColor: visual.bg }]}>
-              <MaterialCommunityIcons name={visual.icon} size={26} color={visual.color} />
+            // Every other account drawn as its own object in its look (audit
+            // L2). The figure is under it, so the drawing carries none.
+            <View style={themeTokens.mode === 'dark' ? styles.cardShadowDark : styles.cardShadowLight}>
+              <AccountSketch
+                testID="account-sketch"
+                art={artForAccount(account)}
+                {...accountSketchLines(account, accounts, { withFigure: false })}
+                width={Math.min(342, screenWidth - 32)}
+              />
             </View>
           )}
           {canPickProduct ? (
