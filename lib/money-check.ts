@@ -1,0 +1,234 @@
+import { readApiError } from './api-error';
+import { API_BASE_URL } from './transactions';
+
+/**
+ * The money check (B4): a free monthly "Anything I'm missing?" over what the
+ * user logged. Rules on the server, no AI. Each finding is a one-tap job;
+ * fixing or dismissing it is remembered so it never comes back.
+ *
+ * Contract: B4A_MONEY_CHECK_CONTRACT.md in the session notes; spec
+ * docs/MONEY_CHECK_PLAN_2026-11-13.md.
+ */
+
+export type MoneyCheckKind =
+  'possible_duplicate' | 'fees' | 'price_rise' | 'missing_bill' | 'refund_waiting' | 'friends_owe';
+
+export type MoneyCheckDecision = 'fixed' | 'dismissed' | 'snoozed';
+
+export type MissingBillPrefill = {
+  title: string;
+  amount: number;
+  category: string;
+  mode: string;
+  account_id: number | null;
+  merchant: string;
+};
+
+export type MoneyCheckAction =
+  | { type: 'resolve_duplicate' }
+  | { type: 'review_entries' }
+  | { type: 'update_plan'; subscription_id: number; new_amount: number; old_amount: number }
+  | { type: 'open_history'; merchant: string }
+  | { type: 'log_missing'; prefill: MissingBillPrefill }
+  | { type: 'open_entry'; entry_id: number }
+  | { type: 'remind_friend'; friend_id: number; friend_name: string }
+  | { type: 'unknown' };
+
+export type MoneyCheckFinding = {
+  key: string;
+  kind: MoneyCheckKind;
+  severity: 'warning' | 'info';
+  title: string;
+  body: string;
+  why: string;
+  amount: number;
+  entry_ids: number[];
+  action: MoneyCheckAction;
+  decision?: MoneyCheckDecision;
+};
+
+export type MoneyCheck = {
+  month: string;
+  label: string;
+  findings: MoneyCheckFinding[];
+  done: MoneyCheckFinding[];
+  fees_ytd: number;
+  checked: string[];
+};
+
+const KINDS = new Set<string>([
+  'possible_duplicate',
+  'fees',
+  'price_rise',
+  'missing_bill',
+  'refund_waiting',
+  'friends_owe',
+]);
+
+const toNumber = (value: unknown) => {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const toText = (value: unknown) => (typeof value === 'string' ? value : '');
+
+const readAction = (raw: Record<string, unknown> | undefined): MoneyCheckAction => {
+  const type = toText(raw?.type);
+  switch (type) {
+    case 'resolve_duplicate':
+    case 'review_entries':
+      return { type };
+    case 'update_plan':
+      return {
+        type,
+        subscription_id: toNumber(raw?.subscription_id),
+        new_amount: toNumber(raw?.new_amount),
+        old_amount: toNumber(raw?.old_amount),
+      };
+    case 'open_history':
+      return { type, merchant: toText(raw?.merchant) };
+    case 'log_missing': {
+      const prefill = (raw?.prefill ?? {}) as Record<string, unknown>;
+      return {
+        type,
+        prefill: {
+          title: toText(prefill.title),
+          amount: toNumber(prefill.amount),
+          category: toText(prefill.category),
+          mode: toText(prefill.mode),
+          account_id: prefill.account_id == null ? null : toNumber(prefill.account_id),
+          merchant: toText(prefill.merchant),
+        },
+      };
+    }
+    case 'open_entry':
+      return { type, entry_id: toNumber(raw?.entry_id) };
+    case 'remind_friend':
+      return { type, friend_id: toNumber(raw?.friend_id), friend_name: toText(raw?.friend_name) };
+    default:
+      return { type: 'unknown' };
+  }
+};
+
+const readFinding = (raw: Record<string, unknown>): MoneyCheckFinding | null => {
+  const kind = toText(raw.kind);
+  const key = toText(raw.key);
+  // A kind this build doesn't know (a newer API) is left out, not drawn wrong.
+  if (!KINDS.has(kind) || !key) return null;
+  const decision = toText(raw.decision);
+  return {
+    key,
+    kind: kind as MoneyCheckKind,
+    severity: raw.severity === 'info' ? 'info' : 'warning',
+    title: toText(raw.title),
+    body: toText(raw.body),
+    why: toText(raw.why),
+    amount: toNumber(raw.amount),
+    entry_ids: Array.isArray(raw.entry_ids)
+      ? raw.entry_ids.map(toNumber).filter((id) => id > 0)
+      : [],
+    action: readAction(raw.action as Record<string, unknown> | undefined),
+    ...(decision === 'fixed' || decision === 'dismissed' || decision === 'snoozed'
+      ? { decision }
+      : {}),
+  };
+};
+
+const readFindings = (value: unknown) =>
+  Array.isArray(value)
+    ? value
+        .map((row) => readFinding((row ?? {}) as Record<string, unknown>))
+        .filter((row): row is MoneyCheckFinding => row !== null)
+    : [];
+
+export const readMoneyCheck = (payload: unknown): MoneyCheck => {
+  const body = (payload ?? {}) as Record<string, unknown>;
+  return {
+    month: toText(body.month),
+    label: toText(body.label),
+    findings: readFindings(body.findings),
+    done: readFindings(body.done),
+    fees_ytd: toNumber(body.fees_ytd),
+    checked: Array.isArray(body.checked) ? body.checked.map(toText).filter(Boolean) : [],
+  };
+};
+
+const authHeaders = (token: string) => ({
+  Authorization: `Bearer ${token}`,
+  'Content-Type': 'application/json',
+});
+
+export const fetchMoneyCheck = async (token: string, month?: string): Promise<MoneyCheck> => {
+  const query = month ? `?month=${encodeURIComponent(month)}` : '';
+  const response = await fetch(`${API_BASE_URL}/v1/money-check${query}`, {
+    headers: authHeaders(token),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to run the money check.');
+  return readMoneyCheck(await response.json());
+};
+
+export const decideFinding = async (
+  token: string,
+  input: { key: string; decision: MoneyCheckDecision; snooze_until?: string; apply?: boolean }
+): Promise<void> => {
+  const response = await fetch(`${API_BASE_URL}/v1/money-check/decisions`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to save that.');
+};
+
+/** `YYYY-MM` of the last closed calendar month, as the server defaults to. */
+export const lastClosedMonth = (today = new Date()) => {
+  const date = new Date(today.getFullYear(), today.getMonth() - 1, 15);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** The month before or after `YYYY-MM`. */
+export const shiftMonth = (month: string, by: number) => {
+  const year = Number(month.slice(0, 4));
+  const index = Number(month.slice(5, 7)) - 1 + by;
+  const date = new Date(year, index, 15);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** "November" from `YYYY-MM`; the year only when it is not this year's. */
+export const monthName = (month: string, today = new Date()) => {
+  const year = Number(month.slice(0, 4));
+  const index = Number(month.slice(5, 7)) - 1;
+  if (!year || index < 0) return month;
+  const date = new Date(year, index, 15);
+  return date.toLocaleDateString(
+    'en-IN',
+    year === today.getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' }
+  );
+};
+
+/** "3 things to look at", "1 thing to look at", or the all-clear line. */
+export const findingsLine = (check: Pick<MoneyCheck, 'findings' | 'month'>, today = new Date()) => {
+  const count = check.findings.length;
+  if (count === 0) return `Nothing looks off in ${monthName(check.month, today)}`;
+  return count === 1 ? '1 thing to look at' : `${count} things to look at`;
+};
+
+/** `YYYY-MM-DD` a week from today, for "Remind me in a week". */
+export const aWeekFrom = (today = new Date()) => {
+  const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate()
+  ).padStart(2, '0')}`;
+};
+
+/** What each kind looks like in the list. */
+export const FINDING_ICONS: Record<MoneyCheckKind, string> = {
+  possible_duplicate: 'content-copy',
+  fees: 'percent-outline',
+  price_rise: 'trending-up',
+  missing_bill: 'calendar-question',
+  refund_waiting: 'cash-refund',
+  friends_owe: 'hand-coin-outline',
+};
+
+/** The words a "Done this month" row shows for its decision. */
+export const decisionLabel = (decision: MoneyCheckDecision | undefined) =>
+  decision === 'fixed' ? 'Fixed' : decision === 'snoozed' ? 'Later' : 'Dismissed';

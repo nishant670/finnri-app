@@ -23,6 +23,7 @@ import { formatApiDate } from '@/lib/transactions';
 
 import { AccountIntelligence } from '@/components/insights/AccountIntelligence';
 import { AllClearCard } from '@/components/insights/AllClearCard';
+import { MoneyCheckCard } from '@/components/insights/MoneyCheckCard';
 import { BudgetWatchSection } from '@/components/insights/BudgetWatch';
 import { InsightsHeader } from '@/components/insights/InsightsHeader';
 import { InsightsUnlockProgressCard } from '@/components/insights/InsightsUnlockProgressCard';
@@ -235,6 +236,10 @@ export default function InsightScreen() {
           />
         }>
         {error && <ErrorBanner message={error} onRetry={() => void loadData()} />}
+
+        {/* B4: last month's money check leads, whatever period is picked.
+            Not before there is enough logged to check. */}
+        {insightLevel >= 2 ? <MoneyCheckCard /> : null}
 
         {/* First on the screen and independent of the period, because it is the
             one thing that is still true when the period is empty — and because

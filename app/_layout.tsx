@@ -356,6 +356,7 @@ export default function RootLayout() {
         <Stack.Screen name="recurring-review" />
         <Stack.Screen name="weekly-review" />
         <Stack.Screen name="monthly-review" />
+        <Stack.Screen name="money-check" />
         <Stack.Screen name="budgets" />
         <Stack.Screen name="subscriptions" />
         <Stack.Screen name="billing" />
