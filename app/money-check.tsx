@@ -47,7 +47,7 @@ import {
   type TransactionSaveProgress,
 } from '@/lib/transaction-composer';
 import { notifyTransactionsChanged } from '@/lib/transaction-events';
-import type { ApiEntry } from '@/lib/transactions';
+import { formatDateLabel, type ApiEntry } from '@/lib/transactions';
 
 const CHECK_HUE = '#D97706';
 const INFO_HUE = '#64748B';
@@ -91,19 +91,29 @@ export default function MoneyCheckScreen() {
     track('money_check_opened');
   }, []);
 
+  // Only the latest request may write: tapping back twice quickly must not
+  // let November's late answer land under October's label.
+  const request = useRef(0);
   const load = useCallback(async () => {
     if (!token) return;
+    const mine = ++request.current;
     setError(null);
     try {
-      setCheck(await fetchMoneyCheck(token, month));
+      const next = await fetchMoneyCheck(token, month);
+      if (mine === request.current) setCheck(next);
     } catch (err) {
-      setError(getFriendlyErrorMessage(err, 'Unable to run the money check.'));
+      if (mine === request.current) {
+        setError(getFriendlyErrorMessage(err, 'Unable to run the money check.'));
+      }
     } finally {
-      setLoading(false);
+      if (mine === request.current) setLoading(false);
     }
   }, [month, token]);
 
   useEffect(() => {
+    // A new month starts blank, so its skeleton or its error shows, never the
+    // last month's findings under the new label.
+    setCheck(null);
     setLoading(true);
     setOpenKey(null);
     void load();
@@ -113,27 +123,39 @@ export default function MoneyCheckScreen() {
     async (
       finding: MoneyCheckFinding,
       decision: MoneyCheckDecision,
-      extra: { snooze_until?: string; apply?: boolean } = {}
+      extra: { snooze_until?: string; apply?: boolean } = {},
+      // The fix itself (a delete, a logged bill) already went through: the
+      // finding goes away on its own, so a failed "mark done" is not an
+      // error to report — doing it again would delete or log twice.
+      afterWrite = false
     ) => {
       if (!token) return;
       setBusyKey(finding.key);
       try {
-        await decideFinding(token, { key: finding.key, decision, ...extra });
+        await decideFinding(token, {
+          key: finding.key,
+          decision,
+          ...extra,
+          month: check?.month,
+          finding,
+        });
         track('money_check_decided', finding.kind);
         haptics.saved();
-        setOpenKey(null);
-        await load();
       } catch (err) {
-        await dialog.alert({
-          title: 'Not saved',
-          message: getFriendlyErrorMessage(err, 'Unable to save that.'),
-          tone: 'error',
-        });
+        if (!afterWrite) {
+          await dialog.alert({
+            title: 'Not saved',
+            message: getFriendlyErrorMessage(err, 'Unable to save that.'),
+            tone: 'error',
+          });
+        }
       } finally {
         setBusyKey(null);
+        setOpenKey(null);
+        await load();
       }
     },
-    [dialog, load, token]
+    [check?.month, dialog, load, token]
   );
 
   // "Log it" on a missed bill: the shared form, prefilled from the last time.
@@ -156,6 +178,9 @@ export default function MoneyCheckScreen() {
       ...(prefill.mode ? { mode: prefill.mode } : {}),
       accountId: prefill.account_id,
       merchant: prefill.merchant,
+      // On the day it was due: logged today it would land in this month and
+      // leave last month's gap where it was.
+      ...(prefill.date ? { date: formatDateLabel(new Date(`${prefill.date}T12:00:00`)) } : {}),
     });
     setLogFinding(finding);
     if (token) {
@@ -181,7 +206,7 @@ export default function MoneyCheckScreen() {
     const finding = logFinding;
     setLogFinding(null);
     notifyTransactionsChanged();
-    await decide(finding, 'fixed');
+    await decide(finding, 'fixed', {}, true);
   };
 
   const deleteOne = async (finding: MoneyCheckFinding, entry: ApiEntry) => {
@@ -206,7 +231,7 @@ export default function MoneyCheckScreen() {
       });
       return;
     }
-    await decide(finding, 'fixed');
+    await decide(finding, 'fixed', {}, true);
   };
 
   const canGoForward = month < latest;
@@ -410,6 +435,12 @@ function FindingRow({
   const { colors } = useThemeTokens();
   const token = useAuthStore((state) => state.token);
   const [entries, setEntries] = useState<ApiEntry[] | null>(null);
+  const entryKey = finding.entry_ids.join(',');
+
+  // A reloaded finding with other entries behind it reads them again.
+  useEffect(() => {
+    setEntries(null);
+  }, [entryKey]);
 
   // The entries behind a finding load when it opens, at most a handful.
   useEffect(() => {
@@ -480,7 +511,7 @@ function FindingRow({
                     ]}>
                     <PressableView
                       accessibilityRole="button"
-                      accessibilityLabel={`Open ${entry.title ?? 'entry'}`}
+                      accessibilityLabel={`Open ${entry.title || entry.merchant || 'this entry'}`}
                       onPress={() => onOpenEntry(Number(entry.id))}
                       pressedStyle={styles.pressed}
                       style={styles.entryMain}>
@@ -499,6 +530,7 @@ function FindingRow({
                     {isDuplicate ? (
                       <Button
                         testID={`money-check-delete-${entry.id}`}
+                        accessibilityLabel={`Delete ${entry.title || 'this entry'} on ${entryDay(entry)}`}
                         label="Delete"
                         variant="outline"
                         height={36}

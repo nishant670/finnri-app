@@ -95,6 +95,35 @@ describe('money check data', () => {
     expect(check.fees_ytd).toBe(2340);
   });
 
+  it('reads the day a missed bill was due', () => {
+    const check = readMoneyCheck({
+      month: '2026-11',
+      findings: [
+        {
+          key: 'missing:airtel|bills:2026-11',
+          kind: 'missing_bill',
+          title: 'Airtel not logged',
+          amount: 799,
+          action: {
+            type: 'log_missing',
+            prefill: {
+              title: 'Airtel',
+              amount: 799,
+              category: 'Bills',
+              mode: 'UPI',
+              merchant: 'Airtel',
+              date: '2026-11-20',
+            },
+          },
+        },
+      ],
+    });
+    expect(check.findings[0].action).toMatchObject({
+      type: 'log_missing',
+      prefill: { date: '2026-11-20' },
+    });
+  });
+
   it('works in closed months', () => {
     expect(lastClosedMonth(today)).toBe('2026-11');
     expect(lastClosedMonth(new Date(2027, 0, 3))).toBe('2026-12');
@@ -150,10 +179,14 @@ describe('money check screens', () => {
       expect(calls.some((call) => call.url.includes('/v1/money-check/decisions'))).toBe(true)
     );
     const decision = calls.find((call) => call.url.includes('/decisions'));
-    expect(JSON.parse(String(decision?.init?.body))).toEqual({
+    // The finding goes with it, so "Done this month" can show it after the fix.
+    expect(JSON.parse(String(decision?.init?.body))).toMatchObject({
       key: 'price:sub:4:649',
       decision: 'fixed',
       apply: true,
+      month: '2026-11',
+      finding: { key: 'price:sub:4:649', title: 'Netflix went up' },
     });
+    expect(decision?.url).toContain('tz=');
   });
 });

@@ -1,4 +1,5 @@
 import { readApiError } from './api-error';
+import { getClientTimeZone } from './datetime';
 import { API_BASE_URL } from './transactions';
 
 /**
@@ -22,6 +23,8 @@ export type MissingBillPrefill = {
   mode: string;
   account_id: number | null;
   merchant: string;
+  /** `YYYY-MM-DD` the bill was due, so it lands in the month it was missing from. */
+  date: string | null;
 };
 
 export type MoneyCheckAction =
@@ -97,6 +100,7 @@ const readAction = (raw: Record<string, unknown> | undefined): MoneyCheckAction 
           mode: toText(prefill.mode),
           account_id: prefill.account_id == null ? null : toNumber(prefill.account_id),
           merchant: toText(prefill.merchant),
+          date: /^\d{4}-\d{2}-\d{2}$/.test(toText(prefill.date)) ? toText(prefill.date) : null,
         },
       };
     }
@@ -158,8 +162,10 @@ const authHeaders = (token: string) => ({
 });
 
 export const fetchMoneyCheck = async (token: string, month?: string): Promise<MoneyCheck> => {
-  const query = month ? `?month=${encodeURIComponent(month)}` : '';
-  const response = await fetch(`${API_BASE_URL}/v1/money-check${query}`, {
+  // The phone's zone decides which month has ended, as on every monthly screen.
+  const params = new URLSearchParams({ tz: getClientTimeZone() });
+  if (month) params.set('month', month);
+  const response = await fetch(`${API_BASE_URL}/v1/money-check?${params.toString()}`, {
     headers: authHeaders(token),
   });
   if (!response.ok) throw await readApiError(response, 'Unable to run the money check.');
@@ -168,9 +174,18 @@ export const fetchMoneyCheck = async (token: string, month?: string): Promise<Mo
 
 export const decideFinding = async (
   token: string,
-  input: { key: string; decision: MoneyCheckDecision; snooze_until?: string; apply?: boolean }
+  input: {
+    key: string;
+    decision: MoneyCheckDecision;
+    snooze_until?: string;
+    apply?: boolean;
+    /** The finding as shown and its month: kept for "Done this month" once the fix makes it go away. */
+    month?: string;
+    finding?: MoneyCheckFinding;
+  }
 ): Promise<void> => {
-  const response = await fetch(`${API_BASE_URL}/v1/money-check/decisions`, {
+  const params = new URLSearchParams({ tz: getClientTimeZone() });
+  const response = await fetch(`${API_BASE_URL}/v1/money-check/decisions?${params.toString()}`, {
     method: 'POST',
     headers: authHeaders(token),
     body: JSON.stringify(input),
