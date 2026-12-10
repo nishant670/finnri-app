@@ -886,11 +886,15 @@ export const fetchSplitBillByEntry = async (
 
 export const createSplitBill = async (
   token: string,
-  payload: SplitBillPayload
+  payload: SplitBillPayload,
+  idempotencyKey?: string
 ): Promise<SplitBill> => {
   const response = await fetch(`${API_BASE_URL}/v1/split/bills`, {
     method: 'POST',
-    headers: authHeaders(token, true),
+    headers: {
+      ...authHeaders(token, true),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
     body: JSON.stringify({ ...payload, currency: payload.currency ?? 'INR' }),
   });
   if (!response.ok) {
@@ -1063,11 +1067,15 @@ export const fetchFriendSettlementHistory = async (
 
 export const createSplitSettlement = async (
   token: string,
-  payload: SplitSettlementPayload
+  payload: SplitSettlementPayload,
+  idempotencyKey?: string
 ): Promise<SplitSettlement> => {
   const response = await fetch(`${API_BASE_URL}/v1/split/settlements`, {
     method: 'POST',
-    headers: authHeaders(token, true),
+    headers: {
+      ...authHeaders(token, true),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
     body: JSON.stringify(payload),
   });
   if (!response.ok) {

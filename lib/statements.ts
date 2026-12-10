@@ -268,11 +268,15 @@ export const deleteStatement = async (
 export const recordStatementPayment = async (
   token: string,
   statementId: number,
-  payload: StatementPaymentPayload
+  payload: StatementPaymentPayload,
+  idempotencyKey?: string
 ): Promise<CardStatement> => {
   const response = await fetch(`${API_BASE_URL}/v1/statements/${statementId}/payments`, {
     method: 'POST',
-    headers: authHeaders(token),
+    headers: {
+      ...authHeaders(token),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
