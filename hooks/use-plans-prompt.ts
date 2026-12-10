@@ -62,7 +62,7 @@ export function usePlansPrompt({
     []
   );
 
-  const considerAfterSave = useCallback(() => {
+  const considerAfterSave = useCallback((entriesSaved: number) => {
     // No way to buy from this build, nothing to offer.
     if (!token || isGuest || shownThisSession.current) return;
     if (!CHECKOUT_LINK_ENABLED && !IN_APP_PURCHASE_ENABLED) return;
@@ -78,6 +78,7 @@ export function usePlansPrompt({
             status: freshStatus,
             isGuest,
             shownThisSession: shownThisSession.current,
+            entriesSaved,
             memory,
             now: Date.now(),
           });

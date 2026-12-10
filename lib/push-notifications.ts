@@ -28,7 +28,10 @@ const ANDROID_CHANNELS = [
   { id: 'tips', name: 'First-week tips' },
 ];
 
-export const registerForPushNotifications = async (authToken: string) => {
+export const registerForPushNotifications = async (
+  authToken: string,
+  { requestPermission = true }: { requestPermission?: boolean } = {},
+) => {
   if (Platform.OS === 'web') return null;
   if (Platform.OS === 'android') {
     // Before the permission request: Android 13 only shows its prompt once the
@@ -43,6 +46,7 @@ export const registerForPushNotifications = async (authToken: string) => {
     );
   }
   const current = await Notifications.getPermissionsAsync();
+  if (current.status !== 'granted' && !requestPermission) return null;
   const permission = current.status === 'granted' ? current : await Notifications.requestPermissionsAsync();
   if (permission.status !== 'granted') return null;
   const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;

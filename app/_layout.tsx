@@ -255,7 +255,7 @@ export default function RootLayout() {
         // A phone that can't register gets no push at all, so a failure here is
         // reported rather than dropped. On Android it was silent for months:
         // without a Firebase config Expo can't issue a push token.
-        void registerForPushNotifications(token).catch((error: unknown) => {
+        void registerForPushNotifications(token, { requestPermission: false }).catch((error: unknown) => {
           console.warn('Push registration failed', error);
           reportHandledError(error, { where: 'registerForPushNotifications' });
         });

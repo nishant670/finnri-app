@@ -38,6 +38,10 @@ const RETRY_BASE_DELAY_MS = 400;
  */
 const REQUEST_TIMEOUT_MS = 12000;
 
+/** The server allows 30 seconds for these reads, plus time to send the input. */
+const AI_READ_TIMEOUT_MS = 45000;
+const aiReadPath = /^\/v1\/(?:parse(?:\/receipt)?|accounts\/\d+\/statements\/read|statements\/\d+\/screenshots)$/;
+
 /** The gateway saying the app never reached, not the API answering. */
 const retryableStatuses = new Set([502, 503, 504]);
 
@@ -78,10 +82,10 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * it was used for, so the listener has to come back off or a long-lived one
  * accumulates a listener per retry.
  */
-const withTimeout = (callerSignal: AbortSignal | null | undefined) => {
+const withTimeout = (callerSignal: AbortSignal | null | undefined, timeoutMs: number) => {
   const controller = new AbortController();
   const abort = () => controller.abort();
-  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(abort, timeoutMs);
 
   if (callerSignal) {
     if (callerSignal.aborted) {
@@ -110,11 +114,14 @@ export const fetchWithRetry = async (
   }
 
   const callerSignal = init?.signal ?? null;
-  const attempts = isRetryableMethod(readMethod(input, init)) ? MAX_ATTEMPTS : 1;
+  const method = readMethod(input, init);
+  const attempts = isRetryableMethod(method) ? MAX_ATTEMPTS : 1;
+  const path = new URL(readRequestUrl(input), API_BASE_URL).pathname.replace(/\/$/, '');
+  const timeoutMs = method === 'POST' && aiReadPath.test(path) ? AI_READ_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
 
   for (let attempt = 1; ; attempt += 1) {
     const isLastAttempt = attempt >= attempts;
-    const { signal, release } = withTimeout(callerSignal);
+    const { signal, release } = withTimeout(callerSignal, timeoutMs);
 
     try {
       const response = await baseFetch(input, { ...init, signal });
