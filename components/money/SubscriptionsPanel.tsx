@@ -76,6 +76,8 @@ import {
   usablePayment,
 } from '@/components/money/subscriptions/PaymentAccountPicker';
 import { SubscriptionLoanFields } from '@/components/money/subscriptions/SubscriptionLoanFields';
+import { InvestmentFigureFields, LoanFigureFields } from '@/components/money/subscriptions/RecurringFigureFields';
+import { emptyExtraFigures, extraFiguresSupported, figureText, type RecurringExtraFigures } from '@/lib/subscription-form';
 export { monthlyEquivalent, toApiDateOnly } from '@/lib/subscription-form';
 
 /**
@@ -187,6 +189,8 @@ export function SubscriptionsPanel({
   const [startDate, setStartDate] = useState('');
   const [platform, setPlatform] = useState('');
   const [stepUpPct, setStepUpPct] = useState('');
+  // Investment and loan figures (audit I1, N1); shown only when the API keeps them.
+  const [figures, setFigures] = useState<RecurringExtraFigures>(() => emptyExtraFigures(false));
   const [goalId, setGoalId] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [candidates, setCandidates] = useState<DashboardRecurringCandidate[]>([]);
@@ -414,6 +418,7 @@ export function SubscriptionsPanel({
     setPlatform('');
     setStepUpPct('');
     setGoalId(null);
+    setFigures((current) => emptyExtraFigures(current.supported));
   };
 
   const [loadVersion, setLoadVersion] = useState(0);
@@ -433,6 +438,9 @@ export function SubscriptionsPanel({
         fetchAccounts(token),
       ]);
       setSubscriptions(recurring.items);
+      if (extraFiguresSupported(recurring.items)) {
+        setFigures((current) => (current.supported ? current : { ...current, supported: true }));
+      }
       setCardEMIs(recurring.card_emis);
       setOverview(recurring.summary);
       setAccounts(accountItems);
@@ -518,6 +526,17 @@ export function SubscriptionsPanel({
     setPlatform(subscription.platform ?? '');
     setStepUpPct(numberText(subscription.step_up_pct));
     setGoalId(subscription.goal_id ?? null);
+    setFigures((current) => ({
+      supported: current.supported || extraFiguresSupported([subscription]),
+      // A saved return (0 included) is the user's: the type's must not replace it.
+      returnTouched: subscription.expected_return_pct != null,
+      investedBefore: numberText(subscription.invested_before),
+      investedBeforeOn: toApiDateOnly(subscription.invested_before_on),
+      expectedReturn: figureText(subscription.expected_return_pct),
+      investUntil: toApiDateOnly(subscription.invest_until),
+      outstanding: figureText(subscription.outstanding_amount),
+      outstandingOn: toApiDateOnly(subscription.outstanding_on),
+    }));
     setShowAdvanced(false);
     setShowKindDetails(false);
     setError(null);
@@ -664,6 +683,7 @@ export function SubscriptionsPanel({
         stepUpPct,
         goalId,
         logPayment,
+        extraFigures: figures,
         editing,
         kindMeta,
       });
@@ -1238,6 +1258,8 @@ export function SubscriptionsPanel({
                 summary={kindDetailsSummary}
                 expanded={showKindDetails}
                 onToggle={() => setShowKindDetails((open) => !open)}>
+                {/* What the lender's app shows today comes first (audit N1). */}
+                <LoanFigureFields figures={figures} setFigures={setFigures} />
                 <SubscriptionLoanFields
                   amount={amount}
                   emisPaid={emisPaid}
@@ -1283,6 +1305,15 @@ export function SubscriptionsPanel({
                   stepUpPct={stepUpPct}
                   goalId={goalId}
                   setGoalId={setGoalId}
+                />
+                <InvestmentFigureFields
+                  figures={figures}
+                  setFigures={setFigures}
+                  // The type picker writes the investment type to the merchant.
+                  investmentType={merchant || name}
+                  monthly={amount}
+                  stepUpPct={stepUpPct}
+                  investedSoFar={editing?.schedule?.invested_so_far}
                 />
               </FormDisclosure>
             </View>
