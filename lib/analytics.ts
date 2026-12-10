@@ -50,6 +50,9 @@ export const PRODUCT_EVENTS = [
   'goal_pinned',
   'goal_milestone',
   'goal_achieved',
+  // The money check (B4). label: the finding kind on a decision; none on open.
+  'money_check_opened',
+  'money_check_decided',
 ] as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENTS)[number];
