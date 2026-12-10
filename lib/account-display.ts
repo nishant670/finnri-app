@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
+import { isLinkedAccount } from '@/lib/account-links';
 import { Account, AccountType, normalizeAccountType } from '@/lib/accounts';
 import { formatRelativeDay } from '@/lib/datetime';
 import { formatMoney } from '@/lib/money';
@@ -355,7 +356,9 @@ export const getAccountSetupItems = (account: Account): AccountSetupItem[] => {
       complete: Boolean(identifier),
       detail: identifier || 'Tell it apart from your other accounts',
     },
-    balanceItem('Current balance'),
+    // A debit card or UPI account that pays from a bank account has no
+    // balance to ask for: the bank account holds the money.
+    ...(isLinkedAccount(account) ? [] : [balanceItem('Current balance')]),
   ];
 };
 

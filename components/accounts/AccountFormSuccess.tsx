@@ -11,7 +11,7 @@ import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getAccountSetupItems, setupInlineField, type AccountSetupItem } from '@/lib/account-display';
 import { typeOptions } from '@/lib/account-form';
-import { Account, normalizeAccountType, type AccountType } from '@/lib/accounts';
+import { Account, normalizeAccountType, paymentModeForAccountType, type AccountType } from '@/lib/accounts';
 
 type AccountFormSuccessProps = {
   /** P62: saves one missing detail and shows the account as it now is. */
@@ -20,6 +20,21 @@ type AccountFormSuccessProps = {
   handleSetCreatedDefault: (on: boolean) => Promise<void>;
   /** The account that was the default before this one, if any: off hands it back. */
   previousDefaultName?: string | null;
+  /**
+   * The API keeps one default per payment method and lets one be turned off
+   * with nothing to hand it back to. False against an older API.
+   */
+  defaultPerMethod?: boolean;
+  /**
+   * A bank account just added: the two ways people pay from one, each a tap
+   * (audit F2). Absent when linking is not available.
+   */
+  waysToPay?: {
+    upiAdded: boolean;
+    debitCardAdded: boolean;
+    onAddUpi: () => void;
+    onAddDebitCard: () => void;
+  };
   isSaving: boolean;
   name: string;
   resetNewAccountForm: () => void;
@@ -39,6 +54,8 @@ export function AccountFormSuccess({
   createdAccount,
   handleSetCreatedDefault,
   previousDefaultName = null,
+  defaultPerMethod = false,
+  waysToPay,
   isSaving,
   name,
   resetNewAccountForm,
@@ -52,6 +69,7 @@ export function AccountFormSuccess({
   const visual = typeOptions.find((option) => option.key === accountType) ?? typeOptions[6];
   const setupItems = createdAccount ? getAccountSetupItems(createdAccount) : [];
   const missing = setupItems.filter((item) => !item.complete).length;
+  const method = paymentModeForAccountType(accountType);
 
   return (
     <>
@@ -124,6 +142,43 @@ export function AccountFormSuccess({
           />
         ) : null}
 
+        {createdAccount && waysToPay ? (
+          <>
+            <ThemedText tone="muted" style={styles.sectionLabel}>
+              How you pay from it
+            </ThemedText>
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <SettingsRow
+                testID="account-success-add-upi"
+                icon="qrcode-scan"
+                title={waysToPay.upiAdded ? 'UPI added' : 'I pay by UPI from it'}
+                subtitle={
+                  waysToPay.upiAdded
+                    ? 'Pick UPI when you log, and it comes off this account'
+                    : 'GPay, PhonePe or any app. One tap adds it.'
+                }
+                // Greyed only while saving; once added it is a plain statement.
+                disabled={!waysToPay.upiAdded && isSaving}
+                onPress={waysToPay.upiAdded ? undefined : waysToPay.onAddUpi}
+                accessory={
+                  waysToPay.upiAdded ? (
+                    <MaterialCommunityIcons name="check" size={20} color={colors.positive} />
+                  ) : undefined
+                }
+              />
+              <SettingsRow
+                testID="account-success-add-debit-card"
+                divider
+                icon="credit-card-chip-outline"
+                title={waysToPay.debitCardAdded ? 'Add another debit card' : 'Add its debit card'}
+                subtitle="Card spends come off this account"
+                disabled={isSaving}
+                onPress={waysToPay.onAddDebitCard}
+              />
+            </View>
+          </>
+        ) : null}
+
         {createdAccount ? (
           <View style={[styles.card, styles.gap, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <SettingsRow
@@ -132,10 +187,14 @@ export function AccountFormSuccess({
               subtitle={
                 // Two lines fit on a phone, so each state says one thing.
                 !createdAccount.is_default
-                  ? 'Used first when a payment could match more than one'
+                  ? defaultPerMethod && method
+                    ? `Picked first when you pay by ${method}`
+                    : 'Used first when a payment could match more than one'
                   : previousDefaultName
                     ? `Turn off to go back to ${previousDefaultName}`
-                    : 'Your only default so far'
+                    : defaultPerMethod && method
+                      ? `Picked first when you pay by ${method}`
+                      : 'Your only default so far'
               }
               accessory={
                 <HapticSwitch
@@ -144,7 +203,10 @@ export function AccountFormSuccess({
                   // A real switch (2 Dec device pass: it turned on and locked).
                   // Off hands the default back; with nobody to hand it to, it
                   // stays on and says why.
-                  disabled={isSaving || (Boolean(createdAccount.is_default) && !previousDefaultName)}
+                  disabled={
+                    isSaving ||
+                    (Boolean(createdAccount.is_default) && !previousDefaultName && !defaultPerMethod)
+                  }
                   onValueChange={(on) => void handleSetCreatedDefault(on)}
                   accessibilityLabel="Make it my default account"
                 />
@@ -251,6 +313,14 @@ const styles = StyleSheet.create({
   },
   gap: {
     marginTop: 12,
+  },
+  sectionLabel: {
+    marginTop: 20,
+    marginBottom: 8,
+    marginLeft: 4,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
   footer: {
     gap: 10,

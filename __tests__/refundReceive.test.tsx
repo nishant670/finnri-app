@@ -203,11 +203,25 @@ describe('RefundReceiveSheet', () => {
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ account_id: 9, mode: 'Wallets' }));
   });
 
-  it("starts on the mode's default account when the expense's account is not offered", async () => {
+  // A debit card is paid through Bank Account and is listed there since
+  // linking (10 Dec), so its refund goes back to the card it was paid with.
+  it('puts a debit card refund back on the debit card', async () => {
     const debit: Account = { id: 5, type: 'debit_card', name: 'HDFC Debit', color: '#000', is_default: false };
     const { screen, onConfirm } = renderSheet(null, {
       expense: { ...expense, mode: 'Bank Account', account_id: 5 },
       accounts: [...accounts, debit],
+    });
+    const view = await screen;
+    expect(view.getByText('HDFC Debit')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('refund-receive-confirm'));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ account_id: 5, mode: 'Bank Account' }));
+  });
+
+  it("starts on the mode's default account when the expense's account is not offered", async () => {
+    const other: Account = { id: 5, type: 'other', name: 'Misc', color: '#000', is_default: false };
+    const { screen, onConfirm } = renderSheet(null, {
+      expense: { ...expense, mode: 'Bank Account', account_id: 5 },
+      accounts: [...accounts, other],
     });
     const view = await screen;
     expect(view.getByText('HDFC Savings')).toBeTruthy();

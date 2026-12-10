@@ -252,9 +252,10 @@ export const suggestAccountName = ({
 };
 
 /** What the form's More details fold holds, for its closed row. */
-export const moreDetailsSummary = (type: AccountType, creditKind: CreditKind) => {
-  // Anything that holds money asks its balance up front, outside the fold.
-  if (type === 'cash' || type === 'bank' || type === 'wallet') return 'Colour, default';
+export const moreDetailsSummary = (type: AccountType, creditKind: CreditKind, linked = false) => {
+  // Anything that holds money asks its balance up front, outside the fold. A
+  // debit card or UPI account that pays from a bank account has none to ask.
+  if (type === 'cash' || type === 'bank' || type === 'wallet' || linked) return 'Colour, default';
   if (type !== 'credit_card') return 'Balance, colour, default';
   return creditKind === 'pay_later'
     ? 'Limit, repay date, colour, default'

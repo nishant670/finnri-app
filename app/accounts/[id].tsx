@@ -57,6 +57,7 @@ import { isDrawnCard } from '@/lib/card-list';
 import { fetchCardProducts } from '@/lib/card-products';
 import { userDisplayName } from '@/lib/display-name';
 import { formatMoney } from '@/lib/money';
+import { accountShortName, linkedWays, paysFromAccount } from '@/lib/account-links';
 import { entryMonthRange, openFilteredTransactions } from '@/lib/transaction-links';
 import {
   Account,
@@ -347,6 +348,8 @@ export default function AccountDetailsScreen() {
     cardLimit.outstanding > 0
   );
   const lastActivity = account ? getLastActivityLabel(account) : null;
+  const paysFrom = account ? paysFromAccount(account, accounts) : null;
+  const waysToPay = account ? linkedWays(account, accounts) : [];
   const setupItems = useMemo(() => (account ? getAccountSetupItems(account) : []), [account]);
   const setupComplete = setupItems.every((item) => item.complete);
   // Delete is refused while any transaction uses the account, so the sheet
@@ -707,6 +710,34 @@ export default function AccountDetailsScreen() {
               </ThemedText>
             </>
           )}
+
+          {/* A linked card says where its money comes from, and opens it. A
+              bank account names what its balance also counts. */}
+          {paysFrom ? (
+            <PressableView
+              testID="account-pays-from"
+              accessibilityRole="button"
+              accessibilityLabel={`Pays from ${accountShortName(paysFrom)}. Open it`}
+              onPress={() => router.push({ pathname: '/accounts/[id]', params: { id: String(paysFrom.id) } })}
+              style={[
+                styles.pickProduct,
+                styles.paysFrom,
+                { borderColor: theme.border, backgroundColor: theme.card },
+              ]}
+              pressedStyle={styles.pressedRow}>
+              <MaterialCommunityIcons name="link-variant" size={16} color={theme.text} />
+              <ThemedText
+                numberOfLines={1}
+                style={[styles.pickProductLabel, styles.paysFromLabel, { color: theme.text }]}>
+                {`Pays from ${accountShortName(paysFrom)}`}
+              </ThemedText>
+              <MaterialCommunityIcons name="chevron-right" size={16} color={theme.text} />
+            </PressableView>
+          ) : waysToPay.length > 0 ? (
+            <ThemedText testID="account-linked-ways" tone="muted" style={[styles.body, styles.linkedWays]}>
+              {`Counts what you pay with ${waysToPay.map((way) => way.name).join(' and ')}`}
+            </ThemedText>
+          ) : null}
 
           {/* The ring already carries utilisation, so the bar would be the
               same fact twice. */}
@@ -1168,6 +1199,17 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 12 },
     elevation: 8,
+  },
+  linkedWays: {
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  // A long bank name shortens inside the pill instead of pushing past the hero.
+  paysFrom: {
+    maxWidth: '100%',
+  },
+  paysFromLabel: {
+    flexShrink: 1,
   },
   pickProduct: {
     marginTop: 12,

@@ -1,5 +1,6 @@
 import { DEFAULT_CURRENCY } from '@/constants/Currency';
 import {
+  accountPaysThroughMode,
   getAccountTypeForPaymentMode,
   getPreferredAccountForPaymentMode,
   paymentModeForAccountType,
@@ -316,7 +317,7 @@ export const resolveAccountForEntry = (accounts: Account[], formData: EntryForm)
     formData.accountId === null
       ? null
       : (accounts.find((account) => account.id === formData.accountId) ?? null);
-  if (selectedAccount && (!requiredType || selectedAccount.type?.toLowerCase() === requiredType)) {
+  if (selectedAccount && (!requiredType || accountPaysThroughMode(selectedAccount, formData.mode))) {
     return selectedAccount;
   }
 

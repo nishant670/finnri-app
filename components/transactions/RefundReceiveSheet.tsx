@@ -44,7 +44,7 @@ export type RefundReceiveExpense = {
 
 /**
  * Where the sheet starts: the way the expense was paid. An account the mode's
- * picker does not list (a debit card under Bank Account) would be sent while
+ * picker does not list (an "other" account under Bank Account) would be sent while
  * the row read "Choose", so that falls back to the mode's default account.
  * With the accounts not loaded yet, the expense's own account stands.
  */
