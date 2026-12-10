@@ -42,7 +42,16 @@ import {
   linkedWays,
   suggestedPaysFrom,
 } from '@/lib/account-links';
-import { cardBankName, cardNetworkLabel, cardProductTitle, productArt } from '@/lib/card-art';
+import {
+  accountArtFrom,
+  cardArtFor,
+  cardBankName,
+  cardNetworkLabel,
+  cardProductTitle,
+  encodeLook,
+  parseLook,
+  productArt,
+} from '@/lib/card-art';
 import { userDisplayName } from '@/lib/display-name';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { withSetupDetail, type AccountSetupItem } from '@/lib/account-display';
@@ -57,7 +66,6 @@ import { AccountFormSuccess } from '@/components/accounts/AccountFormSuccess';
 import { PaysFromField } from '@/components/accounts/PaysFromField';
 import { AccountIdentityFields, AccountTypeChips, AccountTypeGrid } from '@/components/accounts/AccountSheetFields';
 import {
-  DEFAULT_ACCOUNT_COLORS,
   DEFAULT_ACCOUNT_NAMES,
   ACCOUNT_DETAIL_COPY,
   PAY_LATER_DETAIL_COPY,
@@ -132,7 +140,9 @@ export default function ManageAccountScreen() {
   const [typeChosen, setTypeChosen] = useState(isEditing || Boolean(type));
   // Credit and Pay later are both credit_card accounts; this tells them apart.
   const [creditKind, setCreditKind] = useState<CreditKind>('');
-  const [selectedColor, setSelectedColor] = useState('#54A0FF');
+  // The stored `color` field. It now holds the Look ("look:tint"); empty or an
+  // old hex colour means the type's own look.
+  const [selectedColor, setSelectedColor] = useState('');
   const [name, setName] = useState('');
   // Until the user types a name, the name follows the bank and last 4 digits.
   // An account being edited, or a name a caller suggested, is left alone.
@@ -151,6 +161,16 @@ export default function ManageAccountScreen() {
   const savedProductId = useRef('');
   const [cardNotListed, setCardNotListed] = useState(false);
   const [cardNetwork, setCardNetwork] = useState<CardNetwork | ''>('');
+  // The object this account is drawn as, in its current look: what the Look
+  // picker shows four times over.
+  const lookArt = useMemo(
+    () =>
+      accountArtFrom(
+        { type: selectedType, credit_kind: creditKind, color: selectedColor },
+        cardArtFor({ id: accountId ?? 0, card_product: cardProduct, color: selectedColor })
+      ),
+    [accountId, cardProduct, creditKind, selectedColor, selectedType]
+  );
 
   const [last4, setLast4] = useState('');
   const [balance, setBalance] = useState('');
@@ -184,7 +204,7 @@ export default function ManageAccountScreen() {
     const presetType = normalizeAccountType(type);
     setSelectedType(presetType);
     setTypeChosen(true);
-    setSelectedColor(color || DEFAULT_ACCOUNT_COLORS[presetType]);
+    setSelectedColor(parseLook(color) ? (color ?? '') : '');
     setName(suggestedName || DEFAULT_ACCOUNT_NAMES[presetType]);
     setIssuerQuery(provider || '');
     setSelectedIssuer(null);
@@ -210,7 +230,7 @@ export default function ManageAccountScreen() {
         setLinkTouched(true);
         setSelectedType(account.type);
         setCreditKind(account.credit_kind ?? '');
-        setSelectedColor(account.color || '#54A0FF');
+        setSelectedColor(account.color || '');
         setName(account.name);
         setIssuerQuery(account.provider || '');
         setSelectedIssuer(
@@ -340,11 +360,8 @@ export default function ManageAccountScreen() {
     }
     setSelectedType(nextType);
     setCreditKind(nextKind);
-    setSelectedColor((currentColor) =>
-      currentColor === DEFAULT_ACCOUNT_COLORS[selectedType]
-        ? DEFAULT_ACCOUNT_COLORS[nextType]
-        : currentColor
-    );
+    // A look the user picked stays across a type change; no pick follows the
+    // new type's own look.
     setIssuerQuery('');
     setSelectedIssuer(null);
     setShowIssuerResults(false);
@@ -370,7 +387,7 @@ export default function ManageAccountScreen() {
     setCreatedAccount(null);
     setSelectedType(nextType);
     setTypeChosen(true);
-    setSelectedColor(DEFAULT_ACCOUNT_COLORS[nextType]);
+    setSelectedColor('');
     setNameTouched(false);
     setShowMoreDetails(false);
     setIssuerQuery('');
@@ -709,7 +726,7 @@ export default function ManageAccountScreen() {
           // The card as it will be drawn, updating as the digits go in.
           <View style={sheetStyles.preview} testID="card-product-preview">
             <SketchCard
-              art={productArt(cardProduct)}
+              art={cardArtFor({ id: accountId ?? 0, card_product: cardProduct, color: selectedColor })}
               bank={cardBankName(selectedIssuer.id, selectedIssuer.name)}
               product={cardProduct.name}
               last4={/^\d{4}$/.test(last4) ? last4 : undefined}
@@ -741,7 +758,7 @@ export default function ManageAccountScreen() {
       const upi = await saveAccount(token, {
         type: 'upi',
         name: `UPI · ${createdBank.provider?.trim() || createdBank.name}`,
-        color: DEFAULT_ACCOUNT_COLORS.upi,
+        color: '',
         linked_account_id: createdBank.id,
       });
       haptics.saved();
@@ -764,7 +781,7 @@ export default function ManageAccountScreen() {
     );
     setSelectedType('debit_card');
     setCreditKind('');
-    setSelectedColor(DEFAULT_ACCOUNT_COLORS.debit_card);
+    setSelectedColor('');
     setIssuerQuery(bank.provider || '');
     setSelectedIssuer(
       bank.provider_id
@@ -897,13 +914,13 @@ export default function ManageAccountScreen() {
                       expanded={showMoreDetails}
                       onToggle={() => setShowMoreDetails((open) => !open)}>
                       {holdsMoney || paysFromBank ? null : stepTwo(true)}
-                      <ThemedText style={styles.sectionHeaderLabel}>Colour & default</ThemedText>
+                      <ThemedText style={styles.sectionHeaderLabel}>Look & default</ThemedText>
                       <AccountStyleFold
                         flat
                         isDefault={isDefault}
-                        selectedColor={selectedColor}
+                        art={lookArt}
+                        onPickLook={(tone) => setSelectedColor(encodeLook(tone))}
                         setIsDefault={setIsDefault}
-                        setSelectedColor={setSelectedColor}
                         open={showStyleOptions}
                         setOpen={setShowStyleOptions}
                       />
@@ -939,6 +956,7 @@ export default function ManageAccountScreen() {
           <AccountFormSuccess
             onSaveDetail={saveCreatedDetail}
             createdAccount={createdAccount}
+            accounts={existingAccounts}
             handleSetCreatedDefault={handleSetCreatedDefault}
             previousDefaultName={previousDefault?.name ?? null}
             defaultPerMethod={Boolean(createdAccount && 'linked_account_id' in createdAccount)}

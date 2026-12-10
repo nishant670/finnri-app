@@ -2,14 +2,24 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { AccountSketch } from '@/components/accounts/AccountSketch';
 import { SetupChecklist } from '@/components/accounts/SetupChecklist';
+import { SketchCard } from '@/components/cards/SketchCard';
 import { SettingsRow } from '@/components/profile/SettingsRow';
 import { ThemedText } from '@/components/themed-text';
 import { Button, PrimaryButton } from '@/components/ui/Button';
 import { HapticSwitch } from '@/components/ui/HapticSwitch';
 import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { getAccountSetupItems, setupInlineField, type AccountSetupItem } from '@/lib/account-display';
+import {
+  accountSketchLines,
+  artForAccount,
+  getAccountSetupItems,
+  setupInlineField,
+  type AccountSetupItem,
+} from '@/lib/account-display';
+import { cardArtFor, cardBankName, cardNetworkLabel } from '@/lib/card-art';
+import { isDrawnCard } from '@/lib/card-list';
 import { typeOptions } from '@/lib/account-form';
 import { Account, normalizeAccountType, paymentModeForAccountType, type AccountType } from '@/lib/accounts';
 
@@ -36,6 +46,8 @@ type AccountFormSuccessProps = {
     onAddDebitCard: () => void;
   };
   isSaving: boolean;
+  /** Every account, so a linked card's drawing can say what it pays from. */
+  accounts?: Account[];
   name: string;
   resetNewAccountForm: () => void;
   saveError: string | null;
@@ -57,6 +69,7 @@ export function AccountFormSuccess({
   defaultPerMethod = false,
   waysToPay,
   isSaving,
+  accounts = [],
   name,
   resetNewAccountForm,
   saveError,
@@ -90,9 +103,30 @@ export function AccountFormSuccess({
         style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           <View>
-            <View style={[styles.tile, { backgroundColor: visual.bgColor }]}>
-              <MaterialCommunityIcons name={visual.icon} size={30} color={visual.color} />
-            </View>
+            {/* The account as its drawn object (audit F3); the type's icon
+                until the server has answered. */}
+            {createdAccount && isDrawnCard(createdAccount) ? (
+              <SketchCard
+                testID="account-added-art"
+                art={cardArtFor(createdAccount)}
+                bank={cardBankName(createdAccount.provider_id, createdAccount.provider, createdAccount.name)}
+                product={createdAccount.card_product?.name}
+                last4={createdAccount.last4 || undefined}
+                network={cardNetworkLabel(createdAccount.card_network)}
+                width={cardArtFor(createdAccount).portrait ? 140 : 240}
+              />
+            ) : createdAccount ? (
+              <AccountSketch
+                testID="account-added-art"
+                art={artForAccount(createdAccount)}
+                {...accountSketchLines(createdAccount, accounts, { withFigure: false })}
+                width={240}
+              />
+            ) : (
+              <View style={[styles.tile, { backgroundColor: visual.bgColor }]}>
+                <MaterialCommunityIcons name={visual.icon} size={30} color={visual.color} />
+              </View>
+            )}
             <View style={[styles.badge, { backgroundColor: colors.positive, borderColor: colors.background }]}>
               <MaterialCommunityIcons name="check" size={14} color="#FFFFFF" />
             </View>

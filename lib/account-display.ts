@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
-import { isLinkedAccount } from '@/lib/account-links';
+import { accountShortName, isLinkedAccount, linkedWays, paysFromLabel } from '@/lib/account-links';
 import { Account, AccountType, normalizeAccountType } from '@/lib/accounts';
+import { accountArtFrom, cardArtFor, type AccountArt } from '@/lib/card-art';
 import { formatRelativeDay } from '@/lib/datetime';
 import { formatMoney } from '@/lib/money';
 
@@ -443,4 +444,59 @@ export const withSetupDetail = (account: Account, key: string, raw: string): Acc
     default:
       return account;
   }
+};
+
+/* ------------------------------------------------------------------ *
+ * Drawn objects (Money tab audit, section 2)
+ * ------------------------------------------------------------------ */
+
+/** What an account is drawn as, with the look the user picked. */
+export const artForAccount = (account: Account): AccountArt => accountArtFrom(account, cardArtFor(account));
+
+/** "Debit ••1136", "UPI": a linked way to pay, as its bank's foot line names it. */
+const wayLabel = (way: Account) => {
+  const type = normalizeAccountType(way.type);
+  const digits = way.last4?.trim();
+  if (type === 'debit_card') return digits ? `Debit ••${digits}` : 'Debit card';
+  if (type === 'upi') return 'UPI';
+  return accountShortName(way);
+};
+
+export type AccountSketchLines = {
+  name: string;
+  kind: string;
+  idLine: string;
+  foot: string;
+  figure: { amount: string; sub: string } | null;
+};
+
+/**
+ * The words on an account's drawn object: its name and kind, its digits or
+ * handle, and a foot line saying how it connects — a linked card "Pays from
+ * ICICI ••8992", a bank account the ways that pay from it. `withFigure` adds
+ * the figure the account leads with.
+ */
+export const accountSketchLines = (
+  account: Account,
+  accounts: Account[],
+  { withFigure = true }: { withFigure?: boolean } = {}
+): AccountSketchLines => {
+  const ways = linkedWays(account, accounts);
+  const foot =
+    paysFromLabel(account, accounts) ??
+    (ways.length > 0
+      ? // Two ways fit on the object's foot line; more become "+N".
+        [...ways.slice(0, 2).map(wayLabel), ...(ways.length > 2 ? [`+${ways.length - 2}`] : [])].join(' · ')
+      : (account.provider_details?.display_name || account.provider || '').trim());
+  const identifier = formatAccountIdentifier(account);
+  const headline = getAccountHeadline(account);
+  return {
+    name: account.name,
+    kind: getAccountTypeLabel(account),
+    idLine: identifier === getAccountTypeLabel(account) || identifier === foot ? '' : identifier.replace('••••', '••'),
+    foot: foot === account.name ? '' : foot,
+    figure: withFigure
+      ? { amount: headline.placeholder ?? formatMoney(headline.amount), sub: headline.label }
+      : null,
+  };
 };

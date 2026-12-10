@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { PanelActionRow } from '@/components/money/PanelActionRow';
 import { ThemedText } from '@/components/themed-text';
 import { AccountListSkeleton } from '@/components/accounts/AccountSkeletons';
+import { AccountThumb } from '@/components/accounts/AccountSketch';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { ListRow } from '@/components/ui/ListRow';
 import { PressableView } from '@/components/ui/PressableView';
@@ -15,6 +16,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import {
   accountVisuals,
+  artForAccount,
   formatAccountIdentifier,
   getAccountVisual,
   getAccountHeadline,
@@ -44,6 +46,7 @@ import { haptics } from '@/lib/haptics';
 import { AccountLinkPrompt } from '@/components/accounts/AccountLinkPrompt';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { isDrawnCard } from '@/lib/card-list';
+import { accountArtFrom } from '@/lib/card-art';
 
 type AccountFilter = 'all' | string;
 
@@ -363,6 +366,8 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
         key={String(account.id)}
         icon={visual.icon}
         hue={visual.color}
+        // Each account as a small version of its drawn object (audit L2).
+        leading={<AccountThumb art={artForAccount(account)} />}
         title={account.name}
         meta={meta}
         amount={headline.placeholder ?? formatMoney(headline.amount)}
@@ -417,6 +422,7 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
                   key={option.key}
                   icon={option.icon}
                   hue={accountVisuals[option.key].color}
+                  leading={<AccountThumb art={accountArtFrom({ type: option.key, credit_kind: '', color: '' })} />}
                   title={option.label}
                   meta={option.description}
                   chevron
