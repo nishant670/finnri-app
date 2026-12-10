@@ -24,6 +24,8 @@ const ANDROID_CHANNELS = [
   { id: 'reminders', name: 'Bills and reminders' },
   { id: 'splits', name: 'Splits' },
   { id: 'updates', name: 'Budgets and updates' },
+  // First-week tips (B3): their own channel, so system settings can mute them alone.
+  { id: 'tips', name: 'First-week tips' },
 ];
 
 export const registerForPushNotifications = async (authToken: string) => {

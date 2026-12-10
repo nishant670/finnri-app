@@ -195,7 +195,13 @@ export function GroupDetailModal({
               <View style={styles.balance}>
                 {net === 0 ? (
                   <ThemedText style={[styles.zeroTitle, { color: theme.text }]}>
-                    {summary.billCount > 0 ? 'Everyone is settled up' : 'No expenses yet'}
+                    {/* Nobody else in it yet: there is nobody to be settled
+                        up with, and its expenses wait for people to join. */}
+                    {summary.billCount === 0
+                      ? 'No expenses yet'
+                      : others.length === 0
+                        ? 'Nobody to split with yet'
+                        : 'Everyone is settled up'}
                   </ThemedText>
                 ) : (
                   <>
@@ -231,9 +237,10 @@ export function GroupDetailModal({
                 ) : null}
                 {summary.billCount > 0 || canAddExpense || emi ? (
                   <View style={styles.actions}>
-                    {/* Nothing to settle before the first expense: the button
-                        would only open a sheet with nothing in it. */}
-                    {summary.billCount > 0 ? (
+                    {/* Nothing to settle before the first expense, or with
+                        nobody else in the group: the button would only open a
+                        sheet with nothing in it. */}
+                    {summary.billCount > 0 && others.length > 0 ? (
                       <Button
                         variant="outline"
                         height={48}
@@ -302,7 +309,8 @@ export function GroupDetailModal({
                   You&apos;re the only one here
                 </ThemedText>
                 <ThemedText tone="muted" style={styles.detail}>
-                  Add the people you split with, or send them a link to join.
+                  Add the people you split with, or send them a link to join. Expenses you add
+                  now are split equally with everyone who joins.
                 </ThemedText>
                 <View style={styles.actions}>
                   <Button

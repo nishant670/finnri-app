@@ -90,7 +90,11 @@ export function SplitGroupCard({
               ? "you're owed"
               : netBalance < 0
                 ? 'you owe'
-                : zeroBalanceLabel({ hasActivity: billCount > 0 })
+                : billCount > 0 && !memberNames
+                  ? // Expenses with nobody else in the group are not settled;
+                    // they are split as people join.
+                    'waiting for people'
+                  : zeroBalanceLabel({ hasActivity: billCount > 0 })
           }
           divider={divider}
           accessibilityLabel={`Open ${group.name}`}

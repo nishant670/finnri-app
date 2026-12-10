@@ -43,7 +43,7 @@ describe('registerForPushNotifications', () => {
 
     await expect(registerForPushNotifications('session')).resolves.toBe('ExponentPushToken[abc]');
 
-    expect(mockChannel.mock.calls.map(([id]) => id)).toEqual(['autopay', 'reminders', 'splits', 'updates']);
+    expect(mockChannel.mock.calls.map(([id]) => id)).toEqual(['autopay', 'reminders', 'splits', 'updates', 'tips']);
     expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/v1/push-devices'),

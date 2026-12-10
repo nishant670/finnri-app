@@ -3,7 +3,7 @@
  * links carry. Money opens on its overview now (P17) and maps these to its
  * full lists: Upcoming and Recurring both open Bills & dues (P18).
  */
-export const MONEY_SEGMENTS = ['upcoming', 'budgets', 'subscriptions', 'accounts'] as const;
+export const MONEY_SEGMENTS = ['upcoming', 'budgets', 'goals', 'subscriptions', 'accounts'] as const;
 
 export type MoneySegment = (typeof MONEY_SEGMENTS)[number];
 

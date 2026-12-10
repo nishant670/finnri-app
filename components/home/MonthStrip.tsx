@@ -2,9 +2,16 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { categoryVisual } from '@/lib/categories';
-import { describeSpendChange, previousWindowLabel, type DashboardResponse } from '@/lib/insights';
+import {
+  describeSpendChange,
+  previousWindowLabel,
+  type DashboardResponse,
+  type DashboardSummary,
+} from '@/lib/insights';
+import { keptDetail, keptLine, keptSentence, type KeptLine } from '@/lib/kept';
 import { formatMoney } from '@/lib/money';
 
 /**
@@ -36,9 +43,22 @@ type MonthStripProps = {
   dashboard: DashboardResponse | null;
   loading: boolean;
   onPress: () => void;
+  /** Last calendar month, fetched only early in a month with no income yet. */
+  previousSummary?: DashboardSummary | null;
+  /** Opens the shared form as income: the "Log your salary" prompt (K2). */
+  onAddIncome?: () => void;
+  /** For tests; defaults to now. */
+  today?: Date;
 };
 
-export function MonthStrip({ dashboard, loading, onPress }: MonthStripProps) {
+export function MonthStrip({
+  dashboard,
+  loading,
+  onPress,
+  previousSummary,
+  onAddIncome,
+  today,
+}: MonthStripProps) {
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
 
@@ -48,6 +68,7 @@ export function MonthStrip({ dashboard, loading, onPress }: MonthStripProps) {
   if (!dashboard && !loading) return <View style={styles.gapOnly} />;
 
   const month = monthLabel(dashboard?.period?.start);
+  const kept = dashboard ? keptLine(dashboard.summary, { today, previous: previousSummary }) : null;
 
   /**
    * A month with nothing in it is a line, not a panel.
@@ -60,11 +81,25 @@ export function MonthStrip({ dashboard, loading, onPress }: MonthStripProps) {
    * third of the way down the screen. One quiet sentence says the same thing
    * and gets out of the way; the card comes back with the first expense.
    */
-  if (dashboard && dashboard.summary.transaction_count === 0) {
+  // A month with only a set-aside has something logged: it just isn't spending.
+  if (
+    dashboard &&
+    dashboard.summary.transaction_count === 0 &&
+    !((dashboard.summary.total_set_aside ?? 0) > 0)
+  ) {
     return (
-      <ThemedText tone="muted" style={styles.emptyLine}>
-        Nothing logged in {month} yet — your first expense starts the story.
-      </ThemedText>
+      <>
+        <ThemedText tone="muted" style={styles.emptyLine}>
+          Nothing logged in {month} yet — your first expense starts the story.
+        </ThemedText>
+        {/* The 1st of the month is when "You kept ₹X in November" matters
+            most, and nothing has been logged yet (B1, K4). */}
+        {kept?.kind === 'closed_month' ? (
+          <View style={styles.closedOnEmpty}>
+            <KeptRow kept={kept} />
+          </View>
+        ) : null}
+      </>
     );
   }
 
@@ -104,6 +139,8 @@ export function MonthStrip({ dashboard, loading, onPress }: MonthStripProps) {
           style={[styles.amount, { color: theme.text }]}>
           {formatMoney(summary.total_spent)}
         </ThemedText>
+
+        {kept ? <KeptRow kept={kept} onAddIncome={onAddIncome} /> : null}
 
         <View style={styles.factRow}>
           {summary.spend_change_comparable ? (
@@ -145,7 +182,19 @@ export function MonthStrip({ dashboard, loading, onPress }: MonthStripProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${month} so far. Open insights.`}
+      accessibilityLabel={`${month} so far.${
+        dashboard ? ` Spent ${formatMoney(dashboard.summary.total_spent)}.` : ''
+      }${kept ? ` ${keptSentence(kept)}` : ''} Open insights.`}
+      // The card is one button, so its inner "Add income" is offered as an
+      // action to screen readers instead of a control they can't reach.
+      accessibilityActions={
+        kept?.kind === 'no_income' && onAddIncome
+          ? [{ name: 'addIncome', label: 'Add income' }]
+          : undefined
+      }
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'addIncome') onAddIncome?.();
+      }}
       onPress={onPress}
       style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
       <View style={styles.titleRow}>
@@ -156,6 +205,74 @@ export function MonthStrip({ dashboard, loading, onPress }: MonthStripProps) {
       </View>
       {body()}
     </Pressable>
+  );
+}
+
+/**
+ * "Kept so far" (B1, ../docs/kept-this-month/PLAN_2026-12-09.md): a second
+ * line under Spent. Investments count as kept; with no income logged it asks
+ * for the salary instead of showing a number built on missing income.
+ */
+function KeptRow({ kept, onAddIncome }: { kept: KeptLine; onAddIncome?: () => void }) {
+  const { colors } = useThemeTokens();
+
+  if (kept.kind === 'no_income') {
+    return (
+      <View style={styles.factRow} testID="month-strip-kept">
+        <MaterialCommunityIcons name="piggy-bank-outline" size={16} color={colors.muted} />
+        <ThemedText tone="muted" style={styles.factText} numberOfLines={2}>
+          Log your salary to see what you kept
+        </ThemedText>
+        {onAddIncome ? (
+          <PressableView
+            testID="month-strip-add-income"
+            accessibilityRole="button"
+            accessibilityLabel="Add income"
+            onPress={onAddIncome}
+            pressedStyle={{ opacity: 0.6 }}
+            hitSlop={8}>
+            <ThemedText style={[styles.line, styles.strong, { color: colors.accent }]}>
+              Add income
+            </ThemedText>
+          </PressableView>
+        ) : null}
+      </View>
+    );
+  }
+
+  const closed = kept.kind === 'closed_month';
+  if (kept.over) {
+    return (
+      <View style={styles.factRow} testID="month-strip-kept">
+        <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.negative} />
+        <ThemedText
+          style={[styles.line, styles.strong, styles.factText, { color: colors.negative }]}
+          numberOfLines={1}>
+          {`Over income by ${formatMoney(kept.amount)}${closed ? ` in ${kept.month}` : ''}`}
+        </ThemedText>
+      </View>
+    );
+  }
+
+  return (
+    <>
+      <View style={styles.factRow} testID="month-strip-kept">
+        <MaterialCommunityIcons name="piggy-bank-outline" size={16} color={colors.positive} />
+        <ThemedText tone="muted" style={styles.factText} numberOfLines={1}>
+          {closed ? 'You kept ' : 'Kept so far '}
+          <ThemedText style={[styles.line, styles.strong, { color: colors.text }]}>
+            {formatMoney(kept.amount)}
+          </ThemedText>
+          {closed ? ` in ${kept.month}` : ''}
+          {` · ${kept.pct}% of your income`}
+        </ThemedText>
+      </View>
+      {keptDetail(kept) ? (
+        <ThemedText tone="muted" style={[styles.line, styles.subLine]} numberOfLines={1}>
+          {keptDetail(kept)}
+        </ThemedText>
+      ) : null}
+    </>
   );
 }
 
@@ -210,5 +327,14 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
+  },
+  closedOnEmpty: {
+    marginTop: -8,
+    marginBottom: 14,
+    marginHorizontal: 16,
+  },
+  /** Lines up under the text of the row above, past its 16px icon and gap. */
+  subLine: {
+    paddingLeft: 22,
   },
 });

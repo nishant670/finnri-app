@@ -27,6 +27,7 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { categoryVisual } from '@/lib/categories';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { formatChangeMagnitude } from '@/lib/insights';
+import { keptFigures } from '@/lib/kept';
 import { formatMoney } from '@/lib/money';
 import {
   describeMonthlyChange,
@@ -116,7 +117,8 @@ export default function MonthlyReviewScreen() {
   );
 
   const comparison = review ? describeMonthlyChange(review) : null;
-  const net = review ? review.summary.total_income - review.summary.total_spent : 0;
+  // Same figure as Home's "Kept so far" (B1); none when no income was logged.
+  const kept = review ? keptFigures(review.summary) : null;
   // The headline pairs this with a spend total, so it counts the rows that
   // total is made of. `transaction_count` includes income, which made the two
   // halves of the sentence describe different sets of rows. The fallback keeps
@@ -212,12 +214,17 @@ export default function MonthlyReviewScreen() {
             <MetricStrip
               items={[
                 { label: 'Income', value: formatMoney(review.summary.total_income) },
-                {
-                  label: net >= 0 ? 'Kept' : 'Over by',
-                  value: formatMoney(Math.abs(net)),
-                  tone: net >= 0 ? 'positive' : 'negative',
-                },
-                { label: 'Per day', value: formatMoney(review.summary.daily_average) },
+                kept
+                  ? {
+                      label: kept.over ? 'Over by' : 'Kept',
+                      value: formatMoney(kept.amount),
+                      tone: kept.over ? 'negative' : 'positive',
+                    }
+                  : { label: 'Kept', value: '—' },
+                // Money set aside for goals counts as kept (B2); say how much.
+                ...((review.summary.total_set_aside ?? 0) > 0
+                  ? [{ label: 'Set aside', value: formatMoney(review.summary.total_set_aside ?? 0) }]
+                  : [{ label: 'Per day', value: formatMoney(review.summary.daily_average) }]),
               ]}
             />
 

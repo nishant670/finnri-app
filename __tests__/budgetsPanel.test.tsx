@@ -6,11 +6,12 @@ import * as budgets from '@/lib/budgets';
 import type { Budget } from '@/lib/budgets';
 import * as insights from '@/lib/insights';
 
+let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
     useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => mockParams,
     useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
     useScrollToTop: () => undefined,
   };
@@ -32,6 +33,7 @@ const groceries = {
 describe('Budgets panel', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
+    mockParams = {};
     jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({
       top_categories: [{ category: 'Food & Drinks', amount: 6240 }],
     } as never);
@@ -99,5 +101,19 @@ describe('Budgets panel', () => {
     expect(await ui.findByText('Alert level should be between 1% and 100%.')).toBeTruthy();
     expect(await ui.findByLabelText('Alert me at (% of the limit)')).toBeTruthy();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('Budgets panel from the first-week recap (B3)', () => {
+  it("opens the form on the recap's top category", async () => {
+    mockParams = { source: 'first_week', category: 'Food & Drinks' };
+    jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({ top_categories: [] } as never);
+    jest.spyOn(budgets, 'fetchBudgets').mockResolvedValue([]);
+    const ui = await render(<BudgetsPanel embedded />);
+    await waitFor(() =>
+      expect(
+        ui.getByTestId('budget-category-Food & Drinks').props.accessibilityState
+      ).toMatchObject({ selected: true })
+    );
   });
 });

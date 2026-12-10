@@ -72,7 +72,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { buildQuickFills, type QuickFill } from '@/lib/quick-fills';
 import { inferTransactionCategory } from '@/lib/transaction-category';
 import { lastPaymentFor, rememberLastPayment, type LastPayment } from '@/lib/last-payment';
-import { SaveStopped } from '@/lib/transaction-composer';
+import { SaveStopped, goalsApplyTo, isSavingsForm } from '@/lib/transaction-composer';
 import { describePaymentPick, type PaymentSuggestion } from '@/lib/payment-rules';
 import { notePaymentCorrection } from '@/lib/payment-rule-offer';
 import { useOptionalAppDialog } from '@/components/ui/AppDialogProvider';
@@ -102,6 +102,8 @@ import { TransactionRefundFields } from './TransactionRefundFields';
 import { TransactionSubscriptionFields } from './TransactionSubscriptionFields';
 import { TransactionTagPicker, tagIcon } from './TransactionTagPicker';
 import { EventPickerSheet } from '@/components/events/EventPickerSheet';
+import { GoalPickerSheet } from '@/components/goals/GoalPickerSheet';
+import { SAVINGS_CATEGORY, SAVINGS_TAG, goalLabel, useGoals } from '@/lib/goals';
 import { eventLabel, useEvents } from '@/lib/events';
 import {
   shareFromPercent,
@@ -153,11 +155,27 @@ export type EntryForm = {
    * leaves it alone; `null` takes the entry out of its event.
    */
   eventId?: number | null;
+  /**
+   * The savings goal this set-aside, take-out or investment counts towards.
+   * `undefined` like `eventId`: the save leaves it alone.
+   */
+  goalId?: number | null;
+  /**
+   * The purpose the entry was saved with, when editing. Only read to tell a
+   * set-aside or take-out (`savings`) from the rest; see `entryPurposeType`.
+   */
+  purposeType?: string | null;
   attachment: string | null;
   splitEnabled: boolean;
   splitGroupId: number | null;
   splitGroupName: string;
   splitParticipants: SplitParticipantForm[];
+  /**
+   * Split equally with everybody in `splitGroupId`, including people who join
+   * later; the server works out the shares, so `splitParticipants` is unused.
+   * Only the split screen sets it, for a group its owner is alone in.
+   */
+  splitWithGroup?: boolean;
   refundableAmount: string;
   refundExpectedOn: string;
   refundReminderEnabled: boolean;
@@ -719,6 +737,7 @@ export function TransactionFormModal({
   const [moreDetailsToggled, setMoreDetailsToggled] = useState<boolean | null>(null);
   const [isTagPickerVisible, setIsTagPickerVisible] = useState(false);
   const [isEventPickerVisible, setIsEventPickerVisible] = useState(false);
+  const [isGoalPickerVisible, setIsGoalPickerVisible] = useState(false);
   const [isSubscriptionOptionsOpen, setIsSubscriptionOptionsOpen] = useState(false);
   const [isTitleFocused, setIsTitleFocused] = useState(false);
   /**
@@ -1182,6 +1201,15 @@ export function TransactionFormModal({
     () => (form.eventId != null ? (events.find((event) => event.id === form.eventId) ?? null) : null),
     [events, form.eventId]
   );
+  const goals = useGoals((state) => state.goals);
+  const loadGoals = useGoals((state) => state.load);
+  useEffect(() => {
+    if (visible && sessionToken && form.goalId != null) void loadGoals(sessionToken);
+  }, [form.goalId, loadGoals, sessionToken, visible]);
+  const selectedGoal = useMemo(
+    () => (form.goalId != null ? (goals.find((goal) => goal.id === form.goalId) ?? null) : null),
+    [goals, form.goalId]
+  );
   const selectableCategoryOptions = useMemo(
     () => mergeCategoryOptions(form.category, form.type, customCategories),
     [customCategories, form.category, form.type]
@@ -1414,6 +1442,9 @@ export function TransactionFormModal({
           defaultCategoryForType(type),
         // See `tagsApply`: an expense's tag has nothing to mean on income.
         tag: type === 'Income' ? 'General' : previous.tag,
+        // A set-aside switched to income is ordinary income, not a take-out:
+        // its goal goes with the Savings tag.
+        ...(previous.goalId != null ? { goalId: null } : {}),
       })
     );
   };
@@ -1701,7 +1732,15 @@ export function TransactionFormModal({
    * Events hold expenses only, like tags. A quick prompt is a template rather
    * than one occasion's spending, so it has none either.
    */
-  const eventsApply = tagsApply && mode !== 'quick-prompt';
+  const eventsApply = tagsApply && mode !== 'quick-prompt' && form.tag !== SAVINGS_TAG;
+  /**
+   * The Goal row: on a set-aside (tag Savings) or an investment, and on a
+   * take-out (income already linked to a goal). Not on a quick prompt or a
+   * split, which are not one person's savings.
+   */
+  const goalApplies = mode !== 'quick-prompt' && !splitContext && goalsApplyTo(form);
+  /** A set-aside or take-out has no category to choose: it is Savings. */
+  const savingsForm = !splitContext && isSavingsForm(form);
   const eventDay = (() => {
     const parsed = parseDateLabel(form.date);
     return parsed ? formatApiDate(parsed) : null;
@@ -1713,6 +1752,7 @@ export function TransactionFormModal({
     form.notes.trim().length > 0 ||
     (tagsApply && form.tag.trim().length > 0 && form.tag !== 'General') ||
     (eventsApply && form.eventId != null) ||
+    (goalApplies && form.goalId != null) ||
     Boolean(form.attachment) ||
     (form.splitEnabled && !splitContext);
   const isMoreDetailsOpen = moreDetailsToggled ?? detailsHaveValues;
@@ -2255,7 +2295,9 @@ export function TransactionFormModal({
           !isEdit && eventsApply && selectedEvent
           ? `Add to ${selectedEvent.name}`
           : null);
-  const canSplit = !splitContext && mode !== 'quick-prompt' && form.type === 'Expense';
+  // Money set aside for a goal is one person's; it is never split.
+  const canSplit =
+    !splitContext && mode !== 'quick-prompt' && form.type === 'Expense' && form.tag !== SAVINGS_TAG;
   const canAttach = mode !== 'quick-prompt';
   const modeVisual = paymentModeVisual(form.mode);
   const paymentValue = paymentRowValue(form.mode, form.account, personalPayment);
@@ -2274,6 +2316,7 @@ export function TransactionFormModal({
     form.notes.trim() ? 'Note' : '',
     tagsApply && form.tag && form.tag !== 'General' ? form.tag : '',
     eventsApply && selectedEvent ? eventLabel(selectedEvent) : eventsApply && form.eventId != null ? 'Event' : '',
+    goalApplies && selectedGoal ? goalLabel(selectedGoal) : goalApplies && form.goalId != null ? 'Goal' : '',
     form.attachment ? 'Receipt' : '',
     canSplit && form.splitEnabled ? 'Split' : '',
   ].filter(Boolean);
@@ -2509,19 +2552,22 @@ export function TransactionFormModal({
                         formStyles.fieldsCard,
                         { backgroundColor: theme.card, borderColor: theme.border },
                       ]}>
-                      <LabelRow
-                        testID="entry-category-picker"
-                        accessibilityLabel={`Category ${displayedCategory}`}
-                        label="Category"
-                        value={displayedCategory}
-                        icon={displayedCategoryVisual.icon}
-                        iconColor={displayedCategoryVisual.color}
-                        flagged={isFlagged('category')}
-                        onPress={() => {
-                          markDraftFieldChecked('category');
-                          setIsCategoryPickerVisible(true);
-                        }}
-                      />
+                      {/* A set-aside is always Savings: nothing to choose. */}
+                      {savingsForm ? null : (
+                        <LabelRow
+                          testID="entry-category-picker"
+                          accessibilityLabel={`Category ${displayedCategory}`}
+                          label="Category"
+                          value={displayedCategory}
+                          icon={displayedCategoryVisual.icon}
+                          iconColor={displayedCategoryVisual.color}
+                          flagged={isFlagged('category')}
+                          onPress={() => {
+                            markDraftFieldChecked('category');
+                            setIsCategoryPickerVisible(true);
+                          }}
+                        />
+                      )}
                       <LabelRow
                         testID={personalPayment ? 'entry-account-picker' : 'entry-mode-picker'}
                         accessibilityLabel={`${paymentLanguage.label} ${paymentValue}`}
@@ -2531,7 +2577,7 @@ export function TransactionFormModal({
                         icon={modeVisual.icon}
                         iconColor={theme.muted}
                         flagged={isFlagged('mode') || (personalPayment && isFlagged('account'))}
-                        divider
+                        divider={!savingsForm}
                         onPress={() => {
                           markDraftFieldChecked('mode');
                           markDraftFieldChecked('account');
@@ -2804,6 +2850,23 @@ export function TransactionFormModal({
                               iconColor={theme.text}
                               divider
                               onPress={() => setIsEventPickerVisible(true)}
+                            />
+                          ) : null}
+                          {goalApplies ? (
+                            <LabelRow
+                              testID="entry-goal-picker"
+                              label="Goal"
+                              value={
+                                selectedGoal
+                                  ? goalLabel(selectedGoal)
+                                  : form.goalId != null
+                                    ? 'Goal'
+                                    : 'None'
+                              }
+                              icon={selectedGoal?.emoji ? undefined : 'piggy-bank-outline'}
+                              iconColor={theme.text}
+                              divider
+                              onPress={() => setIsGoalPickerVisible(true)}
                             />
                           ) : null}
                           {canAttach ? (
@@ -3114,13 +3177,32 @@ export function TransactionFormModal({
         <TransactionTagPicker
           visible={isTagPickerVisible}
           selected={form.tag}
+          // A quick prompt would make goal-less set-asides on every use.
+          hideSavings={Boolean(splitContext) || mode === 'quick-prompt'}
           onClose={() => setIsTagPickerVisible(false)}
           onSelect={(tag) => {
             haptics.select();
             // These tags open a card of their own below the fold.
             const openedCard = tagCards[tag];
             if (openedCard && tag !== form.tag) reveal.expect(openedCard);
-            setForm((p) => ({ ...p, tag }));
+            setForm((p) => {
+              // A set-aside is filed under Savings; leaving Savings gives the
+              // category back to the title.
+              if (tag === SAVINGS_TAG && p.tag !== SAVINGS_TAG) {
+                categoryChosenRef.current = true;
+                // Savings is one person's money; a split cannot be one.
+                return { ...p, tag, category: SAVINGS_CATEGORY, splitEnabled: false };
+              }
+              if (tag !== SAVINGS_TAG && p.tag === SAVINGS_TAG && p.category === SAVINGS_CATEGORY) {
+                categoryChosenRef.current = false;
+                return followCategoryMode({
+                  ...p,
+                  tag,
+                  category: inferCategory(p.title, p.merchant, p.type),
+                });
+              }
+              return { ...p, tag };
+            });
             setIsTagPickerVisible(false);
           }}
         />
@@ -3134,6 +3216,17 @@ export function TransactionFormModal({
             haptics.select();
             setForm((p) => ({ ...p, eventId: event?.id ?? null }));
             setIsEventPickerVisible(false);
+          }}
+        />
+
+        <GoalPickerSheet
+          visible={isGoalPickerVisible}
+          selectedId={form.goalId}
+          onClose={() => setIsGoalPickerVisible(false)}
+          onSelect={(goalId) => {
+            haptics.select();
+            setForm((p) => ({ ...p, goalId }));
+            setIsGoalPickerVisible(false);
           }}
         />
 

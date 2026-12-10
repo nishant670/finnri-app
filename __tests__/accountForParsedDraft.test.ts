@@ -44,6 +44,7 @@ describe('paymentModeForAccountType', () => {
   it.each([
     ['wallet', 'Wallets'],
     ['bank', 'Bank Account'],
+    ['debit_card', 'Bank Account'],
     ['credit_card', 'Credit Card'],
     ['upi', 'UPI'],
     ['cash', 'Cash'],

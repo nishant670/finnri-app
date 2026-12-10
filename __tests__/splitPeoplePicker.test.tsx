@@ -2,10 +2,22 @@ import { fireEvent, render } from '@testing-library/react-native';
 import * as Contacts from 'expo-contacts/legacy';
 
 import { FriendDetailModal } from '@/components/split/modals/FriendDetailModal';
-import { PeoplePickerModal, type PeoplePickerTarget } from '@/components/split/modals/PeoplePickerModal';
-import type { DeviceContactOption, FriendDetailSummary, SplitGroupSummary } from '@/components/split/split-types';
+import {
+  PeoplePickerModal,
+  type PeoplePickerTarget,
+} from '@/components/split/modals/PeoplePickerModal';
+import type {
+  DeviceContactOption,
+  FriendDetailSummary,
+  SplitGroupSummary,
+} from '@/components/split/split-types';
 import { contactMatchesFriend } from '@/components/split/split-utils';
 import type { SplitBill, SplitFriend } from '@/lib/splits';
+
+// The friend page's Remind asks once for a UPI ID through the themed dialog (B5).
+jest.mock('@/components/ui/AppDialogProvider', () => ({
+  useAppDialog: () => ({ confirm: jest.fn().mockResolvedValue(false), alert: jest.fn() }),
+}));
 
 /**
  * Device feedback, 27 Oct: "Friends on Finnri" sat under the whole phone book

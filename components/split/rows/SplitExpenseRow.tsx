@@ -49,7 +49,15 @@ export function SplitExpenseRow({
       meta={`${paidByYou ? 'You' : payerName} paid ${formatBalance(bill.total_amount)} · ${shortBillDate(bill.date)}`}
       amount={net !== 0 ? formatBalance(Math.abs(net)) : undefined}
       amountTone={net > 0 ? 'positive' : 'negative'}
-      status={net > 0 ? 'you lent' : net < 0 ? 'you borrowed' : undefined}
+      status={
+        net > 0
+          ? 'you lent'
+          : net < 0
+            ? 'you borrowed'
+            : bill.split_with_group && paidByYou
+              ? 'splits as people join'
+              : undefined
+      }
       statusTone="muted"
       divider={divider}
       onPress={onPress}

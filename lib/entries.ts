@@ -5,6 +5,7 @@ import { API_BASE_URL, type ApiEntry } from './transactions';
 const entryFieldLabels: Record<string, string> = {
   account_id: 'Account',
   event_id: 'Event',
+  goal_id: 'Goal',
   // A transaction can carry a split, and the server reports its problems under
   // `split.*` paths. Without these the composer surfaced raw field paths —
   // "Split.Participants[0].Friend must belong to the current user" — which
@@ -42,6 +43,9 @@ export type EntryMutationPayload = {
   source_text?: string;
   attachment?: string | null;
   event_id?: number | null;
+  /** `savings` for a set-aside or take-out; see lib/goals.ts. */
+  purpose_type?: string;
+  goal_id?: number | null;
   refundable_amount?: string | number | null;
   refund_expected_on?: string | null;
   refund_reminder_at?: string | null;
@@ -50,6 +54,8 @@ export type EntryMutationPayload = {
     group_id?: number | null;
     group_name?: string;
     notes?: string;
+    /** Split equally with everyone in the group, including people who join; the server works out the shares. */
+    split_with_group?: boolean;
     participants: Array<{
       friend_id?: number;
       friend?: {

@@ -14,6 +14,8 @@ export type SplitFriend = {
   phone_normalized?: string;
   linked_user_id?: number;
   archived: boolean;
+  /** Their UPI ID, when saved: "Settle up" can then pay them by UPI (B5). */
+  upi_id?: string;
   created_at?: string;
   updated_at?: string;
 };
@@ -261,6 +263,13 @@ export type SplitBill = {
   notes?: string;
   participants: SplitParticipant[];
   /**
+   * Split equally with everybody in the group, whoever joins later. The server
+   * works the shares out again each time somebody is added, until the split is
+   * edited by hand or somebody in the group settles up. Lets an owner record
+   * expenses in a group nobody has joined yet.
+   */
+  split_with_group?: boolean;
+  /**
    * This bill restated for whoever asked for it. Prefer it over `participants`
    * on any screen that says "you": `participants` only ever describes the
    * author.
@@ -401,6 +410,8 @@ export type SplitFriendPayload = {
   name: string;
   email?: string;
   phone?: string;
+  /** Sent only when the form shows it: an absent key keeps the saved one. */
+  upi_id?: string;
 };
 
 export type SplitBillPayload = {

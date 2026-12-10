@@ -15,6 +15,10 @@ export type User = {
   biometrics_enabled?: boolean;
   has_pin?: boolean;
   stealth_mode?: boolean;
+  /** Where friends pay this person back (B5); empty or absent when unset. */
+  upi_id?: string;
+  /** The first-week cards and pushes are switched off (B3). */
+  first_week_off?: boolean;
 };
 
 type AuthState = {

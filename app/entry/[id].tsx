@@ -33,7 +33,12 @@ import { useTransactionDelete } from '@/components/transactions/TransactionDelet
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { decodeFrame, useSharedElementTarget } from '@/hooks/use-shared-element';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
-import { Account, fetchAccounts, normalizeAccountType } from '@/lib/accounts';
+import {
+  Account,
+  fetchAccounts,
+  normalizeAccountType,
+  paymentModeForAccountType,
+} from '@/lib/accounts';
 import { fetchCardEMIPlans } from '@/lib/emi-plans';
 import { fetchSubscriptions, revertSubscriptionOccurrence } from '@/lib/subscriptions';
 import { fetchEntry, updateEntry } from '@/lib/entries';
@@ -217,14 +222,20 @@ export default function TransactionDetailsScreen() {
 
   // The hardware and gesture back have to play it too, or the one route out
   // that most people use is the one that snaps.
+  //
+  // Only while this sheet is the screen in front. The listener outlives a push
+  // on top of it (the "Past … entries" list, say), and Android hands a back
+  // press to the newest listener first: back on that list played this sheet's
+  // reverse travel and then popped the *list*, so the sheet came back with its
+  // icon and amount parked where the Home row had been (device, 9 Dec).
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!iconTravel.active) return false;
+      if (!iconTravel.active || !navigation.isFocused()) return false;
       dismiss();
       return true;
     });
     return () => subscription.remove();
-  }, [dismiss, iconTravel.active]);
+  }, [dismiss, iconTravel.active, navigation]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener(
@@ -779,12 +790,27 @@ export default function TransactionDetailsScreen() {
     }
   };
 
+  /**
+   * The mode this entry was paid with, falling back to what its account says.
+   *
+   * Entries the API wrote itself (card EMI instalments, statement lines) used
+   * to arrive with a card linked and no mode: the view read "Not set · HDFC
+   * Millennium" and Edit offered Cash, which a save would then have written
+   * (9 Dec). The API now fills the mode; this keeps an older row honest too.
+   */
+  const effectiveMode =
+    displayData.mode ||
+    paymentModeForAccountType(
+      accounts.find((account) => account.id === displayData.account_id)?.type
+    ) ||
+    '';
+
   // Prepare initial form data for Modal
   const editInitialData: EntryForm = {
     title: displayData.title || '',
     amount: amountValue.toString(),
     type: displayData.type ? (toTitleCase(displayData.type) ?? 'Expense') : 'Expense',
-    mode: displayData.mode || 'Cash',
+    mode: effectiveMode || 'Cash',
     category: isReviewEdit ? (displayData.category ?? '') : displayData.category || 'Food',
     date: displayData.date || formatDateLabel(new Date()),
     time: displayData.time || formatTime(new Date()) || '',
@@ -992,8 +1018,8 @@ export default function TransactionDetailsScreen() {
           />
           <LabelRow
             label={isIncomeEntry ? 'Received via' : 'Paid with'}
-            value={displayData.mode || 'Not set'}
-            icon={paymentModeVisual(displayData.mode).icon}
+            value={effectiveMode || 'Not set'}
+            icon={paymentModeVisual(effectiveMode).icon}
             iconColor={theme.text}
             detail={`· ${accountName || 'no account linked'}`}
             divider
@@ -1351,7 +1377,7 @@ export default function TransactionDetailsScreen() {
                 title: displayData.title,
                 amount: displayData.amount,
                 refundable_amount: displayData.refundable_amount,
-                mode: displayData.mode,
+                mode: effectiveMode,
                 account_id: transaction?.account_id ?? null,
               }
             : null

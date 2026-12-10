@@ -27,9 +27,12 @@ import { canQueueOffline, saveOrKeepOnPhone } from '@/lib/offline-queue';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
 import { AnswerCard } from '@/components/home/AnswerCard';
 import { CAPTURE_COLLAPSED_HEIGHT, CollapsibleCapture } from '@/components/home/CollapsibleCapture';
+import { FirstWeekCard } from '@/components/home/FirstWeekCard';
 import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCard';
 import { HomeHeader } from '@/components/home/HomeHeader';
 import { MonthStrip } from '@/components/home/MonthStrip';
+import { GoalStrip } from '@/components/home/GoalStrip';
+import { OwedToYouRow } from '@/components/home/OwedToYouRow';
 import { QuickPrompts } from '@/components/home/QuickPrompts';
 import { ParseErrorCard } from '@/components/home/ParseErrorCard';
 import {
@@ -97,13 +100,18 @@ import {
 import { loadDayBatch, putDayBatch, takeDaySavedToast } from '@/lib/batch-store';
 import { deleteEntry } from '@/lib/entries';
 import {
+  fetchSplitBalances,
   fetchSplitFriends,
   fetchSplitGroups,
   type SplitFriend,
   type SplitGroup,
 } from '@/lib/splits';
 import { resolveSplitDraft } from '@/lib/split-draft';
-import { fetchDashboard, type DashboardResponse } from '@/lib/insights';
+import { fetchDashboard, type DashboardResponse, type DashboardSummary } from '@/lib/insights';
+import { previousMonthRange, shouldFetchClosedMonth } from '@/lib/kept';
+import { owedToYou } from '@/lib/split-share';
+import { fetchFirstWeek, type FirstWeek } from '@/lib/first-week';
+import { track } from '@/lib/analytics';
 import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
@@ -351,6 +359,21 @@ export default function HomeScreen() {
   const [entriesError, setEntriesError] = useState<string | null>(null);
   const [monthDashboard, setMonthDashboard] = useState<DashboardResponse | null>(null);
   const [isMonthLoading, setIsMonthLoading] = useState(true);
+  /** Last month's figures for "You kept ₹X in November" (B1, K4); usually null. */
+  /** The first-week ritual's state (B3): Get started's "Log 3" and the day 3/7 card. */
+  const [firstWeek, setFirstWeek] = useState<FirstWeek | null>(null);
+  /** Each first-week step is counted as shown once per app session (B3). */
+  const firstWeekShown = useRef(new Set<string>());
+  useEffect(() => {
+    const step = firstWeek?.active ? firstWeek.step : '';
+    if (step && !firstWeekShown.current.has(step)) {
+      firstWeekShown.current.add(step);
+      track('first_week_step_shown', step);
+    }
+  }, [firstWeek]);
+  /** Gross money friends owe this user, for the Home row (B5). */
+  const [owedTotal, setOwedTotal] = useState(0);
+  const [closedMonthSummary, setClosedMonthSummary] = useState<DashboardSummary | null>(null);
   // Measured, not assumed: the pinned block's two halves tell the feed how far
   // to pad itself, and the capture card's height changes with its state.
   const [pinnedTopHeight, setPinnedTopHeight] = useState(0);
@@ -625,8 +648,12 @@ export default function HomeScreen() {
    * Failures are swallowed. This is a secondary widget on the primary screen —
    * it renders nothing rather than putting an error where money should be.
    */
+  /** Only the latest month-strip load may set its state (two can overlap). */
+  const monthLoadSeq = useRef(0);
   const fetchMonthSummary = useCallback(
     async (silent = false) => {
+      const seq = ++monthLoadSeq.current;
+      const isLatest = () => seq === monthLoadSeq.current;
       if (!token) {
         setMonthDashboard(null);
         setIsMonthLoading(false);
@@ -635,11 +662,27 @@ export default function HomeScreen() {
       if (!silent) setIsMonthLoading(true);
       try {
         const dashboard = await fetchDashboard(token);
+        if (!isLatest()) return;
         setMonthDashboard(dashboard);
+        // Only in the first days of a month with no income logged yet: the
+        // month just closed leads the kept line until then.
+        if (shouldFetchClosedMonth(dashboard.summary)) {
+          const { start, end } = previousMonthRange();
+          try {
+            const closed = (await fetchDashboard(token, start, end)).summary;
+            if (isLatest()) setClosedMonthSummary(closed);
+          } catch {
+            if (isLatest()) setClosedMonthSummary(null);
+          }
+        } else {
+          setClosedMonthSummary(null);
+        }
       } catch {
+        if (!isLatest()) return;
         setMonthDashboard(null);
+        setClosedMonthSummary(null);
       } finally {
-        setIsMonthLoading(false);
+        if (isLatest()) setIsMonthLoading(false);
       }
     },
     [token]
@@ -657,10 +700,25 @@ export default function HomeScreen() {
     }
   }, [token]);
 
+  /** The first week (B3): a failure only hides its card and step. */
+  const refreshFirstWeek = useCallback(async () => {
+    if (!token) {
+      setFirstWeek(null);
+      return;
+    }
+    try {
+      setFirstWeek(await fetchFirstWeek(token));
+    } catch {
+      setFirstWeek(null);
+    }
+  }, [token]);
+
   const fetchSplitOptions = useCallback(async () => {
     if (!token) {
       setSplitFriends([]);
       setSplitGroups([]);
+      setOwedTotal(0);
+      setFirstWeek(null);
       return;
     }
     try {
@@ -674,7 +732,14 @@ export default function HomeScreen() {
       setSplitFriends([]);
       setSplitGroups([]);
     }
-  }, [token]);
+    // "Friends owe you" (B5): its own request, so a failure only hides the row.
+    try {
+      setOwedTotal(owedToYou(await fetchSplitBalances(token)));
+    } catch {
+      setOwedTotal(0);
+    }
+    await refreshFirstWeek();
+  }, [refreshFirstWeek, token]);
 
   const fetchCredits = useCallback(
     async () => {
@@ -887,8 +952,10 @@ export default function HomeScreen() {
         // A strip that still reads yesterday's total after a save is worse
         // than no strip at all.
         void fetchMonthSummary(true);
+        // Saves from the trays and the widget move "Log 3 (n/3)" too (B3).
+        void refreshFirstWeek();
       }),
-    [fetchEntries, fetchMonthSummary]
+    [fetchEntries, fetchMonthSummary, refreshFirstWeek]
   );
 
   // This is deliberately a cold-start check, not a focus check. The server
@@ -921,8 +988,10 @@ export default function HomeScreen() {
         hasAccount: accounts.some((account) => account.type !== 'cash'),
         hasBudget: !!hasBudget,
         hasLock: !!user?.has_pin,
+        firstWeekLog:
+          firstWeek?.step === 'day1' ? { logged: firstWeek.entries, target: firstWeek.target } : null,
       }),
-    [accounts, hasBudget, user?.has_pin]
+    [accounts, firstWeek, hasBudget, user?.has_pin]
   );
   /**
    * "Get started" belongs to a new Home (P5): it shows until every step is
@@ -1286,6 +1355,18 @@ export default function HomeScreen() {
     setIsBlankEntry(true);
     setIsEditOpen(true);
   }, [createBlankForm]);
+
+  /** "Log your salary to see what you kept" (B1, K2): the same form, as income. */
+  const handleOpenIncomeEntry = useCallback(() => {
+    handleOpenManualEntry();
+    setForm({
+      ...createBlankForm(),
+      type: 'Income',
+      // The prompt asks for the salary, so the form starts there.
+      category: 'Salary',
+      tag: 'General',
+    });
+  }, [createBlankForm, handleOpenManualEntry]);
 
   useEffect(() => {
     if (
@@ -2141,6 +2222,15 @@ export default function HomeScreen() {
             onLongPress={handleLongPressPrompt}
           />
 
+          <FirstWeekCard
+            week={firstWeek}
+            hideAmounts={isStealthMode}
+            onPress={() => {
+              track('first_week_step_tapped', firstWeek?.step);
+              router.push('/first-week');
+            }}
+          />
+
           {showGetStarted ? (
             <GetStartedCard
               steps={startSteps}
@@ -2152,7 +2242,11 @@ export default function HomeScreen() {
                 void dismissGetStarted();
               }}
               onOpen={(step) => {
-                if (step.key === 'accounts') router.push('/accounts/manage');
+                if (step.key === 'log') {
+                  track('first_week_step_tapped', 'day1');
+                  handleOpenManualEntry();
+                }
+                else if (step.key === 'accounts') router.push('/accounts/manage');
                 else if (step.key === 'budget') router.push('/budgets');
                 else router.push('/security');
               }}
@@ -2218,10 +2312,14 @@ export default function HomeScreen() {
             <MonthStrip
               dashboard={monthDashboard}
               loading={isMonthLoading}
+              previousSummary={closedMonthSummary}
+              onAddIncome={handleOpenIncomeEntry}
               onPress={() =>
                 router.push({ pathname: '/(tabs)/insight', params: { period: 'this_month' } })
               }
             />
+            <OwedToYouRow amount={owedTotal} onPress={() => router.push('/(tabs)/split')} />
+            <GoalStrip hideAmounts={isStealthMode} />
           </View>
 
           <CollapsibleCapture

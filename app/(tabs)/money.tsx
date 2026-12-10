@@ -4,6 +4,7 @@ import { BackHandler } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountsPanel } from '@/components/money/AccountsPanel';
+import { GoalsPanel } from '@/components/goals/GoalsPanel';
 import { BudgetsPanel } from '@/components/money/BudgetsPanel';
 import { MoneyOverview, type MoneyFullList } from '@/components/money/MoneyOverview';
 import { isMoneySegment, type MoneySegment } from '@/components/money/MoneySegments';
@@ -22,6 +23,7 @@ const listForSegment = (segment: MoneySegment): MoneyFullList =>
 const LIST_TITLES: Record<MoneyFullList, string> = {
   bills: 'Bills & dues',
   budgets: 'Budgets',
+  goals: 'Goals',
   accounts: 'Accounts',
 };
 
@@ -40,6 +42,12 @@ export default function MoneyScreen() {
   const colors = useThemeTokens().colors;
   const params = useLocalSearchParams<{
     segment?: string;
+    /**
+     * Opens the list with its add form up (the first-week recap's "Set a goal").
+     * Any value; a fresh one each time, so a second tap with the list still
+     * open runs again.
+     */
+    add?: string;
     type?: string;
     name?: string;
     provider?: string;
@@ -54,12 +62,15 @@ export default function MoneyScreen() {
 
   // A push from elsewhere lands on this tab with a segment in the query rather
   // than remounting the screen, so the param has to be watched.
-  useEffect(() => {
-    if (isMoneySegment(requestedSegment)) setList(listForSegment(requestedSegment));
-  }, [requestedSegment]);
-
   /** Set by "+ Add" on the overview: the list opens with its form up. */
   const [startAdding, setStartAdding] = useState(false);
+  const requestedAdd = toParam(params.add);
+  useEffect(() => {
+    if (!isMoneySegment(requestedSegment)) return;
+    setList(listForSegment(requestedSegment));
+    if (requestedAdd) setStartAdding(true);
+  }, [requestedAdd, requestedSegment]);
+
   const openList = useCallback((next: MoneyFullList, add = false) => {
     setStartAdding(add);
     setList(next);
@@ -68,7 +79,7 @@ export default function MoneyScreen() {
   const closeList = useCallback(() => {
     setList(null);
     setStartAdding(false);
-    if (requestedSegment) router.setParams({ segment: undefined });
+    if (requestedSegment) router.setParams({ segment: undefined, add: undefined });
   }, [requestedSegment, router]);
 
   /** Bills & dues steps from a kind's list back to its tiles before closing. */
@@ -136,6 +147,8 @@ export default function MoneyScreen() {
         />
       )}
       {list === 'budgets' && <BudgetsPanel embedded startAdding={startAdding} />}
+      {/* Keyed on the request so each "Set a goal" opens the form again. */}
+      {list === 'goals' && <GoalsPanel key={requestedAdd ?? 'goals'} startAdding={startAdding} />}
       {list === 'accounts' && (
         <AccountsPanel
           suggestedAccount={

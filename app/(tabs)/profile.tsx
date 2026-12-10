@@ -12,6 +12,8 @@ import { PressableView } from '@/components/ui/PressableView';
 import { TabHeader } from '@/components/ui/TabHeader';
 import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { fetchFirstWeek, setFirstWeekOff } from '@/lib/first-week';
+import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { useHasPassed } from '@/hooks/use-has-passed';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { describeAccess, fetchBillingStatus, type BillingStatus } from '@/lib/billing';
@@ -37,7 +39,7 @@ import { appVersionLabel } from '@/lib/app-version';
 export default function ProfileScreen() {
   const { colors } = useThemeTokens();
   const router = useRouter();
-  const { user, token, clearAuth } = useAuthStore();
+  const { user, token, clearAuth, updateUser } = useAuthStore();
   const dialog = useAppDialog();
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
   const [isBillingLoading, setIsBillingLoading] = useState(false);
@@ -99,6 +101,46 @@ export default function ProfileScreen() {
   );
 
   const { smartSorting, setSmartSorting } = useAppSettingsStore();
+  /** B3: the first-week tips switch, saved on the server (it stops the pushes too). */
+  const firstWeekOn = !user?.first_week_off;
+  // The switch is only for someone the ritual applies to: in their first
+  // week, or who turned it off. Everybody else (every account older than the
+  // feature, and all of them while the server has it off) never sees it.
+  const [firstWeekApplies, setFirstWeekApplies] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!token) {
+        setFirstWeekApplies(false);
+        return undefined;
+      }
+      let live = true;
+      fetchFirstWeek(token)
+        .then((week) => {
+          if (live) setFirstWeekApplies(week.active || week.off);
+        })
+        .catch(() => {
+          // Not knowing leaves the row as it was.
+        });
+      return () => {
+        live = false;
+      };
+    }, [token])
+  );
+  const showFirstWeekSwitch = firstWeekApplies || !!user?.first_week_off;
+  const toggleFirstWeek = async (on: boolean) => {
+    if (!token) return;
+    updateUser({ first_week_off: !on });
+    try {
+      updateUser({ first_week_off: await setFirstWeekOff(token, !on) });
+    } catch (error) {
+      updateUser({ first_week_off: on });
+      void dialog.alert({
+        title: 'Not saved',
+        message: getFriendlyErrorMessage(error, 'Could not change first-week tips. Try again.'),
+        tone: 'error',
+      });
+    }
+  };
   const displayName = userDisplayName(user?.username);
   const monogram = getMonogram(displayName);
   const hasEmail = !!user?.email?.trim();
@@ -236,6 +278,21 @@ export default function ProfileScreen() {
             sit on Money and Export in the Transactions ⋯; App mood stays on
             the header's wand (P35 declined). */}
         <SettingsSection title="App">
+          {showFirstWeekSwitch ? (
+            <SettingsRow
+              icon="calendar-star"
+              title="First-week tips"
+              subtitle="Day 1, 3 and 7 tips and your first-week recap"
+              divider
+              accessory={
+                <HapticSwitch
+                  accessibilityLabel="First-week tips"
+                  value={firstWeekOn}
+                  onValueChange={(on) => void toggleFirstWeek(on)}
+                />
+              }
+            />
+          ) : null}
           <SettingsRow
             icon="calculator-variant-outline"
             title="Calculators"

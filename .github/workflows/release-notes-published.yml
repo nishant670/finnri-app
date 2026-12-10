@@ -1,0 +1,29 @@
+name: Release notes published
+
+# Phones on an older build read "What's new" from the production API, and that
+# copy is published by hand. Play builds 17 and 18 shipped without it. This
+# runs every day on the default branch, which only ever holds releases, and
+# fails while its newest notes are missing from production.
+#
+# Fix a failure with:
+#   npm run release-notes:publish -- --env production --version <versionCode>
+on:
+  schedule:
+    # 09:30 IST
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Plain Node: the script needs no dependencies.
+      - run: node scripts/check-release-notes.js --published
