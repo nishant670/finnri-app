@@ -1,6 +1,7 @@
 import { Transaction } from '@/types/transaction';
 
-import { groupTransactionsBySection, isAmountSort, type TransactionSort } from './transactions';
+import { deriveSectionMeta, groupTransactionsBySection, isAmountSort, type TransactionSort } from './transactions';
+import type { Transfer } from './transfers';
 
 export type TransactionListItem =
   | {
@@ -24,6 +25,16 @@ export type TransactionListItem =
        */
       groupFirst: boolean;
       groupLast: boolean;
+    }
+  | {
+      /** Money moved between two of the user's own accounts: not a transaction. */
+      kind: 'transfer';
+      key: string;
+      transfer: Transfer;
+      groupFirst: boolean;
+      groupLast: boolean;
+      /** Another transfer above it in the day's card (rows draw their own line below). */
+      dividerAbove: boolean;
     };
 
 /**
@@ -53,11 +64,19 @@ export const buildTransactionListItems = (
     hasMore,
     pendingDeleteId,
     removedIds,
+    transfers = [],
   }: {
     sort: TransactionSort;
     hasMore: boolean;
     pendingDeleteId?: string | null;
     removedIds?: ReadonlySet<string>;
+    /**
+     * Transfers between the user's own accounts, placed under their day after
+     * that day's transactions. They never join a day's total. Only days the
+     * loaded pages already reach get them, so a transfer never sits above
+     * transactions that have not loaded yet. Ignored when ranking by amount.
+     */
+    transfers?: Transfer[];
   }
 ): TransactionListItem[] => {
   const shown =
@@ -76,19 +95,45 @@ export const buildTransactionListItems = (
     }));
   }
 
-  const sections = groupTransactionsBySection(
-    shown,
-    sort === 'oldest' ? 'oldest' : 'newest'
-  );
+  const oldestFirst = sort === 'oldest';
+  const sections: { title: string; data: Transaction[]; day: number; transfers: Transfer[] }[] =
+    groupTransactionsBySection(shown, oldestFirst ? 'oldest' : 'newest').map((section) => ({
+      ...section,
+      day: deriveSectionMeta(section.data[0]?.rawDate).timestamp,
+      transfers: [],
+    }));
+  if (transfers.length > 0) {
+    const reach =
+      hasMore && sections.length > 0
+        ? oldestFirst
+          ? Math.max(...sections.map((section) => section.day))
+          : Math.min(...sections.map((section) => section.day))
+        : null;
+    const entryDays = sections.length;
+    for (const transfer of transfers) {
+      const meta = deriveSectionMeta(transfer.date);
+      if (reach !== null && (oldestFirst ? meta.timestamp > reach : meta.timestamp < reach)) continue;
+      let section = sections.find((candidate) => candidate.title === meta.section);
+      if (!section) {
+        section = { title: meta.section, data: [], day: meta.timestamp, transfers: [] };
+        sections.push(section);
+      }
+      section.transfers.push(transfer);
+    }
+    if (sections.length !== entryDays) {
+      sections.sort((a, b) => (oldestFirst ? a.day - b.day : b.day - a.day));
+    }
+  }
   const items: TransactionListItem[] = [];
   let position = 0;
   sections.forEach((section, index) => {
     const mayContinue = hasMore && index === sections.length - 1;
+    const onlyTransfers = section.data.length === 0;
     items.push({
       kind: 'day',
       key: `day:${section.title}`,
       title: section.title,
-      total: mayContinue
+      total: mayContinue || onlyTransfers
         ? null
         : section.data.reduce(
             (sum, transaction) =>
@@ -104,9 +149,19 @@ export const buildTransactionListItems = (
         transaction,
         position,
         groupFirst: row === 0,
-        groupLast: row === section.data.length - 1,
+        groupLast: row === section.data.length - 1 && section.transfers.length === 0,
       });
       position += 1;
+    });
+    section.transfers.forEach((transfer, row) => {
+      items.push({
+        kind: 'transfer',
+        key: `transfer:${transfer.id}`,
+        transfer,
+        groupFirst: section.data.length === 0 && row === 0,
+        groupLast: row === section.transfers.length - 1,
+        dividerAbove: row > 0,
+      });
     });
   });
   return items;

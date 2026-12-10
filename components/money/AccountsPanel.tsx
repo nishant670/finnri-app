@@ -47,6 +47,7 @@ import { AccountLinkPrompt } from '@/components/accounts/AccountLinkPrompt';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { isDrawnCard } from '@/lib/card-list';
 import { accountArtFrom } from '@/lib/card-art';
+import { canMakeTransfer, fetchTransfers } from '@/lib/transfers';
 
 type AccountFilter = 'all' | string;
 
@@ -137,6 +138,8 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
   const [activeFilter, setActiveFilter] = useState<AccountFilter>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Whether the API has transfers; the Move money row stays away until it does.
+  const [transfersSupported, setTransfersSupported] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     if (!token) {
@@ -149,6 +152,9 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
     setError(null);
     try {
       setAccounts(await fetchAccounts(token));
+      fetchTransfers(token, { limit: 1 })
+        .then((rows) => setTransfersSupported(rows !== null))
+        .catch(() => setTransfersSupported(false));
     } catch (loadError) {
       setError(getFriendlyErrorMessage(loadError, 'Unable to load accounts.'));
     } finally {
@@ -466,6 +472,22 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
               )}
             </View>
 
+            {transfersSupported && canMakeTransfer(accounts) ? (
+              <View style={[cardStyle, styles.transferRow]}>
+                <ListRow
+                  testID="accounts-transfer"
+                  icon="swap-horizontal"
+                  hue={theme.muted}
+                  title="Move money"
+                  meta="Between your own accounts. Not counted as spending."
+                  metaLines={2}
+                  chevron
+                  accessibilityLabel="Move money between your accounts"
+                  onPress={() => router.push('/transfers/manage')}
+                />
+              </View>
+            ) : null}
+
             {accountSummary.cardsMissingDueDate > 0 && (
               <PressableView
                 accessibilityRole="button"
@@ -647,6 +669,9 @@ const styles = StyleSheet.create({
   tileCaption: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  transferRow: {
+    marginTop: 10,
   },
   linkPrompt: {
     marginTop: 10,

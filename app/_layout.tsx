@@ -357,6 +357,10 @@ export default function RootLayout() {
           name="accounts/manage"
           options={{ presentation: 'modal', title: 'Account', animation: 'slide_from_bottom' }}
         />
+        <Stack.Screen
+          name="transfers/manage"
+          options={{ presentation: 'modal', title: 'Transfer', animation: 'slide_from_bottom' }}
+        />
         <Stack.Screen name="accounts/[id]" />
         <Stack.Screen name="cards" />
         <Stack.Screen name="bills" options={{ gestureEnabled: false }} />

@@ -190,7 +190,8 @@ export const resolveCategoryMetadata = (
   type?: string | null
 ): CategoryMetadata => categoryVisual(category, type);
 
-const deriveSectionMeta = (value?: string | null) => {
+/** The day heading and its start for a date, as the list groups entries. */
+export const deriveSectionMeta = (value?: string | null) => {
   const parsed = parseDateLabel(value);
   const fallback = value ? new Date(value) : null;
   const resolved =
