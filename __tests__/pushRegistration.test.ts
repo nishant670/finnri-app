@@ -1,6 +1,17 @@
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { createElement } from 'react';
 import { Platform } from 'react-native';
 
+import { PushPermissionCard } from '@/components/notifications/PushPermissionCard';
+import { track } from '@/lib/analytics';
 import { registerForPushNotifications } from '@/lib/push-notifications';
+
+jest.mock('@/lib/analytics', () => ({ track: jest.fn() }));
+jest.mock('@/hooks/use-auth-store', () => ({ useAuthStore: () => ({ token: 'session' }) }));
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual('react');
+  return { useFocusEffect: (run: () => void) => useEffect(run, [run]) };
+});
 
 const mockChannel = jest.fn().mockResolvedValue(null);
 const mockGetPermissions = jest.fn();
@@ -45,6 +56,7 @@ describe('registerForPushNotifications', () => {
 
     expect(mockChannel.mock.calls.map(([id]) => id)).toEqual(['autopay', 'reminders', 'splits', 'updates', 'tips']);
     expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith('notification_permission', 'granted');
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/v1/push-devices'),
       expect.objectContaining({ method: 'POST' })
@@ -60,6 +72,26 @@ describe('registerForPushNotifications', () => {
     mockGetPermissions.mockResolvedValue({ status: 'granted' });
     await expect(registerForPushNotifications('session', { requestPermission: false })).resolves.toBe('ExponentPushToken[abc]');
     expect(mockRequestPermissions).not.toHaveBeenCalled();
+  });
+
+  it('keeps startup quiet and tracks one prompt from the permission card', async () => {
+    mockGetPermissions.mockResolvedValue({ status: 'undetermined', canAskAgain: true });
+    mockRequestPermissions.mockImplementation(async () => {
+      const granted = { status: 'granted' };
+      mockGetPermissions.mockResolvedValue(granted);
+      return granted;
+    });
+
+    await expect(registerForPushNotifications('session', { requestPermission: false })).resolves.toBeNull();
+    expect(mockRequestPermissions).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+
+    const screen = await render(createElement(PushPermissionCard, {}));
+    await fireEvent.press(await screen.findByTestId('push-permission-turn-on'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith('notification_permission', 'granted');
   });
 
   it('stops without a token when permission is refused', async () => {
