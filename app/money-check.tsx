@@ -21,6 +21,7 @@ import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useRemindFriend } from '@/hooks/use-remind-friend';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { fetchAccounts, type Account } from '@/lib/accounts';
+import { track } from '@/lib/analytics';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { deleteEntry, fetchEntry } from '@/lib/entries';
 import { haptics } from '@/lib/haptics';
@@ -86,6 +87,10 @@ export default function MoneyCheckScreen() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const remindFriend = useRemindFriend();
 
+  useEffect(() => {
+    track('money_check_opened');
+  }, []);
+
   const load = useCallback(async () => {
     if (!token) return;
     setError(null);
@@ -114,6 +119,7 @@ export default function MoneyCheckScreen() {
       setBusyKey(finding.key);
       try {
         await decideFinding(token, { key: finding.key, decision, ...extra });
+        track('money_check_decided', finding.kind);
         haptics.saved();
         setOpenKey(null);
         await load();
