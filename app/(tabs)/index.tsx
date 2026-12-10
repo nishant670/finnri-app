@@ -2256,7 +2256,9 @@ export default function HomeScreen() {
             />
           ) : null}
 
-          {hasLoadedEntries && !entriesError && loggedEntries === 1 ? (
+          {/* After the first save, for as long as Get started shows: a first
+              save of several rows (Speak your day, a bill batch) skips 1. */}
+          {hasLoadedEntries && !entriesError && loggedEntries >= 1 && !outgrewGetStarted ? (
             <PushPermissionCard hideBlocked />
           ) : null}
 
