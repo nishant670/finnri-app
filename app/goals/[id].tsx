@@ -175,7 +175,9 @@ export default function GoalScreen() {
       message:
         count === 0
           ? 'The goal goes. Nothing else changes.'
-          : `Its ${count === 1 ? 'transaction stays' : `${count} transactions stay`} in your list; they just won’t count towards a goal any more.`,
+          : count === 1
+            ? 'Its transaction stays in your list; it just won’t count towards a goal any more.'
+            : `Its ${count} transactions stay in your list; they just won’t count towards a goal any more.`,
       confirmLabel: 'Delete goal',
       destructive: true,
     });
