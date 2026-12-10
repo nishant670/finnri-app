@@ -314,10 +314,11 @@ describe('lib/afford', () => {
     );
     expect(monthsBetween('2026-12', '2027-06')).toBe(6);
     expect(saveUpLine({ saveHow: 'by', saveBy: '2027-06', saveMonthly: '' }, 120000, nov)).toBe(
-      '₹20,000 a month for 6 months'
+      // This month to June, both counted, as a goal counts them.
+      '₹17,143 a month for 7 months'
     );
     expect(saveUpLine({ saveHow: 'monthly', saveBy: '', saveMonthly: '30000' }, 120000, nov)).toBe(
-      'You get there in Apr 2027'
+      'You get there in Mar 2027'
     );
   });
 
@@ -814,7 +815,7 @@ describe('stale planner screens', () => {
     await fireEvent.changeText(screen.getByTestId('afford-name'), 'MacBook');
     await fireEvent.changeText(screen.getByTestId('afford-price'), '265000');
     await fireEvent.press(screen.getByTestId('afford-pay-save_up'));
-    expect(screen.getByTestId('afford-compare')).toHaveTextContent('₹44,167 a month for 6 months');
+    expect(screen.getByTestId('afford-compare')).toHaveTextContent('₹37,858 a month for 7 months');
     await fireEvent.press(screen.getByTestId('afford-check'));
     expect(mockPush).toHaveBeenCalledWith('/plan-purchase/month');
     const month = await render(<PlanPurchaseMonthScreen />);

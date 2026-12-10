@@ -54,9 +54,11 @@ export default function PlanPurchaseRoomScreen() {
   }
 
   const months = planMonths(pay, result);
-  // Anchored to what screen A asked for (save up sends no start: next month),
-  // never to the answer's start, which moves with every tap.
-  const firstStart = pay.start ?? addMonths(monthOf(new Date()), 1);
+  // Anchored to what screen A asked for (save up sends no start: it saves
+  // from this month, as a goal does), never to the answer's start, which
+  // moves with every tap.
+  const firstStart =
+    pay.start ?? (pay.mode === 'save_up' ? monthOf(new Date()) : addMonths(monthOf(new Date()), 1));
   // Saving up by a month: starting at or after it leaves nothing to save in.
   const lastStart = pay.mode === 'save_up' && pay.by ? addMonths(pay.by, -1) : null;
   const withinPlan = (month: string | null) =>

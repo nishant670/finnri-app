@@ -499,15 +499,17 @@ export const saveUpLine = (
 ) => {
   if (!price) return '';
   const thisMonth = monthOf(today);
+  // From this month, both ends counted, the way a goal counts them (B2), so
+  // the goal "Start a goal" makes asks for the same amount.
   if (form.saveHow === 'by') {
-    const months = monthsBetween(thisMonth, form.saveBy);
+    const months = monthsBetween(thisMonth, form.saveBy) + 1;
     if (months < 1) return '';
     return `${formatMoney(Math.ceil(price / months))} a month for ${months} month${months === 1 ? '' : 's'}`;
   }
   const monthly = readAmountInput(form.saveMonthly);
   if (!monthly || monthly <= 0) return '';
   const months = Math.ceil(price / monthly);
-  return `You get there in ${monthLabel(addMonths(thisMonth, months), today, true)}`;
+  return `You get there in ${monthLabel(addMonths(thisMonth, months - 1), today, true)}`;
 };
 
 // ---------------------------------------------------------------- screen B
