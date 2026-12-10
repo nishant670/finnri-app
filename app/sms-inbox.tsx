@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { AppState, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -48,6 +48,7 @@ import {
   type StoredInbox,
 } from '@/lib/sms-inbox';
 import { SKIP_LABELS, SMS_ENTRY_NOTE, readPastedTexts, smsDraft } from '@/lib/sms-parse';
+import { takeSharedText } from '@/lib/shared-text';
 import { resolveSplitDraft } from '@/lib/split-draft';
 import {
   DuplicateSaveCancelled,
@@ -152,6 +153,18 @@ export default function SmsInboxScreen() {
     [commit]
   );
 
+  /**
+   * A bank text shared to Finnri (`lib/shared-text`) goes in exactly as if it
+   * had been pasted. Taken once the inbox is loaded, and again whenever the app
+   * comes back to the front with this screen open: a share while the inbox is
+   * showing reopens this same screen rather than a second one.
+   */
+  const takeShared = useCallback(() => {
+    if (!inboxRef.current) return;
+    const shared = takeSharedText();
+    if (shared) void addText(shared);
+  }, [addText]);
+
   useEffect(() => {
     if (!owner) return;
     let alive = true;
@@ -159,11 +172,19 @@ export default function SmsInboxScreen() {
       if (!alive) return;
       unconfirmed.current = stored.unconfirmed;
       show(stored);
+      takeShared();
     });
     return () => {
       alive = false;
     };
-  }, [owner, show]);
+  }, [owner, show, takeShared]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') takeShared();
+    });
+    return () => subscription.remove();
+  }, [takeShared]);
 
   useEffect(() => {
     if (!token) return;
@@ -536,6 +557,9 @@ export default function SmsInboxScreen() {
           <ThemedText variant="bodyStrong">Paste bank texts</ThemedText>
           <ThemedText variant="caption" style={{ color: colors.muted }}>
             Copy alerts from your messages app and paste them here. Several at once is fine.
+            {Platform.OS === 'android'
+              ? ' Or long-press an alert there, tap Share and pick Finnri.'
+              : ''}
           </ThemedText>
           <TextInput
             value={pasted}

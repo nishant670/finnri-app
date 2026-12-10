@@ -29,6 +29,25 @@ const withCaptureManifest = (config) =>
         // activity that requests one, and the capture sheet is translucent.
       },
     });
+    // "Share → Finnri" for a bank text (B7 route C). Shows nothing: it keeps the
+    // text on the phone and opens the review inbox. It takes plain text only,
+    // and needs no SMS permission: the messages app hands over the one text.
+    application.activity = replaceNamedEntry(application.activity, '.FinnriShareActivity', {
+      $: {
+        'android:name': '.FinnriShareActivity',
+        'android:exported': 'true',
+        'android:excludeFromRecents': 'true',
+        'android:noHistory': 'true',
+        'android:theme': '@android:style/Theme.NoDisplay',
+      },
+      'intent-filter': [
+        {
+          action: [{ $: { 'android:name': 'android.intent.action.SEND' } }],
+          category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+          data: [{ $: { 'android:mimeType': 'text/plain' } }],
+        },
+      ],
+    });
     application.service = replaceNamedEntry(application.service, '.CaptureTileService', {
       $: {
         'android:name': '.CaptureTileService',

@@ -90,11 +90,16 @@ export function inAppPath(url: string): string {
   return rest.startsWith('/') ? rest : `/${rest}`;
 }
 
-/** The links people are sent, which are worth opening over the launch's own route. */
+/**
+ * The links people are sent, which are worth opening over the launch's own
+ * route, and the inbox a shared bank text opens (`lib/shared-text`).
+ */
 const HELD_LAUNCH_LINKS = [
   /^\/invite\/split\/[^/?#]+/,
   /^\/emi-plans\/\d+/,
   /^\/split\/emi-requests\/\d+/,
+  // "Share → Finnri" (`FinnriShareActivity`): the text waits on the phone, not in the link.
+  /^\/sms-inbox(?:[?#]|$)/,
 ];
 
 export const isHeldLaunchLink = (path: string): boolean =>

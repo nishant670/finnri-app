@@ -5,6 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
+import { AppState } from 'react-native';
 
 import SmsInboxScreen from '@/app/sms-inbox';
 import { countWaiting, loadInbox } from '@/lib/sms-inbox';
@@ -51,6 +52,30 @@ jest.mock('@/components/transactions/TransactionFormModal', () => {
   };
 });
 
+/** A text shared to Finnri, waiting on the native side (`lib/shared-text`). */
+let mockShared: string | null = null;
+jest.mock('@/lib/shared-text', () => ({
+  takeSharedText: () => {
+    const text = mockShared;
+    mockShared = null;
+    return text;
+  },
+}));
+
+/** What the screen listens to for "back to the front". */
+let appStateListeners: ((state: string) => void)[] = [];
+jest.spyOn(AppState, 'addEventListener').mockImplementation(((
+  _type: string,
+  listener: (state: string) => void
+) => {
+  appStateListeners.push(listener);
+  return {
+    remove: () => {
+      appStateListeners = appStateListeners.filter((l) => l !== listener);
+    },
+  };
+}) as never);
+
 const ledger = createFakeLedger();
 
 const SWIGGY =
@@ -87,6 +112,8 @@ beforeEach(async () => {
   global.fetch = ledger.fetch as unknown as typeof fetch;
   mockDialog.confirm.mockReset().mockResolvedValue(true);
   mockDialog.alert.mockClear();
+  mockShared = null;
+  appStateListeners = [];
 });
 
 afterEach(() => {
@@ -183,5 +210,37 @@ describe('bank text inbox', () => {
     expect(ledger.amounts('expense')).toEqual([250, 250]);
     const keys = ledger.posts.map((post) => post.key);
     expect(new Set(keys).size).toBe(2);
+  });
+
+  it('a text shared to Finnri lands on open exactly as if pasted, once', async () => {
+    mockShared = `${SWIGGY}\n\n482913 is your OTP. Do not share it.`;
+    const ui = await open();
+    expect(ui.getByText('Swiggy')).toBeTruthy();
+    expect(ui.getByText('Added 1 to review · skipped 1: a one-time code')).toBeTruthy();
+    expect(ledger.posts).toHaveLength(0);
+
+    await ui.unmount();
+    const again = await open();
+    expect(again.getAllByText('Swiggy')).toHaveLength(1);
+    expect(again.queryByText(/Added/)).toBeNull();
+  });
+
+  it('a share while the inbox is open is added when the app comes back to the front', async () => {
+    const ui = await open();
+    expect(ui.queryByText('Rapido')).toBeNull();
+
+    mockShared = RAPIDO;
+    await act(async () => {
+      appStateListeners.forEach((listener) => listener('background'));
+    });
+    expect(ui.queryByText('Rapido')).toBeNull();
+    await act(async () => {
+      appStateListeners.forEach((listener) => listener('active'));
+    });
+    await settle();
+    expect(ui.getByText('Rapido')).toBeTruthy();
+    expect(ui.getByText('Added 1 to review')).toBeTruthy();
+    expect((await loadInbox('u1')).items).toHaveLength(1);
+    expect(ledger.posts).toHaveLength(0);
   });
 });
