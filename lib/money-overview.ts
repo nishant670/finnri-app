@@ -1,4 +1,5 @@
 import { isPayLater } from './account-display';
+import { isLinkedAccount } from './account-links';
 import { normalizeAccountType, type Account, type AccountType } from './accounts';
 import { formatMoney } from './money';
 import type { UpcomingDue } from './upcoming';
@@ -88,11 +89,17 @@ export const accountKindGroups = (accounts: Account[]): AccountKindGroup[] =>
         (sum, card) => sum + (card.summary?.outstanding ?? card.balance ?? 0),
         0
       );
-    } else if (
-      members.length > 0 &&
-      members.every((account) => typeof account.summary?.running_balance === 'number')
-    ) {
-      amount = members.reduce((sum, account) => sum + (account.summary?.running_balance ?? 0), 0);
+    } else {
+      // A linked debit card or UPI account holds nothing of its own: its bank
+      // account's balance already counts what it spent. Only the accounts
+      // that hold money are asked for a balance, and only they are added.
+      const pots = members.filter((account) => !isLinkedAccount(account));
+      if (
+        pots.length > 0 &&
+        pots.every((account) => typeof account.summary?.running_balance === 'number')
+      ) {
+        amount = pots.reduce((sum, account) => sum + (account.summary?.running_balance ?? 0), 0);
+      }
     }
     return {
       key: group.key,

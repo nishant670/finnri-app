@@ -24,6 +24,7 @@ import {
   normalizeAccountType,
   noteCardPicked,
   saveAccount,
+  sharesDefaultWith,
   setAccountBalance,
   toAccountPayload,
   updateAccount,
@@ -33,6 +34,14 @@ import {
   type CardProductSummary,
   type CreditKind,
 } from '@/lib/accounts';
+import {
+  accountLinksSupported,
+  canLinkAccountType,
+  isLinkedAccount,
+  linkTargets,
+  linkedWays,
+  suggestedPaysFrom,
+} from '@/lib/account-links';
 import { cardBankName, cardNetworkLabel, cardProductTitle, productArt } from '@/lib/card-art';
 import { userDisplayName } from '@/lib/display-name';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
@@ -45,6 +54,7 @@ import { styles } from '@/components/accounts/account-form-styles';
 import { AccountStyleFold } from '@/components/accounts/AccountFormStepOne';
 import { AccountFormStepTwo } from '@/components/accounts/AccountFormStepTwo';
 import { AccountFormSuccess } from '@/components/accounts/AccountFormSuccess';
+import { PaysFromField } from '@/components/accounts/PaysFromField';
 import { AccountIdentityFields, AccountTypeChips, AccountTypeGrid } from '@/components/accounts/AccountSheetFields';
 import {
   DEFAULT_ACCOUNT_COLORS,
@@ -70,6 +80,7 @@ export default function ManageAccountScreen() {
     identifier,
     color,
     focus,
+    paysFrom,
   } = useLocalSearchParams<{
     id?: string;
     type?: string;
@@ -78,6 +89,8 @@ export default function ManageAccountScreen() {
     identifier?: string;
     color?: string;
     focus?: string;
+    /** A bank account id: "Add its debit card" on the Account added screen. */
+    paysFrom?: string;
   }>();
   const accountId = id ? Number(id) : null;
   const isEditing = Number.isInteger(accountId) && accountId !== null && accountId > 0;
@@ -104,6 +117,11 @@ export default function ManageAccountScreen() {
       active = false;
     };
   }, [existingVersion, isEditing, token]);
+  // "Pays from": the bank account a debit card or UPI account spends from.
+  // Null is "not linked". Until the user chooses, a new card follows the
+  // obvious answer: the account at its own bank, or the only bank account.
+  const [linkedAccountId, setLinkedAccountId] = useState<number | null>(null);
+  const [linkTouched, setLinkTouched] = useState(false);
   // Step navigation
   const [step, setStep] = useState(1);
 
@@ -186,6 +204,10 @@ export default function ManageAccountScreen() {
         if (!account) {
           throw new Error('Account not found.');
         }
+        // The bank accounts this one could pay from.
+        setExistingAccounts(accounts);
+        setLinkedAccountId(isLinkedAccount(account) ? (account.linked_account_id ?? null) : null);
+        setLinkTouched(true);
         setSelectedType(account.type);
         setCreditKind(account.credit_kind ?? '');
         setSelectedColor(account.color || '#54A0FF');
@@ -283,6 +305,20 @@ export default function ManageAccountScreen() {
     }
   }, [cardProduct, selectedIssuer]);
 
+  // A new card follows the obvious bank account until the user chooses.
+  useEffect(() => {
+    if (isEditing || linkTouched || !canLinkAccountType(selectedType)) return;
+    const preset = paysFrom ? Number(paysFrom) : NaN;
+    const banks = linkTargets(existingAccounts);
+    const suggested = banks.some((bank) => bank.id === preset)
+      ? preset
+      : (suggestedPaysFrom(
+          { provider_id: selectedIssuer?.id, provider: selectedIssuer?.name || issuerQuery },
+          existingAccounts
+        )?.id ?? null);
+    setLinkedAccountId(suggested);
+  }, [existingAccounts, isEditing, issuerQuery, linkTouched, paysFrom, selectedIssuer, selectedType]);
+
   const nameSuggestion = suggestAccountName({
     type: selectedType,
     creditKind,
@@ -324,6 +360,8 @@ export default function ManageAccountScreen() {
     setCardNotListed(false);
     setCardNetwork('');
     setTypeError(null);
+    setLinkedAccountId(null);
+    setLinkTouched(false);
   };
 
   const resetNewAccountForm = () => {
@@ -353,6 +391,8 @@ export default function ManageAccountScreen() {
     setCardNotListed(false);
     setCardNetwork('');
     setIsDefault(false);
+    setLinkedAccountId(null);
+    setLinkTouched(false);
     setSaveError(null);
     setTypeError(null);
     setStep(1);
@@ -380,7 +420,10 @@ export default function ManageAccountScreen() {
       const balanceFields: Pick<AccountPayload, 'balance' | 'current_balance' | 'balance_tracked'> =
         isCard
           ? { balance: parseFloat(balance) || 0 }
-          : !balanceTouched
+          : paysFromBank
+            ? // A linked card holds nothing; its bank account has the balance.
+              { balance: 0 }
+            : !balanceTouched
             ? { balance: openingBalance }
             : Number.isNaN(typedBalance)
               ? // Cleared: stop showing a balance.
@@ -423,6 +466,8 @@ export default function ManageAccountScreen() {
             }
           : {}),
         is_default: isDefault,
+        // Sent only to an API that knows the field; 0 unlinks.
+        ...(canPayFromBank ? { linked_account_id: paysFromBank?.id ?? 0 } : {}),
       };
       if (isEditing && accountId !== null) {
         await updateAccount(token, accountId, payload);
@@ -448,9 +493,18 @@ export default function ManageAccountScreen() {
     }
   };
 
-  /** Whoever was the default before this account, to hand it back to. */
+  /**
+   * Whoever was the default before this account, to hand it back to. The
+   * default is one per payment method, so only an account paid the same way
+   * can have lost it to this one.
+   */
   const previousDefault =
-    existingAccounts.find((account) => account.is_default && account.id !== createdAccount?.id) ?? null;
+    existingAccounts.find(
+      (account) =>
+        account.is_default &&
+        account.id !== createdAccount?.id &&
+        (!createdAccount || sharesDefaultWith(account, createdAccount))
+    ) ?? null;
 
   /**
    * The switch on the Account added screen. It used to turn on and lock (2 Dec
@@ -458,7 +512,6 @@ export default function ManageAccountScreen() {
    */
   const handleSetCreatedDefault = async (on: boolean) => {
     if (!token || !createdAccount || Boolean(createdAccount.is_default) === on) return;
-    if (!on && !previousDefault) return;
     setIsSaving(true);
     setSaveError(null);
     try {
@@ -469,13 +522,22 @@ export default function ManageAccountScreen() {
           toAccountPayload({ ...createdAccount, is_default: true })
         );
         setCreatedAccount(updatedAccount);
-      } else if (previousDefault) {
-        await updateAccount(
+      } else {
+        // Hand the default back first: an older API only takes it away from
+        // this account when another one is given it.
+        if (previousDefault) {
+          await updateAccount(
+            token,
+            previousDefault.id,
+            toAccountPayload({ ...previousDefault, is_default: true })
+          );
+        }
+        const updatedAccount = await updateAccount(
           token,
-          previousDefault.id,
-          toAccountPayload({ ...previousDefault, is_default: true })
+          createdAccount.id,
+          toAccountPayload({ ...createdAccount, is_default: false })
         );
-        setCreatedAccount({ ...createdAccount, is_default: false });
+        setCreatedAccount(updatedAccount);
       }
       setIsDefault(on);
       haptics.select();
@@ -523,6 +585,15 @@ export default function ManageAccountScreen() {
 
   const isCardType =
     (selectedType === 'credit_card' && creditKind !== 'pay_later') || selectedType === 'debit_card';
+  // "Pays from" is offered to a debit card or UPI account when the API knows
+  // linking and there is a bank account to link to.
+  const paysFromBanks = useMemo(() => linkTargets(existingAccounts), [existingAccounts]);
+  const canPayFromBank =
+    typeChosen && canLinkAccountType(selectedType) && accountLinksSupported(existingAccounts);
+  const showPaysFrom = canPayFromBank && paysFromBanks.length > 0;
+  const paysFromBank = showPaysFrom
+    ? (paysFromBanks.find((bank) => bank.id === linkedAccountId) ?? null)
+    : null;
   const holdsMoney = selectedType === 'cash' || selectedType === 'bank' || selectedType === 'wallet';
   const identifierIsDigits =
     selectedType === 'bank' || selectedType === 'credit_card' || selectedType === 'debit_card';
@@ -651,6 +722,63 @@ export default function ManageAccountScreen() {
       </>
     ) : null;
 
+  // The Account added screen of a bank account offers the two ways people
+  // pay from one (audit F2), when the API can link them.
+  const createdBank =
+    createdAccount &&
+    normalizeAccountType(createdAccount.type) === 'bank' &&
+    'linked_account_id' in createdAccount
+      ? createdAccount
+      : null;
+  const createdBankWays = createdBank ? linkedWays(createdBank, existingAccounts) : [];
+
+  /** One tap: a UPI account that pays from the bank account just added. */
+  const addLinkedUpi = async () => {
+    if (!token || !createdBank) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      const upi = await saveAccount(token, {
+        type: 'upi',
+        name: `UPI · ${createdBank.provider?.trim() || createdBank.name}`,
+        color: DEFAULT_ACCOUNT_COLORS.upi,
+        linked_account_id: createdBank.id,
+      });
+      haptics.saved();
+      setExistingAccounts((accounts) => [...accounts.filter((account) => account.id !== upi.id), upi]);
+    } catch (err: unknown) {
+      haptics.rejected();
+      setSaveError(getFriendlyErrorMessage(err, "Couldn't add UPI. Check your connection and try again."));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  /** The Add form again, as a debit card at the same bank, already linked. */
+  const addLinkedDebitCard = () => {
+    if (!createdBank) return;
+    const bank = createdBank;
+    resetNewAccountForm();
+    setExistingAccounts((accounts) =>
+      accounts.some((account) => account.id === bank.id) ? accounts : [...accounts, bank]
+    );
+    setSelectedType('debit_card');
+    setCreditKind('');
+    setSelectedColor(DEFAULT_ACCOUNT_COLORS.debit_card);
+    setIssuerQuery(bank.provider || '');
+    setSelectedIssuer(
+      bank.provider_id
+        ? {
+            id: bank.provider_id,
+            name: bank.provider_details?.display_name || bank.provider || bank.name,
+            icon: providerIcon(bank.provider_details?.asset_key || 'bank'),
+          }
+        : null
+    );
+    setLinkedAccountId(bank.id);
+    setLinkTouched(true);
+  };
+
   /** P62: a detail filled in on the Account added screen. */
   const saveCreatedDetail = async (item: AccountSetupItem, value: string) => {
     if (!token || !createdAccount) return;
@@ -747,6 +875,17 @@ export default function ManageAccountScreen() {
                       </PressableView>
                     </View>
                   ) : null}
+                  {showPaysFrom ? (
+                    <PaysFromField
+                      noun={selectedType === 'upi' ? 'UPI' : 'card'}
+                      banks={paysFromBanks}
+                      selectedId={paysFromBank?.id ?? null}
+                      onSelect={(bankId) => {
+                        setLinkTouched(true);
+                        setLinkedAccountId(bankId);
+                      }}
+                    />
+                  ) : null}
                   {/* What it holds is the most useful fact about anything that
                       holds money, so it is asked here and not inside a fold. */}
                   {holdsMoney ? <View style={sheetStyles.balance}>{stepTwo(true)}</View> : null}
@@ -754,10 +893,10 @@ export default function ManageAccountScreen() {
                     <FormDisclosure
                       testID="account-more-details"
                       label="More details"
-                      summary={moreDetailsSummary(selectedType, creditKind)}
+                      summary={moreDetailsSummary(selectedType, creditKind, Boolean(paysFromBank))}
                       expanded={showMoreDetails}
                       onToggle={() => setShowMoreDetails((open) => !open)}>
-                      {holdsMoney ? null : stepTwo(true)}
+                      {holdsMoney || paysFromBank ? null : stepTwo(true)}
                       <ThemedText style={styles.sectionHeaderLabel}>Colour & default</ThemedText>
                       <AccountStyleFold
                         flat
@@ -802,6 +941,19 @@ export default function ManageAccountScreen() {
             createdAccount={createdAccount}
             handleSetCreatedDefault={handleSetCreatedDefault}
             previousDefaultName={previousDefault?.name ?? null}
+            defaultPerMethod={Boolean(createdAccount && 'linked_account_id' in createdAccount)}
+            waysToPay={
+              createdBank
+                ? {
+                    upiAdded: createdBankWays.some((way) => normalizeAccountType(way.type) === 'upi'),
+                    debitCardAdded: createdBankWays.some(
+                      (way) => normalizeAccountType(way.type) === 'debit_card'
+                    ),
+                    onAddUpi: () => void addLinkedUpi(),
+                    onAddDebitCard: addLinkedDebitCard,
+                  }
+                : undefined
+            }
             isSaving={isSaving}
             name={name}
             resetNewAccountForm={resetNewAccountForm}

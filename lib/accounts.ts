@@ -25,8 +25,25 @@ export type AccountSummary = {
   outstanding?: number;
   /** Credit cards with a limit only. Percent; can exceed 100. */
   credit_utilisation?: number;
-  /** Non-card accounts the user gave a balance: what they hold now. */
+  /**
+   * Non-card accounts the user gave a balance: what they hold now. A bank
+   * account's figure counts the debit card and UPI accounts linked to it; a
+   * linked account never has one.
+   */
   running_balance?: number;
+  /**
+   * Bank accounts with a debit card or UPI account linked to them: what those
+   * ways to pay moved, added together. Already in `running_balance`, and not
+   * in this account's own month and lifetime figures.
+   */
+  linked?: {
+    accounts: number;
+    spent_this_month: number;
+    received_this_month: number;
+    entries_this_month: number;
+    lifetime_spent: number;
+    lifetime_received: number;
+  };
   /** Credit cards only. The limit breakdown a card screen leads with. */
   limit?: CardLimitSummary;
   /** Credit cards with at least one priced statement. The bill to pay. */
@@ -143,7 +160,15 @@ export type Account = {
   annual_fee?: number;
   /** Yearly spend that waives the annual fee; 0 when unknown. */
   fee_waiver_spend?: number;
+  /** The default for its payment method (one bank, one card, one wallet…). */
   is_default?: boolean;
+  /**
+   * Debit card and UPI accounts: the bank account this pays from, or null. A
+   * linked account holds no balance; the bank account's balance counts its
+   * entries. The key is absent on an API that predates linking — see
+   * `accountLinksSupported` in `account-links.ts`.
+   */
+  linked_account_id?: number | null;
   auto_created?: boolean;
   summary?: AccountSummary;
   created_at?: string;
@@ -182,6 +207,11 @@ export type AccountPayload = {
   card_product_id?: string;
   card_network?: CardNetwork | '';
   is_default?: boolean;
+  /**
+   * Debit card and UPI only: the bank account this pays from. Omitted: left
+   * as it is; 0: unlinked.
+   */
+  linked_account_id?: number;
   /** Set only by the one-tap capture shortcut; cleared by the first user edit. */
   auto_created?: boolean;
 };
@@ -265,10 +295,38 @@ export const getAccountTypeForPaymentMode = (mode?: string | null) => {
   return null;
 };
 
+/**
+ * Whether an account is paid through a method. Each method has one account
+ * type of its own, and Bank Account also takes debit cards: a debit card
+ * draws on a bank balance, which is the API's account→mode contract
+ * (`AccountTypePaymentModes`). Until 10 Dec a debit card matched no method, so
+ * it could never be picked in "Paid with".
+ */
+export const accountPaysThroughMode = (account: Pick<Account, 'type'>, mode?: string | null) => {
+  const modeType = getAccountTypeForPaymentMode(mode);
+  if (!modeType) return false;
+  const accountType = normalizeAccountType(account.type);
+  return accountType === modeType || (modeType === 'bank' && accountType === 'debit_card');
+};
+
+/**
+ * Whether two accounts share one default. The default is one per payment
+ * method: a bank account and a debit card are both paid through Bank Account
+ * and share one, and "other" accounts, which have no method, share theirs.
+ */
+export const sharesDefaultWith = (a: Pick<Account, 'type'>, b: Pick<Account, 'type'>) =>
+  (paymentModeForAccountType(a.type) ?? normalizeAccountType(a.type)) ===
+  (paymentModeForAccountType(b.type) ?? normalizeAccountType(b.type));
+
 export const getAccountsForPaymentMode = (accounts: Account[], mode?: string | null) => {
   const accountType = getAccountTypeForPaymentMode(mode);
   if (!accountType) return accounts;
-  return accounts.filter((account) => normalizeAccountType(account.type) === accountType);
+  const compatible = accounts.filter((account) => accountPaysThroughMode(account, mode));
+  // The method's own type first: bank accounts ahead of their debit cards.
+  return [
+    ...compatible.filter((account) => normalizeAccountType(account.type) === accountType),
+    ...compatible.filter((account) => normalizeAccountType(account.type) !== accountType),
+  ];
 };
 
 export const getPreferredAccountForPaymentMode = (accounts: Account[], mode?: string | null) => {
@@ -382,7 +440,7 @@ export const matchAccountsToHint = (
   // was never looked at, so the draft fell back to Cash.
   return accounts
     .filter((account) =>
-      type ? normalizeAccountType(account.type) === type : normalizeAccountType(account.type) !== 'cash'
+      type ? accountPaysThroughMode(account, input.mode) : normalizeAccountType(account.type) !== 'cash'
     )
     .map((account) => {
       const structuredIdentifier =
