@@ -93,6 +93,10 @@ describe('the Look, stored in the colour field', () => {
     expect(cardArtFor({ id: 3, card_product: null, color: 'look:tint' })).toEqual(
       expect.objectContaining({ tone: 'tint' })
     );
+    // A product tone this build does not know keeps the product's drawing, in Deep.
+    const unknownTone = { tone: 'neon', drawing: 'globe', orientation: 'landscape' } as unknown as Account['card_product'];
+    expect(cardArtFor({ id: 3, card_product: unknownTone, color: '' })).toEqual({ tone: 'deep', drawing: 'globe', portrait: false });
+    expect(cardArtFor({ id: 3, card_product: unknownTone, color: 'look:tint' }).tone).toBe('tint');
     // Unchanged for a card whose colour is an old hex.
     expect(cardArtFor({ id: 3, card_product: null, color: '#8257E5' })).toEqual(cardArtFor({ id: 3, card_product: null }));
   });
@@ -118,6 +122,11 @@ describe('the words on an account object', () => {
       expect.objectContaining({ name: 'ICICI Bank', kind: 'Bank account', idLine: '•• 8992', foot: 'Debit ••1136 · UPI' })
     );
     expect(lines.figure).toBeNull();
+  });
+
+  it('keeps a bank with many ways to pay to two on its foot line', () => {
+    const more = [3, 4, 5].map((id) => account({ id: 20 + id, type: 'debit_card', name: `Card ${id}`, last4: `000${id}`, linked_account_id: 10 }));
+    expect(accountSketchLines(bank, [bank, debit, upi, ...more]).foot).toBe('Debit ••1136 · UPI · +3');
   });
 
   it('says what a linked card pays from', () => {

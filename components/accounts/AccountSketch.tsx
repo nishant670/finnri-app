@@ -59,9 +59,27 @@ function useTone(tone: CardToneKind): CardTone {
   return useMemo(() => cardTone(mood.themeColor, mode, tone), [mode, mood.themeColor, tone]);
 }
 
+/** Callers build `art` fresh each render; memoise on what it says, not on the object. */
+const useArtMarks = (art: AccountArt, t: CardTone, thumb: boolean) => {
+  const { kind, tone, drawing, portrait } = art;
+  return useMemo(
+    () => compactMarks(accountArtMarks({ kind, tone, drawing, portrait }, t), { thumb }),
+    [kind, tone, drawing, portrait, t, thumb]
+  );
+};
+
+const sameArt = (a: AccountArt, b: AccountArt) =>
+  a.kind === b.kind && a.tone === b.tone && a.drawing === b.drawing && a.portrait === b.portrait;
+
+/** Text that must stop before the picture: cut on whole characters, with an ellipsis. */
+const clip = (text: string, max: number) => {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : text;
+};
+
 function AccountSketchBase({ art, name, kind, idLine, foot, figure, width, style, testID }: AccountSketchProps) {
   const t = useTone(art.tone);
-  const marks = useMemo(() => compactMarks(accountArtMarks(art, t)), [art, t]);
+  const marks = useArtMarks(art, t, false);
   const id = `a${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const height = sketchCardHeight(width, false);
   // A passbook has a stitched spine down its left edge; a debit card a chip.
@@ -112,7 +130,7 @@ function AccountSketchBase({ art, name, kind, idLine, foot, figure, width, style
           </G>
         ) : null}
         <SvgText x={x0} y={36} fontFamily={FONT} fontSize={16} fontWeight="700" fill={t.text}>
-          {name.length > 22 ? `${name.slice(0, 21)}…` : name}
+          {clip(name, 22)}
         </SvgText>
         <SvgText x={x0} y={52} fontFamily={FONT} fontSize={9} fontWeight="600" letterSpacing={1.6} fill={t.soft}>
           {kind.toUpperCase()}
@@ -144,12 +162,12 @@ function AccountSketchBase({ art, name, kind, idLine, foot, figure, width, style
         ) : null}
         {idLine ? (
           <SvgText x={x0} y={170} fontFamily={FONT} fontSize={13} fontWeight="500" letterSpacing={0.4} fill={t.text}>
-            {idLine}
+            {clip(idLine, 26)}
           </SvgText>
         ) : null}
         {foot ? (
           <SvgText x={x0} y={195} fontFamily={FONT} fontSize={10} fontWeight="600" letterSpacing={1.4} fill={t.soft}>
-            {foot.toUpperCase()}
+            {clip(foot.toUpperCase(), 30)}
           </SvgText>
         ) : null}
       </Svg>
@@ -157,7 +175,20 @@ function AccountSketchBase({ art, name, kind, idLine, foot, figure, width, style
   );
 }
 
-export const AccountSketch = memo(AccountSketchBase);
+export const AccountSketch = memo(
+  AccountSketchBase,
+  (prev, next) =>
+    sameArt(prev.art, next.art) &&
+    prev.name === next.name &&
+    prev.kind === next.kind &&
+    prev.idLine === next.idLine &&
+    prev.foot === next.foot &&
+    prev.figure?.amount === next.figure?.amount &&
+    prev.figure?.sub === next.figure?.sub &&
+    prev.width === next.width &&
+    prev.style === next.style &&
+    prev.testID === next.testID
+);
 
 type AccountThumbProps = {
   art: AccountArt;
@@ -175,7 +206,8 @@ type AccountThumbProps = {
  */
 function AccountThumbBase({ art, size = 36, width, height, radius = 9, testID }: AccountThumbProps) {
   const t = useTone(art.tone);
-  const marks = useMemo(() => compactMarks(accountArtMarks(art, t), { thumb: true }), [art, t]);
+  const { colors } = useThemeTokens();
+  const marks = useArtMarks(art, t, true);
   const id = `t${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const w = width ?? size;
   const h = height ?? size;
@@ -184,7 +216,9 @@ function AccountThumbBase({ art, size = 36, width, height, radius = 9, testID }:
       testID={testID}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
-      style={[styles.thumb, { width: w, height: h, borderRadius: radius, borderColor: t.edge }]}>
+      // A theme border, not the tone's own white edge: a Pale thumb on a
+      // light row would otherwise have no edge at all.
+      style={[styles.thumb, { width: w, height: h, borderRadius: radius, borderColor: colors.border }]}>
       <Svg width={w} height={h} viewBox={accountThumbViewBox(art)} preserveAspectRatio="xMidYMid slice">
         <Defs>
           <LinearGradient id={`${id}g`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -199,7 +233,16 @@ function AccountThumbBase({ art, size = 36, width, height, radius = 9, testID }:
   );
 }
 
-export const AccountThumb = memo(AccountThumbBase);
+export const AccountThumb = memo(
+  AccountThumbBase,
+  (prev, next) =>
+    sameArt(prev.art, next.art) &&
+    prev.size === next.size &&
+    prev.width === next.width &&
+    prev.height === next.height &&
+    prev.radius === next.radius &&
+    prev.testID === next.testID
+);
 
 /**
  * "Look" (audit L1): the four tones, each shown as a small version of the

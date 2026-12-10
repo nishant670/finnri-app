@@ -31,8 +31,11 @@ export function cardArtFor(account: Pick<Account, 'id' | 'card_product'> & { col
   // the product's tone and the seeded one: the choice must always show.
   const picked = parseLook(account.color);
   const product = account.card_product;
-  if (product && isCardTone(product.tone)) {
-    return { tone: picked ?? product.tone, drawing: product.drawing, portrait: product.orientation === 'portrait' };
+  if (product) {
+    // A product tone this build does not know falls back to Deep, as
+    // productArt does; the product's drawing is kept either way.
+    const art = productArt(product);
+    return { ...art, tone: picked ?? art.tone };
   }
   const seed = Math.abs(account.id ?? 0);
   return {

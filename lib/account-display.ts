@@ -485,7 +485,8 @@ export const accountSketchLines = (
   const foot =
     paysFromLabel(account, accounts) ??
     (ways.length > 0
-      ? ways.map(wayLabel).join(' · ')
+      ? // Two ways fit on the object's foot line; more become "+N".
+        [...ways.slice(0, 2).map(wayLabel), ...(ways.length > 2 ? [`+${ways.length - 2}`] : [])].join(' · ')
       : (account.provider_details?.display_name || account.provider || '').trim());
   const identifier = formatAccountIdentifier(account);
   const headline = getAccountHeadline(account);
