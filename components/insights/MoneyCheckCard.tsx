@@ -2,7 +2,13 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import { useAuthStore } from '@/hooks/use-auth-store';
-import { fetchMoneyCheck, findingsLine, monthName, type MoneyCheck } from '@/lib/money-check';
+import {
+  amountWorthChecking,
+  fetchMoneyCheck,
+  findingsLine,
+  monthName,
+  type MoneyCheck,
+} from '@/lib/money-check';
 import { formatMoney } from '@/lib/money';
 import { NavCard } from './insight-ui';
 import { Reflow } from './Reflow';
@@ -41,11 +47,13 @@ export function MoneyCheckCard() {
 
   if (!check) return null;
   const count = check.findings.length;
-  const atStake = check.findings.reduce((sum, finding) => sum + Math.max(0, finding.amount), 0);
+  const atStake = amountWorthChecking(check.findings);
   const body =
     count === 0
       ? 'Checked for double entries, fees, price rises, missed bills, refunds and money owed.'
-      : `${formatMoney(atStake)} worth checking. Based on what you logged.`;
+      : atStake > 0
+        ? `${formatMoney(atStake)} worth checking. Based on what you logged.`
+        : 'Ways to put more toward your goal. Based on what you logged.';
 
   return (
     <Reflow>

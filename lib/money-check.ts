@@ -283,6 +283,26 @@ export const findingsLine = (check: Pick<MoneyCheck, 'findings' | 'month'>, toda
   return count === 1 ? '1 thing to look at' : `${count} things to look at`;
 };
 
+/**
+ * The kinds that are something to check (C1–C6). Goal leaks (B4b) are money
+ * that could go to a goal, and `left_over` is money already kept, so neither
+ * belongs in "₹X worth checking".
+ */
+const PROBLEM_KINDS = new Set<MoneyCheckKind>([
+  'possible_duplicate',
+  'fees',
+  'price_rise',
+  'missing_bill',
+  'refund_waiting',
+  'friends_owe',
+]);
+
+/** The ₹ worth checking: problem findings only, never leaks or money left over. */
+export const amountWorthChecking = (findings: readonly Pick<MoneyCheckFinding, 'kind' | 'amount'>[]) =>
+  findings
+    .filter((finding) => PROBLEM_KINDS.has(finding.kind))
+    .reduce((sum, finding) => sum + Math.max(0, finding.amount), 0);
+
 /** `YYYY-MM-DD` a week from today, for "Remind me in a week". */
 export const aWeekFrom = (today = new Date()) => {
   const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);

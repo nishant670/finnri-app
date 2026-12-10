@@ -5,6 +5,7 @@ import { MoneyCheckCard } from '@/components/insights/MoneyCheckCard';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import {
+  amountWorthChecking,
   aWeekFrom,
   findingsLine,
   lastClosedMonth,
@@ -134,6 +135,20 @@ describe('money check data', () => {
     expect(findingsLine({ month: '2026-11', findings: [] }, today)).toBe(
       'Nothing looks off in November'
     );
+  });
+});
+
+describe('amountWorthChecking', () => {
+  it('counts problems, never goal leaks or money left over', () => {
+    expect(
+      amountWorthChecking([
+        { kind: 'possible_duplicate', amount: 49900 },
+        { kind: 'left_over', amount: 3000000 },
+        { kind: 'freed_money', amount: 120000 },
+        { kind: 'category_creep', amount: 80000 },
+        { kind: 'fees', amount: -5 },
+      ])
+    ).toBe(49900);
   });
 });
 
