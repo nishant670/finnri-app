@@ -113,12 +113,12 @@ export default function StatementDetailScreen() {
     }, [load])
   );
 
-  const handleRecordPayment = async (payload: StatementPaymentPayload) => {
+  const handleRecordPayment = async (payload: StatementPaymentPayload, idempotencyKey?: string) => {
     if (!token || !statement) return;
     setIsSubmitting(true);
     setSheetError(null);
     try {
-      setStatement(await recordStatementPayment(token, statement.id, payload));
+      setStatement(await recordStatementPayment(token, statement.id, payload, idempotencyKey));
       setIsPaymentSheetVisible(false);
     } catch (paymentError) {
       setSheetError(getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));

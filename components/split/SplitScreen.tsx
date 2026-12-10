@@ -94,6 +94,7 @@ import { userDisplayName } from '@/lib/display-name';
 import { fetchEntry, updateEntry } from '@/lib/entries';
 import type { ApiEntry } from '@/lib/transactions';
 import { formatMoney, toAmountString } from '@/lib/money';
+import { newIdempotencyKey } from '@/lib/idempotency-key';
 import { resolveAttachmentForSave } from '@/lib/uploads';
 import {
   buildSeedWeights,
@@ -434,6 +435,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const [editingBill, setEditingBill] = useState<SplitBill | null>(null);
   const [editingEntry, setEditingEntry] = useState<ApiEntry | null>(null);
   const billSaveKey = useRef('');
+  const billAttachment = useRef<{ source: string | null; saved: string | null } | null>(null);
+  const settlementSaveKey = useRef('');
   const billSaveProgress = useRef<TransactionSaveProgress>({});
   const billAllocationChanged = useRef(false);
   const billEditorRequest = useRef(0);
@@ -1099,7 +1102,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setBillInitialData({});
     setEditingBill(null);
     setEditingEntry(null);
-    billSaveKey.current = `split-bill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    billSaveKey.current = newIdempotencyKey('split-bill');
+    billAttachment.current = null;
     billSaveProgress.current = {};
     billAllocationChanged.current = false;
     setBillGroupId(null);
@@ -1114,6 +1118,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   };
 
   const resetSettlementForm = () => {
+    settlementSaveKey.current = newIdempotencyKey('split-settlement');
     setSettlementFriendId(friends[0]?.id ?? null);
     setSettlementGroupId(null);
     setSettlementAmount('');
@@ -1603,10 +1608,16 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         }
         notifyTransactionsChanged();
       } else {
-        const attachment = await resolveAttachmentForSave(token, form.attachment);
-        const payload = buildSplitBillPayload(form, billGroupId, participants ?? [], attachment);
+        // A retry must keep the uploaded reference that went with this key.
+        if (billAttachment.current?.source !== form.attachment) {
+          billAttachment.current = {
+            source: form.attachment,
+            saved: await resolveAttachmentForSave(token, form.attachment),
+          };
+        }
+        const payload = buildSplitBillPayload(form, billGroupId, participants ?? [], billAttachment.current.saved);
         if (editingBillId) await updateSplitBill(token, editingBillId, payload);
-        else await createSplitBill(token, payload);
+        else await createSplitBill(token, payload, billSaveKey.current);
       }
       await loadSplitData();
       if (billGroupId) setSelectedGroupDetailId(billGroupId);
@@ -1654,7 +1665,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setSaving(true);
     setError(null);
     try {
-      const recorded = await createSplitSettlement(token, {
+      const payload = {
         friend_id: settlementFriendId,
         ...(settlementGroupId ? { group_id: settlementGroupId } : {}),
         amount,
@@ -1662,7 +1673,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         date: settlementDate.trim(),
         notes: settlementNotes.trim(),
         payment_mode: settlementPaymentMode,
-      });
+      };
+      const recorded = await createSplitSettlement(token, payload, settlementSaveKey.current);
       haptics.saved();
       closeModal();
       await loadSplitData();

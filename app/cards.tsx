@@ -98,13 +98,13 @@ export default function CardsScreen() {
       params: { id: String(item.account.id), ...(addBill ? { add: 'statement' } : {}) },
     });
 
-  const recordPayment = async (payload: StatementPaymentPayload) => {
+  const recordPayment = async (payload: StatementPaymentPayload, idempotencyKey?: string) => {
     const statement = payingFor?.summary?.current_statement;
     if (!token || !statement || paying) return;
     setPaying(true);
     setPayError(null);
     try {
-      await recordStatementPayment(token, statement.id, payload);
+      await recordStatementPayment(token, statement.id, payload, idempotencyKey);
       haptics.saved();
       setPayingFor(null);
       if (payload.from_account_id) notifyTransactionsChanged();
@@ -273,7 +273,7 @@ export default function CardsScreen() {
         submitting={paying}
         error={payError}
         onClose={() => setPayingFor(null)}
-        onSubmit={(payload) => void recordPayment(payload)}
+        onSubmit={(payload, key) => void recordPayment(payload, key)}
       />
     </SafeAreaView>
   );

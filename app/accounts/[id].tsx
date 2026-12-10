@@ -465,12 +465,12 @@ export default function AccountDetailsScreen() {
     }
   };
 
-  const handleRecordPayment = async (payload: StatementPaymentPayload) => {
+  const handleRecordPayment = async (payload: StatementPaymentPayload, idempotencyKey?: string) => {
     if (!token || !statement) return;
     setIsSubmittingStatement(true);
     setStatementError(null);
     try {
-      const updated = await recordStatementPayment(token, statement.id, payload);
+      const updated = await recordStatementPayment(token, statement.id, payload, idempotencyKey);
       setStatement(updated);
       setIsPaymentSheetVisible(false);
       await loadDetails();
