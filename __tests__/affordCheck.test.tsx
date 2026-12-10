@@ -33,6 +33,7 @@ import {
   type AffordEveryday,
 } from '@/lib/afford';
 import { track } from '@/lib/analytics';
+import { haptics } from '@/lib/haptics';
 import type { Budget } from '@/lib/budgets';
 
 /** B6 "Can I afford it?": ../docs/afford-check/PLAN_2026-11-27.md, §1–§8. */
@@ -41,10 +42,14 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
 let mockParams: Record<string, string> = {};
-jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: mockBack, push: mockPush, replace: mockReplace }),
-  useLocalSearchParams: () => mockParams,
-}));
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual('react');
+  return {
+    useRouter: () => ({ back: mockBack, push: mockPush, replace: mockReplace }),
+    useLocalSearchParams: () => mockParams,
+    useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+  };
+});
 // The recurring panel stands in as two buttons: the form closed, or saved.
 jest.mock('@/components/money/SubscriptionsPanel', () => {
   const { Pressable, Text } = jest.requireActual('react-native');
@@ -161,6 +166,7 @@ let budgetsResponse: unknown[] = [];
 let failBudgetWrite: number | null = null;
 let budgetWrites = 0;
 let affordStatus = 200;
+let affordFields: Record<string, string> = {};
 
 const bodies = () =>
   calls
@@ -174,11 +180,14 @@ beforeEach(() => {
   failBudgetWrite = null;
   budgetWrites = 0;
   affordStatus = 200;
+  affordFields = {};
   mockPush.mockClear();
   mockReplace.mockClear();
   mockBack.mockClear();
   mockParams = {};
   (track as jest.Mock).mockClear();
+  (haptics.rejected as jest.Mock).mockClear();
+  (haptics.saved as jest.Mock).mockClear();
   useAuthStore.setState({ token: 'token' } as never);
   useAffordStore.getState().reset();
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -188,7 +197,7 @@ beforeEach(() => {
         return {
           ok: false,
           status: affordStatus,
-          text: async () => '{"error":"invalid_afford"}',
+          text: async () => JSON.stringify({ error: 'invalid_afford', fields: affordFields }),
         };
       }
       return { ok: true, json: async () => affordResponse };
@@ -342,9 +351,7 @@ describe('lib/afford', () => {
     });
     // Six months is a real default, not a placeholder.
     expect(form.emiMonths).toBe('6');
-    expect(
-      validateAffordForm({ ...form, emiMonths: '' }, today).errors.months
-    ).toBeTruthy();
+    expect(validateAffordForm({ ...form, emiMonths: '' }, today).errors.months).toBeTruthy();
     const emi = validateAffordForm(
       { ...form, name: 'MacBook', price: '265000', emiMonthly: '43000', emiMonths: '6' },
       today
@@ -480,7 +487,11 @@ describe('screen A', () => {
     await fireEvent.press(screen.getByTestId('afford-pay-full'));
     await fireEvent.press(screen.getByTestId('afford-check'));
     expect(useAffordStore.getState().pay).toEqual({ mode: 'full', start: thisMonth });
+  });
 
+  it('save up sends its own pay', async () => {
+    const screen = await render(<PlanPurchaseScreen />);
+    await fireEvent.changeText(screen.getByTestId('afford-price'), '60000');
     await fireEvent.press(screen.getByTestId('afford-pay-save_up'));
     await fireEvent.press(screen.getByTestId('afford-check'));
     expect(useAffordStore.getState().pay).toEqual({ mode: 'save_up', by: addMonths(thisMonth, 6) });
@@ -754,9 +765,7 @@ describe('screen D: your plan', () => {
     expect(screen.getByText('Try again for the rest.')).toBeTruthy();
     expect(track).toHaveBeenCalledWith('afford_committed', 'emi');
     // Budgets were read again after the writes, so the retry plans against them.
-    const reads = calls.filter(
-      (call) => call.url.includes('/v1/budgets') && !call.init?.method
-    );
+    const reads = calls.filter((call) => call.url.includes('/v1/budgets') && !call.init?.method);
     expect(reads.length).toBeGreaterThanOrEqual(3);
   });
 
@@ -784,6 +793,51 @@ describe('screen D: your plan', () => {
     expect(screen.getByTestId('afford-plan-paused')).toHaveTextContent(
       /Investing paused for 6 months · back on from/
     );
+  });
+});
+
+describe('taps and buzzes', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('the month screen buzzes for its first answer only, not for answers from Room', async () => {
+    jest.spyOn(Reanimated, 'useReducedMotion').mockReturnValue(true);
+    begin();
+    const screen = await render(<PlanPurchaseMonthScreen />);
+    await waitFor(() => expect(haptics.rejected).toHaveBeenCalledTimes(1));
+    affordResponse = { ...payload, verdict: { ...payload.verdict, gap: 12000 } };
+    useAffordStore.getState().setCut('Food & Drinks', 6000);
+    runAffordCheck('token');
+    await waitFor(() => expect(useAffordStore.getState().result?.verdict.gap).toBe(12000));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(haptics.rejected).toHaveBeenCalledTimes(1);
+    expect(haptics.saved).not.toHaveBeenCalled();
+    screen.unmount();
+  });
+
+  it('a double tap on Check my month starts one check', async () => {
+    const screen = await render(<PlanPurchaseScreen />);
+    await fireEvent.changeText(screen.getByTestId('afford-price'), '60000');
+    await fireEvent.changeText(screen.getByTestId('afford-emi-monthly'), '10000');
+    const button = screen.getByTestId('afford-check');
+    await act(async () => {
+      fireEvent.press(button);
+      fireEvent.press(button);
+    });
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('a double tap on Add the EMI opens the form once', async () => {
+    begin();
+    await loadResult();
+    const screen = await renderPlan();
+    const button = screen.getByTestId('afford-add-emi');
+    await act(async () => {
+      fireEvent.press(button);
+      fireEvent.press(button);
+    });
+    expect(mockPush).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -868,9 +922,51 @@ describe('fix round: the check stays consistent', () => {
     await loadResult();
     useAffordStore.getState().setStartOverride(addMonths(nextMonth, 30));
     affordStatus = 422;
+    affordFields = { start_override: 'must be within 24 months' };
     runAffordCheck('token');
     await waitFor(() => expect(useAffordStore.getState().error).toBeTruthy());
     expect(useAffordStore.getState().startOverride).toBeNull();
+  });
+
+  it('a 422 about something else keeps the start month', async () => {
+    begin();
+    await loadResult();
+    const later = addMonths(nextMonth, 2);
+    useAffordStore.getState().setStartOverride(later);
+    affordStatus = 422;
+    affordFields = { pauses: 'names nothing pausable' };
+    runAffordCheck('token');
+    await waitFor(() => expect(useAffordStore.getState().error).toBeTruthy());
+    expect(useAffordStore.getState().startOverride).toBe(later);
+  });
+
+  it('only one no-cuts scale post is out at a time', async () => {
+    begin();
+    await loadResult();
+    useAffordStore.getState().setCut('Food & Drinks', 6000);
+    useAffordStore.getState().setStartOverride(addMonths(nextMonth, 2));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const plainCalls: string[] = [];
+    const real = global.fetch;
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (url.includes('/v1/plans/afford') && body && body.cuts.length === 0) {
+        plainCalls.push(url);
+        await gate;
+      }
+      return (real as unknown as (u: string, i?: RequestInit) => Promise<unknown>)(url, init);
+    }) as unknown as typeof fetch;
+    runAffordCheck('token');
+    await waitFor(() => expect(plainCalls.length).toBe(1));
+    useAffordStore.getState().setCut('Shopping', 900);
+    runAffordCheck('token');
+    await waitFor(() => expect(bodies().filter((body) => body.cuts.length === 2).length).toBe(1));
+    expect(plainCalls).toHaveLength(1);
+    release();
+    await waitFor(() => expect(useAffordStore.getState().firstGap).not.toBeNull());
   });
 
   it('a new start month rescales the gap meter from a reply with no cuts', async () => {
@@ -945,11 +1041,9 @@ describe('fix round: the check stays consistent', () => {
 
   it('a budget spelt differently is the same category, not a second budget', () => {
     expect(categoryKey('  Food   &  drinks ')).toBe('food & drinks');
-    const steps = planBudgets(
-      [row()],
-      { 'Food & Drinks': 6000 },
-      [budget({ id: 4, category: ' food  &  DRINKS', limit_amount: 20000 })]
-    );
+    const steps = planBudgets([row()], { 'Food & Drinks': 6000 }, [
+      budget({ id: 4, category: ' food  &  DRINKS', limit_amount: 20000 }),
+    ]);
     expect(steps[0]).toMatchObject({ action: 'lower', limit: 12000 });
   });
 });

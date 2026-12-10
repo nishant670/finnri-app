@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -72,13 +72,23 @@ export default function PlanPurchaseScreen() {
         ? saveUpLine(form, price, today)
         : '';
 
+  // A second tap in the same frame must not start (and push) a second check.
+  const checking = useRef(false);
+  // Free again when the user comes back here to edit.
+  useFocusEffect(
+    useCallback(() => {
+      checking.current = false;
+    }, [])
+  );
   const check = () => {
+    if (checking.current) return;
     const { errors: found, item, pay } = validateAffordForm(form, today);
     setErrors(found);
     if (!item || !pay) {
       haptics.rejected();
       return;
     }
+    checking.current = true;
     begin(item, pay);
     router.push('/plan-purchase/month');
   };

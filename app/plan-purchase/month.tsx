@@ -51,7 +51,10 @@ export default function PlanPurchaseMonthScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // One event and one haptic per answer: the verdict, never a name or an amount.
+  // One event and one haptic, for the first answer only: later answers come
+  // from Room (cuts, start moves) while this screen is hidden under it, and
+  // the gap meter speaks for those. The event carries the verdict, never a
+  // name or an amount.
   const answered = useRef<string | null>(null);
   useEffect(() => {
     if (!result) return;
@@ -59,7 +62,8 @@ export default function PlanPurchaseMonthScreen() {
     if (answered.current === key) return;
     const first = answered.current === null;
     answered.current = key;
-    if (first) track('afford_checked', result.verdict.state);
+    if (!first) return;
+    track('afford_checked', result.verdict.state);
     const timer = setTimeout(
       () => (result.verdict.state === 'short' ? haptics.rejected() : haptics.saved()),
       barBuildTime(motion) + motion.duration('sheet')

@@ -200,6 +200,7 @@ export const runAffordCheck = (token: string | null | undefined, debounceMs = 0)
       const refusedStart =
         err instanceof ApiError &&
         err.status === 422 &&
+        Boolean(err.fields?.start_override) &&
         (body.start_override ?? null) !== acceptedStart;
       useAffordStore.setState({
         loading: false,
@@ -219,7 +220,12 @@ export const runAffordCheck = (token: string | null | undefined, debounceMs = 0)
 };
 
 /** The gap meter's scale: the same request with no cuts and no pauses. */
+/** One scale post at a time: taps while it is out do not send another. */
+let scaling = false;
+
 const measureFirstGap = async (token: string, body: AffordRequest) => {
+  if (scaling) return;
+  scaling = true;
   const mine = epoch;
   const scope = (request: AffordRequest | null) =>
     JSON.stringify([request?.start_override ?? null, request?.baseline ?? null]);
@@ -232,6 +238,8 @@ const measureFirstGap = async (token: string, body: AffordRequest) => {
     useAffordStore.setState({ firstGap: plain.verdict.gap });
   } catch {
     // The meter falls back to the current gap; nothing to tell the user.
+  } finally {
+    scaling = false;
   }
 };
 

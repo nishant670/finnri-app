@@ -1122,6 +1122,8 @@ export function SubscriptionsPanel({
               cards={accounts.filter((account) => normalizeAccountType(account.type) === 'credit_card')}
               colors={colors}
               onOpen={(cardId) => {
+                // Leaving for the card, not back to a purchase plan: one navigation only.
+                prefillSession.current = false;
                 closeForm();
                 if (cardId != null) {
                   router.push({ pathname: '/accounts/[id]', params: { id: String(cardId) } });

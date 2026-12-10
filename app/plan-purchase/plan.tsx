@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -58,6 +58,13 @@ export default function PlanPurchasePlanScreen() {
   const [budgetsSet, setBudgetsSet] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
   const inFlight = useRef(false);
+  const openingEmi = useRef(false);
+  // Free again once the form has handed back to this screen.
+  useFocusEffect(
+    useCallback(() => {
+      openingEmi.current = false;
+    }, [])
+  );
 
   const hasCheck = Boolean(item && result);
   useEffect(() => {
@@ -153,6 +160,8 @@ export default function PlanPurchasePlanScreen() {
   // The recurring form opens over this plan and comes back here when it
   // closes; afford_committed waits for the loan to be saved.
   const addEmi = () => {
+    if (openingEmi.current) return;
+    openingEmi.current = true;
     router.push({
       pathname: '/subscriptions',
       params: {
