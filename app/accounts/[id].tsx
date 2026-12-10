@@ -94,6 +94,14 @@ import {
 import { loadTransactions } from '@/lib/transactions';
 import { calendarDay } from '@/lib/statement-dates';
 import { formatRelativeDay } from '@/lib/datetime';
+import {
+  canMakeTransfer,
+  canTransferWith,
+  fetchTransfers,
+  transferRowFor,
+  type Transfer,
+} from '@/lib/transfers';
+import { ListRow } from '@/components/ui/ListRow';
 import { Transaction } from '@/types/transaction';
 
 /**
@@ -188,6 +196,8 @@ export default function AccountDetailsScreen() {
   // An unlinked card whose bank has catalogued cards: ask which one it is.
   const [canPickProduct, setCanPickProduct] = useState(false);
   const [activity, setActivity] = useState<Transaction[]>([]);
+  // Transfers into and out of this account; null against an API without them.
+  const [transfers, setTransfers] = useState<Transfer[] | null>(null);
   /** P63: this month by category, beside last month; null until loaded or unavailable. */
   const [categories, setCategories] = useState<AccountCategories | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -262,6 +272,10 @@ export default function AccountDetailsScreen() {
       setAccount(matchedAccount);
       setAccounts(accounts);
       setActivity(transactions.slice(0, 5));
+      // A failure (or an API without transfers) costs the section, not the screen.
+      fetchTransfers(token, { accountId, limit: 10 })
+        .then(setTransfers)
+        .catch(() => setTransfers(null));
       // P63: a failure costs the card, not the screen.
       fetchAccountCategories(token, accountId)
         .then(setCategories)
@@ -306,6 +320,11 @@ export default function AccountDetailsScreen() {
   }, [account]);
 
   const accountType = account ? normalizeAccountType(account.type) : 'other';
+  const canTransferFromHere = Boolean(account && canTransferWith(account) && canMakeTransfer(accounts));
+  const startTransfer = () => {
+    if (!account) return;
+    router.push({ pathname: '/transfers/manage', params: { from: String(account.id) } });
+  };
   const isCreditCard = accountType === 'credit_card';
   const drawnCard = account && isDrawnCard(account) ? account : null;
   const unlinkedIssuer = drawnCard && !drawnCard.card_product_id ? drawnCard.provider_id ?? '' : '';
@@ -987,6 +1006,62 @@ export default function AccountDetailsScreen() {
             />
           </View>
         )}
+
+        {/* Money moved to or from your other accounts (audit A3). Kept apart
+            from the activity above so it never reads as spending. */}
+        {transfers !== null && (transfers.length > 0 || canTransferFromHere) ? (
+          <>
+            <SectionTitle
+              title="Transfers"
+              action={
+                canTransferFromHere ? (
+                  <PressableView
+                    testID="account-transfer"
+                    accessibilityRole="button"
+                    accessibilityLabel="Move money"
+                    onPress={startTransfer}
+                    style={styles.seeAll}
+                    pressedStyle={styles.pressed}>
+                    <MaterialCommunityIcons name="swap-horizontal" size={16} color={theme.text} />
+                    <ThemedText style={[styles.textLinkLabel, { color: theme.text }]}>Move money</ThemedText>
+                  </PressableView>
+                ) : null
+              }
+            />
+            <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+              {transfers.length > 0 ? (
+                transfers.map((transfer, index) => {
+                  const row = transferRowFor(transfer, account.id, accounts);
+                  return (
+                    <ListRow
+                      key={transfer.id}
+                      testID={`account-transfer-${transfer.id}`}
+                      icon="swap-horizontal"
+                      hue={theme.muted}
+                      title={row.title}
+                      meta={row.meta}
+                      amount={row.amountLabel}
+                      status={formatRelativeDay(transfer.date) ?? transfer.date}
+                      divider={index > 0}
+                      accessibilityLabel={`${row.title}, ${row.amountLabel}, transfer, not spending`}
+                      onPress={() => router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })}
+                    />
+                  );
+                })
+              ) : (
+                <ListRow
+                  icon="swap-horizontal"
+                  hue={theme.muted}
+                  title="Move money to another account"
+                  meta="An ATM withdrawal, a wallet top-up. Not counted as spending."
+                  metaLines={2}
+                  chevron
+                  onPress={startTransfer}
+                />
+              )}
+            </View>
+          </>
+        ) : null}
 
         <Button
           variant="outline"
