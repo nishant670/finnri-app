@@ -320,3 +320,10 @@ describe('set aside for goals (B2, D2)', () => {
     expect(keptDetail({ invested: 0, setAside: 0 })).toBe('');
   });
 });
+
+describe('keptDetail when more was set aside than kept', () => {
+  it('drops "of it"', () => {
+    expect(keptDetail({ amount: 5000, over: false, setAside: 8000, invested: 0 })).toBe('₹8,000 set aside');
+    expect(keptDetail({ amount: 9000, over: false, setAside: 8000, invested: 0 })).toBe('₹8,000 of it set aside');
+  });
+});

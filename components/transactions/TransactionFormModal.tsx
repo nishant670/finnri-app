@@ -1442,6 +1442,9 @@ export function TransactionFormModal({
           defaultCategoryForType(type),
         // See `tagsApply`: an expense's tag has nothing to mean on income.
         tag: type === 'Income' ? 'General' : previous.tag,
+        // A set-aside switched to income is ordinary income, not a take-out:
+        // its goal goes with the Savings tag.
+        ...(previous.goalId != null ? { goalId: null } : {}),
       })
     );
   };
@@ -3172,6 +3175,7 @@ export function TransactionFormModal({
         <TransactionTagPicker
           visible={isTagPickerVisible}
           selected={form.tag}
+          hideSavings={Boolean(splitContext)}
           onClose={() => setIsTagPickerVisible(false)}
           onSelect={(tag) => {
             haptics.select();
@@ -3183,7 +3187,8 @@ export function TransactionFormModal({
               // category back to the title.
               if (tag === SAVINGS_TAG && p.tag !== SAVINGS_TAG) {
                 categoryChosenRef.current = true;
-                return { ...p, tag, category: SAVINGS_CATEGORY };
+                // Savings is one person's money; a split cannot be one.
+                return { ...p, tag, category: SAVINGS_CATEGORY, splitEnabled: false };
               }
               if (tag !== SAVINGS_TAG && p.tag === SAVINGS_TAG && p.category === SAVINGS_CATEGORY) {
                 categoryChosenRef.current = false;

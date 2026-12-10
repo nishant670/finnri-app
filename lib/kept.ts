@@ -33,14 +33,20 @@ export type KeptFigures = {
  * ₹5,000 invested". Empty when neither. Set-asides count as kept because
  * they are not spent (B2, D2).
  */
-export const keptDetail = (figures: Pick<KeptFigures, 'invested' | 'setAside'>) => {
+export const keptDetail = (
+  figures: Pick<KeptFigures, 'invested' | 'setAside'> & Partial<Pick<KeptFigures, 'amount' | 'over'>>
+) => {
   const parts: string[] = [];
-  if (figures.setAside > 0) parts.push(`${formatMoney(figures.setAside)} of it set aside`);
-  if (figures.invested > 0) {
-    parts.push(
-      parts.length > 0 ? `${formatMoney(figures.invested)} invested` : `${formatMoney(figures.invested)} of it invested`
-    );
-  }
+  if (figures.setAside > 0) parts.push(`${formatMoney(figures.setAside)} set aside`);
+  if (figures.invested > 0) parts.push(`${formatMoney(figures.invested)} invested`);
+  if (parts.length === 0) return '';
+  // "of it" only when it fits inside what was kept: putting aside more than
+  // the month left over (from savings already in the bank) is not part of it.
+  const fits =
+    figures.amount === undefined ||
+    (!figures.over && figures.setAside + figures.invested <= figures.amount);
+  if (!fits) return parts.join(', ');
+  parts[0] = parts[0].replace(/ (set aside|invested)$/, ' of it $1');
   return parts.join(', ');
 };
 

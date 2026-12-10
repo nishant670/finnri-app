@@ -143,7 +143,7 @@ export default function FirstWeekScreen() {
               testID="first-week-set-goal"
               label="Set a goal"
               onPress={() =>
-                router.push({ pathname: '/money', params: { segment: 'goals', add: '1' } })
+                router.push({ pathname: '/money', params: { segment: 'goals', add: String(Date.now()) } })
               }
             />
           ) : null}

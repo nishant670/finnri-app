@@ -153,7 +153,7 @@ describe('The day 7 recap (W3)', () => {
     fireEvent.press(screen.getByText('Set a goal'));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/money',
-      params: { segment: 'goals', add: '1' },
+      params: { segment: 'goals', add: expect.any(String) },
     });
   });
 

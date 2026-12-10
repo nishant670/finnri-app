@@ -1,10 +1,11 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { View } from 'react-native';
 
 import { GoalPickerSheet } from '@/components/goals/GoalPickerSheet';
 import { DateRow } from '@/components/money/subscriptions/DateRow';
 import { InputRow, RECURRING_LABEL_WIDTH, RowsCard } from '@/components/money/subscriptions/FormRows';
 import { LabelRow } from '@/components/ui/LabelRow';
+import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { goalLabel, useGoals } from '@/lib/goals';
 import { sanitizeAmount } from '@/lib/subscription-form';
@@ -34,7 +35,13 @@ export function SubscriptionInvestmentFields({
 }: SubscriptionInvestmentFieldsProps) {
   const { colors } = useThemeTokens();
   const goals = useGoals((state) => state.goals);
+  const loadGoals = useGoals((state) => state.load);
+  const token = useAuthStore((state) => state.token);
   const [pickingGoal, setPickingGoal] = useState(false);
+  // A linked goal needs its name before the picker is ever opened.
+  useEffect(() => {
+    if (token && goalId != null) void loadGoals(token);
+  }, [goalId, loadGoals, token]);
   const goal = goalId != null ? goals.find((item) => item.id === goalId) : undefined;
   return (
     <View testID="recurring-investment-fields">

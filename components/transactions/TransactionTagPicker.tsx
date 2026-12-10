@@ -26,15 +26,25 @@ type TransactionTagPickerProps = {
   selected: string;
   onClose: () => void;
   onSelect: (tag: string) => void;
+  /** Leaves Savings out: a split expense is shared, never one person's savings. */
+  hideSavings?: boolean;
 };
 
 /** The tag sheet opened from the Tag row under More details, drawn like R2-Payment. */
-export function TransactionTagPicker({ visible, selected, onClose, onSelect }: TransactionTagPickerProps) {
+export function TransactionTagPicker({
+  visible,
+  selected,
+  onClose,
+  onSelect,
+  hideSavings = false,
+}: TransactionTagPickerProps) {
   return (
     <PickerSheet visible={visible} title="Tag" onClose={onClose}>
       <PickerOptionList
         accessibilityLabel="Tag"
-        options={tagOptions.map((tag) => ({ key: tag, label: tag, icon: tagIcon(tag) }))}
+        options={tagOptions
+          .filter((tag) => !(hideSavings && tag === 'Savings'))
+          .map((tag) => ({ key: tag, label: tag, icon: tagIcon(tag) }))}
         selectedKey={selected || 'General'}
         onSelect={onSelect}
       />

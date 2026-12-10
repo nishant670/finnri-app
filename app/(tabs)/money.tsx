@@ -42,7 +42,11 @@ export default function MoneyScreen() {
   const colors = useThemeTokens().colors;
   const params = useLocalSearchParams<{
     segment?: string;
-    /** `1` opens the list with its add form up (the first-week recap's "Set a goal"). */
+    /**
+     * Opens the list with its add form up (the first-week recap's "Set a goal").
+     * Any value; a fresh one each time, so a second tap with the list still
+     * open runs again.
+     */
     add?: string;
     type?: string;
     name?: string;
@@ -60,7 +64,7 @@ export default function MoneyScreen() {
   // than remounting the screen, so the param has to be watched.
   /** Set by "+ Add" on the overview: the list opens with its form up. */
   const [startAdding, setStartAdding] = useState(false);
-  const requestedAdd = toParam(params.add) === '1';
+  const requestedAdd = toParam(params.add);
   useEffect(() => {
     if (!isMoneySegment(requestedSegment)) return;
     setList(listForSegment(requestedSegment));
@@ -143,7 +147,8 @@ export default function MoneyScreen() {
         />
       )}
       {list === 'budgets' && <BudgetsPanel embedded startAdding={startAdding} />}
-      {list === 'goals' && <GoalsPanel startAdding={startAdding} />}
+      {/* Keyed on the request so each "Set a goal" opens the form again. */}
+      {list === 'goals' && <GoalsPanel key={requestedAdd ?? 'goals'} startAdding={startAdding} />}
       {list === 'accounts' && (
         <AccountsPanel
           suggestedAccount={

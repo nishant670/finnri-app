@@ -152,7 +152,7 @@ it('does not create a transaction if the receipt upload fails', async () => {
 });
 
 describe('event', () => {
-  it('leaves the entry\'s event alone when the form never knew it', async () => {
+  it("leaves the entry's event alone when the form never knew it", async () => {
     // A surface that does not show the field must not take an entry out of
     // its event by saving it.
     const payload = await buildTransactionPayload('token', form());
@@ -413,29 +413,68 @@ describe('savings goals (B2)', () => {
   it('saves a set-aside as purpose savings with its goal, and never in an event', async () => {
     const payload = await buildTransactionPayload(
       'token',
-      form({ tag: 'Savings', category: 'Savings', goalId: 7, eventId: 3 })
+      form({ tag: 'Savings', category: 'Savings', goalId: 7, eventId: 3, splitEnabled: false })
     );
-    expect(payload).toMatchObject({ tag: 'Savings', purpose_type: 'savings', goal_id: 7, event_id: null });
+    expect(payload).toMatchObject({
+      tag: 'Savings',
+      purpose_type: 'savings',
+      goal_id: 7,
+      event_id: null,
+    });
   });
 
   it('saves a take-out (income on a goal) as savings too', async () => {
     const payload = await buildTransactionPayload(
       'token',
-      form({ type: 'Income', tag: 'General', goalId: 7, purposeType: 'savings' })
+      form({
+        type: 'Income',
+        tag: 'General',
+        goalId: 7,
+        purposeType: 'savings',
+        splitEnabled: false,
+      })
     );
     expect(payload).toMatchObject({ type: 'income', purpose_type: 'savings', goal_id: 7 });
   });
 
   it('keeps an investment on its goal, and takes the goal off anything else', async () => {
-    const investment = await buildTransactionPayload('token', form({ tag: 'Investment', goalId: 7 }));
+    const investment = await buildTransactionPayload(
+      'token',
+      form({ tag: 'Investment', goalId: 7, splitEnabled: false })
+    );
     expect(investment.goal_id).toBe(7);
     expect(investment.purpose_type).toBeUndefined();
 
     const ordinary = await buildTransactionPayload(
       'token',
-      form({ tag: 'General', goalId: 7, purposeType: 'savings' })
+      form({ tag: 'General', goalId: 7, purposeType: 'savings', splitEnabled: false })
     );
     expect(ordinary).toMatchObject({ goal_id: null, purpose_type: 'normal_spend' });
+  });
+
+  it('never saves a split as savings', async () => {
+    const payload = await buildTransactionPayload(
+      'token',
+      form({ tag: 'Savings', goalId: 7, splitEnabled: true })
+    );
+    expect(payload.purpose_type).toBeUndefined();
+    expect(payload.goal_id).toBeNull();
+  });
+
+  it('makes a take-out ordinary income again once its goal is removed', async () => {
+    const payload = await buildTransactionPayload(
+      'token',
+      form({ type: 'Income', goalId: null, purposeType: 'savings', splitEnabled: false })
+    );
+    expect(payload).toMatchObject({ purpose_type: 'normal_spend', goal_id: null });
+  });
+
+  it('keeps a linked instalment saved as an investment on its goal', async () => {
+    const payload = await buildTransactionPayload(
+      'token',
+      form({ tag: 'General', goalId: 7, purposeType: 'investment', splitEnabled: false })
+    );
+    expect(payload.goal_id).toBe(7);
   });
 
   it('leaves goal and purpose alone on a form that never knew them', async () => {
@@ -446,7 +485,13 @@ describe('savings goals (B2)', () => {
 
   it('reads the goal back for an edit', () => {
     expect(
-      entryToComposerForm({ id: 1, type: 'expense', goal_id: 7, purpose_type: 'savings', tag: 'Savings' })
+      entryToComposerForm({
+        id: 1,
+        type: 'expense',
+        goal_id: 7,
+        purpose_type: 'savings',
+        tag: 'Savings',
+      })
     ).toMatchObject({ goalId: 7, purposeType: 'savings', tag: 'Savings' });
   });
 });

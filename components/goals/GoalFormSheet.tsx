@@ -97,7 +97,17 @@ export function GoalFormSheet({ visible, goal, starter, onClose, onSave }: GoalF
   const plan = describeGoalPlan(
     {
       target: targetValue ?? 0,
-      saved: startingValue,
+      // Editing: what is already set aside counts, up to the 1st of this
+      // month, as the server fixes this month's amount.
+      saved: goal
+        ? Math.max(
+            0,
+            goal.progress.saved -
+              goal.starting_amount -
+              Math.max(0, goal.progress.month_set_aside) +
+              startingValue
+          )
+        : startingValue,
       targetMonth: planMode === 'month' ? targetMonth : null,
       monthly: planMode === 'monthly' ? monthlyValue : null,
     },

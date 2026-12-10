@@ -270,8 +270,8 @@ export const describeGoalPlan = (
   if (!(input.target > 0)) return null;
   if (left <= 0) return 'You already have all of it.';
   if (input.targetMonth) {
-    const months = monthsUntil(input.targetMonth, today);
-    if (months < 1) return null;
+    // A month already past asks for everything now, as the server counts it.
+    const months = Math.max(1, monthsUntil(input.targetMonth, today));
     const perMonth = Math.ceil(left / months);
     return `${formatMoney(input.target)} by ${goalMonthLabel(input.targetMonth)} = ${formatMoney(perMonth)} a month`;
   }
@@ -365,6 +365,10 @@ type GoalsState = {
 
 const GOALS_FRESH_MS = 60_000;
 
+/** Bumped by every invalidate, so a fetch that started before it cannot mark the list fresh. */
+let generation = 0;
+let inFlight: { token: string; generation: number; promise: Promise<Goal[]> } | null = null;
+
 /**
  * The user's goals, for Home's pinned strip, the Money tab, the form's Goal
  * picker and the recurring form. Progress moves with every transaction, so
@@ -377,19 +381,44 @@ export const useGoals = create<GoalsState>()((set, get) => ({
 
   load: async (token, options) => {
     if (get().loadedFor !== token) {
+      inFlight = null;
       set({ goals: [], loadedFor: token, loadedAt: 0 });
     } else if (!options?.force && Date.now() - get().loadedAt < GOALS_FRESH_MS) {
       return;
     }
+    // One request at a time per generation: Home's strip and the Money tab
+    // both ask on focus.
+    if (inFlight && inFlight.token === token && inFlight.generation === generation) {
+      try {
+        await inFlight.promise;
+      } catch (error) {
+        if (options?.force) throw error;
+      }
+      return;
+    }
+    const startedAt = generation;
+    const promise = fetchGoals(token);
+    inFlight = { token, generation: startedAt, promise };
     try {
-      const goals = await fetchGoals(token);
-      if (get().loadedFor === token) set({ goals, loadedAt: Date.now() });
+      const goals = await promise;
+      // A save that landed while this was in flight made it stale already:
+      // show these figures and read the list once more.
+      if (get().loadedFor === token) {
+        const fresh = startedAt === generation;
+        set({ goals, loadedAt: fresh ? Date.now() : 0 });
+        if (!fresh) void get().load(token);
+      }
     } catch (error) {
       if (options?.force) throw error;
+    } finally {
+      if (inFlight?.promise === promise) inFlight = null;
     }
   },
 
-  invalidate: () => set({ loadedAt: 0 }),
+  invalidate: () => {
+    generation += 1;
+    set({ loadedAt: 0 });
+  },
 
   replace: (goal) =>
     set((state) => {
@@ -404,7 +433,10 @@ export const useGoals = create<GoalsState>()((set, get) => ({
 
   drop: (id) => set((state) => ({ goals: state.goals.filter((goal) => goal.id !== id) })),
 
-  reset: () => set({ goals: [], loadedFor: null, loadedAt: 0 }),
+  reset: () => {
+    inFlight = null;
+    set({ goals: [], loadedFor: null, loadedAt: 0 });
+  },
 }));
 
 /** The goal Home shows: the pinned one that is not archived. */

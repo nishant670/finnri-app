@@ -34,23 +34,33 @@ const SAVINGS_TAG = 'Savings';
  * goal, or an edit of one). Both save with purpose `savings`, which keeps them
  * out of spent and income; see lib/goals.ts.
  */
-export const isSavingsForm = (form: Pick<EntryForm, 'type' | 'tag' | 'goalId' | 'purposeType'>) =>
-  form.type === 'Income'
-    ? form.goalId != null || form.purposeType === 'savings'
-    : form.tag === SAVINGS_TAG;
+type SavingsFields = Pick<EntryForm, 'type' | 'tag' | 'goalId' | 'purposeType' | 'splitEnabled'>;
 
-/** Whether the form offers a Goal: set-asides, take-outs and investments. */
-export const goalsApplyTo = (form: Pick<EntryForm, 'type' | 'tag' | 'goalId' | 'purposeType'>) =>
-  isSavingsForm(form) || (form.type === 'Expense' && form.tag === 'Investment');
+export const isSavingsForm = (form: SavingsFields) => {
+  // A split is shared spending; it is never one person's savings.
+  if (form.splitEnabled) return false;
+  if (form.type !== 'Income') return form.tag === SAVINGS_TAG;
+  // An income is a take-out while it is on a goal. Once the form knows the
+  // goal, that decides: "No goal" makes it ordinary income again.
+  return form.goalId !== undefined ? form.goalId != null : form.purposeType === 'savings';
+};
+
+/**
+ * Whether the form offers a Goal: set-asides, take-outs and investments
+ * (tagged Investment or saved as one, as the server reads it).
+ */
+export const goalsApplyTo = (form: SavingsFields) =>
+  isSavingsForm(form) ||
+  (form.type === 'Expense' &&
+    !form.splitEnabled &&
+    (form.tag === 'Investment' || form.purposeType === 'investment'));
 
 /**
  * The purpose to send, or undefined to leave it alone. A savings entry edited
  * into something else goes back to an ordinary one; the server then takes it
  * off its goal.
  */
-export const entryPurposeType = (
-  form: Pick<EntryForm, 'type' | 'tag' | 'goalId' | 'purposeType'>
-): string | undefined => {
+export const entryPurposeType = (form: SavingsFields): string | undefined => {
   if (isSavingsForm(form)) return 'savings';
   if (form.purposeType === 'savings') return 'normal_spend';
   return undefined;
