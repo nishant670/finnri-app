@@ -62,7 +62,9 @@ import {
   saveNewTransaction,
   type TransactionSaveProgress,
 } from '@/lib/transaction-composer';
+import { ListRow } from '@/components/ui/ListRow';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
+import { fetchTransfers, transferListTitle, type Transfer } from '@/lib/transfers';
 import { buildTransactionListItems, type TransactionListItem } from '@/lib/transaction-list';
 import { isAmountSort } from '@/lib/transactions';
 import {
@@ -171,6 +173,9 @@ export default function TransactionsScreen() {
   const [searchQuery, setSearchQuery] = useState(routeSearch ?? '');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(routeSearch?.trim() ?? '');
   const [accounts, setAccounts] = useState<Account[]>([]);
+  // Transfers between the user's own accounts, shown under their day but
+  // never counted in it. Empty against an API without them.
+  const [transfers, setTransfers] = useState<Transfer[]>([]);
   /** The accounts have been asked for at least once, found or not (P61). */
   const [accountsLoaded, setAccountsLoaded] = useState(false);
 
@@ -301,6 +306,9 @@ export default function TransactionsScreen() {
           .then(setAccounts)
           .catch(() => setAccounts([]))
           .finally(() => setAccountsLoaded(true));
+        void fetchTransfers(token, { limit: 500 })
+          .then((rows) => setTransfers(rows ?? []))
+          .catch(() => setTransfers([]));
       }
       return () => {
         isFocused.current = false;
@@ -447,8 +455,14 @@ export default function TransactionsScreen() {
         hasMore,
         pendingDeleteId: pendingDelete?.id,
         removedIds,
+        // A filtered or searched list (or review) answers a question about
+        // transactions; a transfer is not one, so it shows only in the plain
+        // list. Nor while the first page loads or a load failed: transfers
+        // must not stand in for the skeleton or hide the error.
+        transfers:
+          hasActiveConstraints || error || (isLoading && transactions.length === 0) ? [] : transfers,
       }),
-    [filters.sort, hasMore, pendingDelete?.id, removedIds, transactions]
+    [error, filters.sort, hasActiveConstraints, hasMore, isLoading, pendingDelete?.id, removedIds, transactions, transfers]
   );
 
   /**
@@ -691,6 +705,17 @@ export default function TransactionsScreen() {
       if (item.kind === 'day') {
         return <DayHeading title={item.title} total={item.total} first={item.first} />;
       }
+      if (item.kind === 'transfer') {
+        return (
+          <TransferRow
+            transfer={item.transfer}
+            accounts={accounts}
+            groupFirst={item.groupFirst}
+            groupLast={item.groupLast}
+            dividerAbove={item.dividerAbove}
+          />
+        );
+      }
       const { transaction, position, groupFirst, groupLast } = item;
       return (
         <TransactionRow
@@ -716,6 +741,7 @@ export default function TransactionsScreen() {
       );
     },
     [
+      accounts,
       changeSwipeOpen,
       entranceSpent,
       isRankedByAmount,
@@ -1285,6 +1311,51 @@ function DayHeading({
  * state changes. Before, swiping one row open re-rendered every row on screen,
  * because each was handed fresh closures and the open row's id.
  */
+/**
+ * A transfer in the list: from → to, a swap icon and "Transfer · not
+ * spending", with no sign on the amount, so it never reads as an expense.
+ * Drawn as a slice of the day's card like the rows around it.
+ */
+const TransferRow = memo(function TransferRow({
+  transfer,
+  accounts,
+  groupFirst,
+  groupLast,
+  dividerAbove,
+}: {
+  transfer: Transfer;
+  accounts: Account[];
+  groupFirst: boolean;
+  groupLast: boolean;
+  /** Only between two transfers: the transaction row above draws its own. */
+  dividerAbove: boolean;
+}) {
+  const theme = useThemeTokens().colors;
+  const title = transferListTitle(transfer, accounts);
+  return (
+    <View
+      testID={`transfer-row-${transfer.id}`}
+      style={[
+        styles.rowSlice,
+        { backgroundColor: theme.card, borderColor: theme.border },
+        groupFirst && styles.sliceFirst,
+        groupLast && styles.sliceLast,
+      ]}>
+      <ListRow
+        icon="swap-horizontal"
+        hue={theme.muted}
+        title={title}
+        meta={['Transfer · not spending', transfer.note].filter(Boolean).join(' · ')}
+        amount={formatMoney(transfer.amount)}
+        amountTone="muted"
+        divider={dividerAbove}
+        accessibilityLabel={`Transfer, ${title}, ${formatMoney(transfer.amount)}. Not spending.`}
+        onPress={() => router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })}
+      />
+    </View>
+  );
+});
+
 const TransactionRow = memo(function TransactionRow({
   transaction,
   groupFirst,
