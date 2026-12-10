@@ -550,10 +550,15 @@ export const fetchSplitFriends = async (token: string): Promise<SplitFriend[]> =
 
 /**
  * A friend made from what was typed into a new group's members (P28). A
- * phone number is kept as the phone too, so an invite can reach it later.
+ * phone number is kept as the phone too, so an invite can reach it later. An
+ * email is kept as the email: people sign in to Finnri with Google, so the
+ * email is what links this row to them when they join (the server matches a
+ * joining user's email against the owner's friends; a phone only matches a
+ * verified phone, which Google sign-in never gives).
  */
 export const newMemberPayload = (typed: string): SplitFriendPayload => {
   const name = typed.trim().replace(/\s+/g, ' ');
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(name)) return { name, email: name.toLowerCase() };
   return /^\+?\d[\d\s-]{6,}$/.test(name) ? { name, phone: name.replace(/[\s-]/g, '') } : { name };
 };
 

@@ -329,12 +329,13 @@ export function CreateGroupModal({
             </View>
             <View style={styles.addRow}>
               <TextInput
-                accessibilityLabel="Member name or phone"
+                accessibilityLabel="Member name, email or phone"
                 value={memberQuery}
                 onChangeText={setMemberQuery}
                 onSubmitEditing={addMember}
                 returnKeyType="done"
-                placeholder="Name or phone"
+                placeholder="Name, email or phone"
+                autoCorrect={false}
                 placeholderTextColor={theme.muted}
                 style={[
                   styles.addInput,
@@ -367,7 +368,7 @@ export function CreateGroupModal({
               </View>
             ) : null}
             <ThemedText tone="muted" style={styles.membersHint}>
-              New names are saved as friends too.
+              New people are saved as friends too. Their Google email links them when they join.
             </ThemedText>
           </View>
 

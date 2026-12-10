@@ -32,6 +32,7 @@ import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
   isNewPushTap,
+  isSplitInviteLink,
   markAppLaunching,
   markAppOpen,
   markPushTapRead,
@@ -176,7 +177,15 @@ export default function RootLayout() {
     settleLaunchFor(initialRoute);
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
-    if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));
+    // A link that started the app opens now, over Home. For somebody signed out
+    // only an invite does: it asks them to sign in and comes back to itself,
+    // where any other screen would just fail to load.
+    const signedIn = Boolean(useAuthStore.getState().user);
+    if (initialRoute !== '/lock') {
+      markAppOpen((destination) => {
+        if (signedIn || isSplitInviteLink(destination)) router.push(destination);
+      });
+    }
 
     // `replace` commits on the next frame and the screen's own animation runs
     // after that, both of them behind the splash. `exitDuration` is what the

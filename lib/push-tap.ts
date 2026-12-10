@@ -21,6 +21,12 @@ type OpenDestination = (destination: Href) => void;
 
 let appIsOpen = false;
 let heldDestination: Href | null = null;
+/**
+ * The link that started the app, kept apart from `heldDestination` because it
+ * can arrive before the root layout's `markAppLaunching`, which would
+ * otherwise clear it. It belongs to this launch, so the reset has no reason to.
+ */
+let launchLink: Href | null = null;
 let lastHandledTap: string | null = null;
 
 /**
@@ -56,6 +62,18 @@ export const holdDestination = (destination: Href) => {
 };
 
 /**
+ * Holds the link that started the app (`app/+native-intent.ts`) until
+ * `markAppOpen`, so it opens over the launch's own route instead of under it.
+ */
+export const holdLaunchLink = (destination: Href) => {
+  launchLink = destination;
+};
+
+/** A split-group invite: the one link worth opening for somebody not signed in. */
+export const isSplitInviteLink = (destination: Href): boolean =>
+  typeof destination === 'string' && /^\/invite\/split\/[^/?#]+/.test(destination);
+
+/**
  * The root layout mounted: a splash, and possibly the PIN screen, are on their
  * way. A fresh MainActivity in a live process remounts the root with this
  * module still saying "open" from the last launch, and a tap on the PIN screen
@@ -72,8 +90,9 @@ export const markAppLaunching = () => {
  */
 export const markAppOpen = (open?: OpenDestination) => {
   appIsOpen = true;
-  const destination = heldDestination;
+  const destination = heldDestination ?? launchLink;
   heldDestination = null;
+  launchLink = null;
   if (destination) open?.(destination);
 };
 

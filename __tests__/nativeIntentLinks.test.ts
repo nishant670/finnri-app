@@ -1,5 +1,6 @@
 import { inAppPath, redirectSystemPath } from '@/app/+native-intent';
-import { takeWidgetLink, useLaunchHandoff } from '@/lib/launch-handoff';
+import { isHomeLink, takeWidgetLink, useLaunchHandoff } from '@/lib/launch-handoff';
+import { isSplitInviteLink, markAppLaunching, markAppOpen } from '@/lib/push-tap';
 
 const reset = (settled: boolean) =>
   useLaunchHandoff.setState({ settled, captureUri: null, lastCaptureUri: null, typingRequested: false });
@@ -56,5 +57,59 @@ describe('redirectSystemPath', () => {
     expect(redirectSystemPath({ path: 'com.finnri.app://?captureFile=f2', initial: true })).toBe(
       'com.finnri.app://?captureFile=f2'
     );
+  });
+});
+
+describe('the link that starts the app', () => {
+  beforeEach(() => {
+    reset(false);
+    markAppOpen();
+  });
+
+  it('opens Home under the splash and holds an invite until the app is open', () => {
+    expect(redirectSystemPath({ path: 'finnri://invite/split/abc', initial: true })).toBe('/');
+    // The root layout's reset runs after the link may already have arrived.
+    markAppLaunching();
+    const open = jest.fn();
+    markAppOpen(open);
+    expect(open).toHaveBeenCalledWith('/invite/split/abc');
+  });
+
+  it('holds an App Link and a rewritten EMI month the same way', () => {
+    redirectSystemPath({ path: 'https://finnri.app/invite/split/xyz', initial: true });
+    const open = jest.fn();
+    markAppOpen(open);
+    expect(open).toHaveBeenCalledWith('/invite/split/xyz');
+
+    redirectSystemPath({ path: 'finnri://emi-plans/4/dues/9', initial: true });
+    markAppOpen(open);
+    expect(open).toHaveBeenLastCalledWith('/emi-plans/4?due=9');
+  });
+
+  it('opens a held link once only, and the PIN screen leaving another way drops it', () => {
+    redirectSystemPath({ path: 'finnri://invite/split/abc', initial: true });
+    markAppOpen();
+    const open = jest.fn();
+    markAppOpen(open);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('still routes Home and the OAuth redirect as before', () => {
+    expect(redirectSystemPath({ path: 'finnri://', initial: true })).toBe('finnri://');
+    expect(redirectSystemPath({ path: 'com.finnri.app:/oauth2redirect?code=1', initial: true })).toBeNull();
+    const open = jest.fn();
+    markAppOpen(open);
+    expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe('isHomeLink / isSplitInviteLink', () => {
+  it('tells Home and invites apart', () => {
+    expect(isHomeLink('/')).toBe(true);
+    expect(isHomeLink('/?compose=type')).toBe(true);
+    expect(isHomeLink('/invite/split/abc')).toBe(false);
+    expect(isSplitInviteLink('/invite/split/abc')).toBe(true);
+    expect(isSplitInviteLink('/emi-plans/4')).toBe(false);
+    expect(isSplitInviteLink({ pathname: '/invite/split/[token]', params: { token: 'a' } })).toBe(false);
   });
 });
