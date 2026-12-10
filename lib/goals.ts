@@ -232,7 +232,8 @@ export const fetchGoal = async (token: string, id: number): Promise<GoalDetail> 
 export const createPledge = async (
   token: string,
   goalId: number,
-  input: { category: string; pledge_amount: number }
+  /** `usual`: the usual month shown with the leak, so the budget matches what the user saw. */
+  input: { category: string; pledge_amount: number; usual?: number }
 ): Promise<void> => {
   const response = await fetch(`${API_BASE_URL}/v1/goals/${goalId}/pledges`, {
     method: 'POST',

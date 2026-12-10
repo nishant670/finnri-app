@@ -85,7 +85,11 @@ export function PledgeSheet({ request, onClose, onPledged }: PledgeSheetProps) {
     setSaving(true);
     setError(null);
     try {
-      await createPledge(token, goalId, { category: request.category, pledge_amount: value });
+      await createPledge(token, goalId, {
+        category: request.category,
+        pledge_amount: value,
+        ...(request.usual > 0 ? { usual: request.usual } : {}),
+      });
       haptics.saved();
       onPledged(goalId);
     } catch (err) {

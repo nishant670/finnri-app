@@ -134,6 +134,7 @@ describe('PledgeSheet', () => {
     expect(JSON.parse(String(calls[calls.length - 1].init?.body))).toEqual({
       category: 'Food delivery',
       pledge_amount: 1500,
+      usual: 2700,
     });
   });
 
