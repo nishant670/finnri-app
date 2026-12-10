@@ -538,6 +538,12 @@ export const buildRecurringPayload = ({
 /** The investment and loan figures the form holds as typed text. */
 export type RecurringExtraFigures = {
   supported: boolean;
+  /**
+   * The return was typed (or cleared) by the user, or the item already had
+   * one: the type's figure must not replace it. Kept here, not in the rows,
+   * because the rows unmount whenever their fold closes.
+   */
+  returnTouched: boolean;
   investedBefore: string;
   investedBeforeOn: string;
   expectedReturn: string;
@@ -548,6 +554,7 @@ export type RecurringExtraFigures = {
 
 export const emptyExtraFigures = (supported: boolean): RecurringExtraFigures => ({
   supported,
+  returnTouched: false,
   investedBefore: '',
   investedBeforeOn: '',
   expectedReturn: '',
@@ -557,5 +564,9 @@ export const emptyExtraFigures = (supported: boolean): RecurringExtraFigures => 
 });
 
 /** The API has the investment and loan figures when an item it sent carries them. */
+/** A saved figure as form text: 0 stays "0", only a missing one is blank. */
+export const figureText = (value?: number | string | null) =>
+  value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? '' : String(Number(value));
+
 export const extraFiguresSupported = (items: Subscription[]) =>
   items.some((item) => Object.prototype.hasOwnProperty.call(item, 'invested_before'));

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { DateRow } from '@/components/money/subscriptions/DateRow';
@@ -40,27 +40,32 @@ export function InvestmentFigureFields({
   investmentType,
   monthly,
   stepUpPct,
-  returnTouched,
+  investedSoFar,
 }: FiguresProps & {
   investmentType: string;
   monthly: string;
   stepUpPct: string;
-  /** The item being edited already has a return, or the user typed one. */
-  returnTouched: boolean;
+  /**
+   * When editing: what the API counts as put in so far (already in plus
+   * every confirmed payment), so the estimate starts from it.
+   */
+  investedSoFar?: number;
 }) {
   const pick = useDateField(setFigures);
-  const touched = useRef(returnTouched);
   // Pre-fill the return for the type until the user types their own.
   useEffect(() => {
-    if (touched.current || !figures.supported) return;
-    const suggested = defaultExpectedReturn(investmentType);
-    setFigures((current) => ({ ...current, expectedReturn: suggested === null ? '' : String(suggested) }));
+    setFigures((current) => {
+      if (current.returnTouched || !current.supported) return current;
+      const suggested = defaultExpectedReturn(investmentType);
+      const expectedReturn = suggested === null ? '' : String(suggested);
+      return current.expectedReturn === expectedReturn ? current : { ...current, expectedReturn };
+    });
   }, [figures.supported, investmentType, setFigures]);
 
   if (!figures.supported) return null;
   const line = estimateLine({
     today: todayISO(),
-    soFar: figures.investedBefore.trim() ? parseAmount(figures.investedBefore) : 0,
+    soFar: investedSoFar ?? (figures.investedBefore.trim() ? parseAmount(figures.investedBefore) : 0),
     monthly: monthly.trim() ? parseAmount(monthly) : 0,
     annualReturnPct: figures.expectedReturn.trim() ? Number(figures.expectedReturn) : null,
     until: figures.investUntil,
@@ -93,10 +98,9 @@ export function InvestmentFigureFields({
           accessibilityLabel="Expected return a year"
           testID="recurring-expected-return"
           value={figures.expectedReturn}
-          onChangeText={(value) => {
-            touched.current = true;
-            setFigures((current) => ({ ...current, expectedReturn: sanitizeAmount(value) }));
-          }}
+          onChangeText={(value) =>
+            setFigures((current) => ({ ...current, returnTouched: true, expectedReturn: sanitizeAmount(value) }))
+          }
           keyboardType="decimal-pad"
           suffix="% a year (your guess)"
           placeholder="Not set"

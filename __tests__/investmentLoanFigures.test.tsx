@@ -12,6 +12,7 @@ import {
 import {
   buildRecurringPayload,
   emptyExtraFigures,
+  figureText,
   extraFiguresSupported,
   todayISO,
   type RecurringExtraFigures,
@@ -97,21 +98,49 @@ describe('what the form sends', () => {
   });
 });
 
-function InvestmentHarness({ supported, type }: { supported: boolean; type: string }) {
-  const [figures, setFigures] = useState(() => emptyExtraFigures(supported));
-  return (
-    <InvestmentFigureFields figures={figures} setFigures={setFigures} investmentType={type} monthly="5000" stepUpPct="" returnTouched={false} />
-  );
+function InvestmentHarness({ supported, type, shown = true, soFar }: { supported: boolean; type: string; shown?: boolean; soFar?: number }) {
+  const [figures, setFigures] = useState(() => ({ ...emptyExtraFigures(supported), investUntil: '2030-12-31' }));
+  // The rows live in a fold that unmounts them when closed; the figures live above it.
+  return shown ? (
+    <InvestmentFigureFields figures={figures} setFigures={setFigures} investmentType={type} monthly="5000" stepUpPct="" investedSoFar={soFar} />
+  ) : null;
 }
 
 describe('the form rows', () => {
+  it('starts the estimate from what is already in, payments included, when editing', async () => {
+    const ui = await render(<InvestmentHarness supported type="Mutual fund SIP" soFar={65000} />);
+    const withSoFar = ui.getByTestId('recurring-investment-estimate').props.children as string;
+    const fresh = await render(<InvestmentHarness supported type="Mutual fund SIP" />);
+    const without = fresh.getByTestId('recurring-investment-estimate').props.children as string;
+    expect(withSoFar).not.toEqual(without);
+    expect(withSoFar).toMatch(/from ₹[\d,]+ put in/);
+    await fresh.unmount();
+    await ui.unmount();
+  });
+
+  it('keeps a saved zero as a figure', () => {
+    expect(figureText(0)).toBe('0');
+    expect(figureText(7.1)).toBe('7.1');
+    expect(figureText(null)).toBe('');
+    expect(figureText(undefined)).toBe('');
+  });
+
   it('pre-fills the return for the type and hides against an older API', async () => {
     const ui = await render(<InvestmentHarness supported type="Mutual fund SIP" />);
     expect(ui.getByTestId('recurring-expected-return').props.value).toBe('12');
     await fireEvent.changeText(ui.getByTestId('recurring-expected-return'), '9');
     expect(ui.getByTestId('recurring-expected-return').props.value).toBe('9');
+    // Closing and opening the fold keeps what was typed (the rows remount).
+    await ui.rerender(<InvestmentHarness supported type="Mutual fund SIP" shown={false} />);
+    await ui.rerender(<InvestmentHarness supported type="Mutual fund SIP" />);
+    expect(ui.getByTestId('recurring-expected-return').props.value).toBe('9');
+    // Another type does not replace a typed return either.
+    await ui.rerender(<InvestmentHarness supported type="PPF" />);
+    expect(ui.getByTestId('recurring-expected-return').props.value).toBe('9');
+    await ui.unmount();
     const old = await render(<InvestmentHarness supported={false} type="Mutual fund SIP" />);
     expect(old.queryByTestId('recurring-investment-figures')).toBeNull();
+    await old.unmount();
   });
 
   it("asks a loan for the lender's figure first", async () => {

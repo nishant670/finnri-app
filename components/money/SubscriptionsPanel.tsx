@@ -77,7 +77,7 @@ import {
 } from '@/components/money/subscriptions/PaymentAccountPicker';
 import { SubscriptionLoanFields } from '@/components/money/subscriptions/SubscriptionLoanFields';
 import { InvestmentFigureFields, LoanFigureFields } from '@/components/money/subscriptions/RecurringFigureFields';
-import { emptyExtraFigures, extraFiguresSupported, type RecurringExtraFigures } from '@/lib/subscription-form';
+import { emptyExtraFigures, extraFiguresSupported, figureText, type RecurringExtraFigures } from '@/lib/subscription-form';
 export { monthlyEquivalent, toApiDateOnly } from '@/lib/subscription-form';
 
 /**
@@ -528,11 +528,13 @@ export function SubscriptionsPanel({
     setGoalId(subscription.goal_id ?? null);
     setFigures((current) => ({
       supported: current.supported || extraFiguresSupported([subscription]),
+      // A saved return (0 included) is the user's: the type's must not replace it.
+      returnTouched: subscription.expected_return_pct != null,
       investedBefore: numberText(subscription.invested_before),
       investedBeforeOn: toApiDateOnly(subscription.invested_before_on),
-      expectedReturn: numberText(subscription.expected_return_pct),
+      expectedReturn: figureText(subscription.expected_return_pct),
       investUntil: toApiDateOnly(subscription.invest_until),
-      outstanding: numberText(subscription.outstanding_amount),
+      outstanding: figureText(subscription.outstanding_amount),
       outstandingOn: toApiDateOnly(subscription.outstanding_on),
     }));
     setShowAdvanced(false);
@@ -1305,13 +1307,13 @@ export function SubscriptionsPanel({
                   setGoalId={setGoalId}
                 />
                 <InvestmentFigureFields
-                  key={`figures-${formSession}`}
                   figures={figures}
                   setFigures={setFigures}
-                  investmentType={name}
+                  // The type picker writes the investment type to the merchant.
+                  investmentType={merchant || name}
                   monthly={amount}
                   stepUpPct={stepUpPct}
-                  returnTouched={editing?.expected_return_pct != null}
+                  investedSoFar={editing?.schedule?.invested_so_far}
                 />
               </FormDisclosure>
             </View>

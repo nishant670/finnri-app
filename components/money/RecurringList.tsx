@@ -13,7 +13,7 @@ import { categoryTile } from '@/lib/categories';
 import { mixHex } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { investedLine } from '@/lib/investment-estimate';
-import { extraFiguresSupported , currentPaymentPeriod, intervalLabel, reminderLabel } from '@/lib/subscription-form';
+import { extraFiguresSupported, currentPaymentPeriod, intervalLabel, reminderLabel } from '@/lib/subscription-form';
 import { formatMoney } from '@/lib/money';
 import {
   cardEMILeft,
