@@ -94,8 +94,8 @@ export function GoalStrip({ hideAmounts = false }: { hideAmounts?: boolean }) {
           onPress={() => setAside.open(goal)}
           pressedStyle={styles.pressed}
           hitSlop={6}
-          style={[styles.button, { backgroundColor: colors.selectedFill }]}>
-          <ThemedText style={[styles.buttonText, { color: colors.accent }]}>Set aside</ThemedText>
+          style={[styles.button, { backgroundColor: colors.accent }]}>
+          <ThemedText style={[styles.buttonText, { color: colors.onAccent }]}>Set aside</ThemedText>
         </PressableView>
       ) : null}
       {setAside.modal}

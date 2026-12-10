@@ -81,7 +81,12 @@ export function MonthStrip({
    * third of the way down the screen. One quiet sentence says the same thing
    * and gets out of the way; the card comes back with the first expense.
    */
-  if (dashboard && dashboard.summary.transaction_count === 0) {
+  // A month with only a set-aside has something logged: it just isn't spending.
+  if (
+    dashboard &&
+    dashboard.summary.transaction_count === 0 &&
+    !((dashboard.summary.total_set_aside ?? 0) > 0)
+  ) {
     return (
       <>
         <ThemedText tone="muted" style={styles.emptyLine}>

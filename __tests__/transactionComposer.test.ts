@@ -495,3 +495,19 @@ describe('savings goals (B2)', () => {
     ).toMatchObject({ goalId: 7, purposeType: 'savings', tag: 'Savings' });
   });
 });
+
+it('keeps a take-out whose goal was deleted a take-out when it is edited', async () => {
+  const loaded = entryToComposerForm({
+    id: 1,
+    type: 'income',
+    goal_id: null,
+    purpose_type: 'savings',
+  });
+  expect(loaded.goalId).toBeUndefined();
+  const payload = await buildTransactionPayload(
+    'token',
+    form({ ...loaded, type: 'Income', splitEnabled: false })
+  );
+  expect(payload.purpose_type).toBe('savings');
+  expect(payload).not.toHaveProperty('goal_id');
+});

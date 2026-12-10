@@ -74,6 +74,7 @@ export default function GoalScreen() {
   const token = useAuthStore((state) => state.token);
   const replaceInStore = useGoals((state) => state.replace);
   const dropFromStore = useGoals((state) => state.drop);
+  const invalidateGoals = useGoals((state) => state.invalidate);
 
   const [data, setData] = useState<GoalDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -143,7 +144,11 @@ export default function GoalScreen() {
       if (next.status === 'achieved') track('goal_achieved');
       replaceInStore(updated);
       setData((current) => (current ? { ...current, goal: updated } : current));
+      // Archiving the pinned goal pins another on the server; Home reads it.
+      invalidateGoals();
     } catch (err) {
+      // A pin that raced another one: the list is out of date either way.
+      invalidateGoals();
       await dialog.alert({
         title: 'Not changed',
         message: getFriendlyErrorMessage(err, 'Unable to change this goal.'),
@@ -179,6 +184,8 @@ export default function GoalScreen() {
       await deleteGoal(token, goal.id);
       haptics.saved();
       dropFromStore(goal.id);
+      // Deleting the pinned goal pins another on the server; Home reads it.
+      invalidateGoals();
       router.back();
     } catch (err) {
       await dialog.alert({

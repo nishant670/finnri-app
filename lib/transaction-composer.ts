@@ -548,7 +548,12 @@ export function entryToComposerForm(entry: ApiEntry): Partial<EntryForm> {
     accountId: entry.account_id ?? null,
     account: entry.account?.name ?? '',
     eventId: entry.event_id ?? null,
-    goalId: entry.goal_id ?? null,
+    // A take-out whose goal was deleted is still a take-out: the form must
+    // not read the missing goal as "cleared" and turn it into income.
+    goalId:
+      entry.goal_id == null && entry.type === 'income' && entry.purpose_type === 'savings'
+        ? undefined
+        : (entry.goal_id ?? null),
     purposeType: entry.purpose_type ?? null,
     attachment: entry.attachment ?? null,
     currency: entry.currency || DEFAULT_CURRENCY,

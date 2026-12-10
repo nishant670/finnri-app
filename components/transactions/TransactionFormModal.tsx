@@ -2295,7 +2295,9 @@ export function TransactionFormModal({
           !isEdit && eventsApply && selectedEvent
           ? `Add to ${selectedEvent.name}`
           : null);
-  const canSplit = !splitContext && mode !== 'quick-prompt' && form.type === 'Expense';
+  // Money set aside for a goal is one person's; it is never split.
+  const canSplit =
+    !splitContext && mode !== 'quick-prompt' && form.type === 'Expense' && form.tag !== SAVINGS_TAG;
   const canAttach = mode !== 'quick-prompt';
   const modeVisual = paymentModeVisual(form.mode);
   const paymentValue = paymentRowValue(form.mode, form.account, personalPayment);
@@ -3175,7 +3177,8 @@ export function TransactionFormModal({
         <TransactionTagPicker
           visible={isTagPickerVisible}
           selected={form.tag}
-          hideSavings={Boolean(splitContext)}
+          // A quick prompt would make goal-less set-asides on every use.
+          hideSavings={Boolean(splitContext) || mode === 'quick-prompt'}
           onClose={() => setIsTagPickerVisible(false)}
           onSelect={(tag) => {
             haptics.select();

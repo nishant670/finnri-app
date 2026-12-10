@@ -64,7 +64,6 @@ export function useSetAside(options: { onSaved?: (goal: Goal | null) => void } =
         amount: left > 0 ? toAmountString(left) : '',
         category: SAVINGS_CATEGORY,
         tag: kind === 'take_out' ? 'General' : SAVINGS_TAG,
-        mode: 'Bank Account',
         goalId: goal.id,
         purposeType: 'savings',
       });
