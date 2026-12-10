@@ -390,6 +390,19 @@ export function MoneyOverview({
           />
         )}
 
+        {/* B6: "Can I afford it?", free, from what the user logged (A1, A2). */}
+        <View style={cardStyle}>
+          <ListRow
+            testID="money-plan-purchase"
+            icon="cart-check"
+            hue="#0EA5E9"
+            title="Plan a purchase"
+            meta="Can I afford it? Based on what you logged"
+            chevron
+            onPress={() => router.push('/plan-purchase')}
+          />
+        </View>
+
         {/* Accounts by kind. */}
         <SectionHeading
           title="Accounts"

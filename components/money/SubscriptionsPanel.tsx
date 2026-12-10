@@ -296,13 +296,21 @@ export function SubscriptionsPanel({
    * cleared once used, so coming back to the list does not reopen it.
    */
   useEffect(() => {
-    if (source !== 'calculator' || editing) return;
+    if ((source !== 'calculator' && source !== 'afford') || editing) return;
     const kind: RecurringKind = prefillKind === 'loan' ? 'loan' : 'investment';
     // Named by the user ("Car loan", "Nifty 50 SIP"): the calculator can't know.
     openCreateForm(kind);
     const amountValue = sanitizeAmount(prefillAmount ?? '');
     if (amountValue) setAmount(amountValue);
     setInterval('monthly');
+    // "Add the EMI" on a purchase plan (B6) knows the name and the first month.
+    if (source === 'afford') {
+      if (prefillName?.trim()) setName(prefillName.trim());
+      if (prefillNextDueDate?.match(/^\d{4}-\d{2}-\d{2}$/)) {
+        setNextDueDate(prefillNextDueDate);
+        setStartDate(prefillNextDueDate);
+      }
+    }
     if (kind === 'loan') {
       setPrincipal(sanitizeAmount(prefillPrincipal ?? ''));
       setRatePct(prefillRatePct ?? '');
@@ -322,6 +330,7 @@ export function SubscriptionsPanel({
       ratePct: undefined,
       totalEmis: undefined,
       stepUpPct: undefined,
+      nextDueDate: undefined,
     });
     // Runs once per arrival from the calculator; the form setters are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
