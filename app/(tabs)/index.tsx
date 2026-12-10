@@ -44,6 +44,7 @@ import { GuestUpgradePrompt } from '@/components/home/GuestUpgradePrompt';
 import { UpdateCard } from '@/components/home/UpdateCard';
 import { WhatsNewSheet } from '@/components/whats-new/WhatsNewSheet';
 import { useAppDialog, type AppConfirmOptions } from '@/components/ui/AppDialogProvider';
+import { PushPermissionCard } from '@/components/notifications/PushPermissionCard';
 import { PlansOfferSheet } from '@/components/billing/PlansOfferSheet';
 import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
@@ -1572,7 +1573,7 @@ export default function HomeScreen() {
         }
         // The moment Finnri just did something useful is the one moment a
         // plans prompt reads as help rather than a toll — see usePlansPrompt.
-        considerPlansPrompt();
+        considerPlansPrompt(loggedEntries + (convertedToEMI ? 0 : 1));
         if (formData.type === 'Expense' && !convertedToEMI) {
           void showNewBudgetAlert(budgetNotificationIds);
         }
@@ -1601,6 +1602,7 @@ export default function HomeScreen() {
       ensureAccountForEntry,
       fetchSplitOptions,
       flushOfflineQueue,
+      loggedEntries,
       modalMode,
       offerReceiptBalance,
       refreshOfflineQueue,
@@ -2130,6 +2132,7 @@ export default function HomeScreen() {
       transactions={transactions}
       newTransactionId={newTransactionId}
       isStealthMode={isStealthMode}
+      onAddFirstEntry={hasLoadedEntries && loggedEntries === 0 ? handleOpenManualEntry : undefined}
       onRetry={() => {
         void fetchEntries();
         void fetchMonthSummary();
@@ -2251,6 +2254,10 @@ export default function HomeScreen() {
                 else router.push('/security');
               }}
             />
+          ) : null}
+
+          {hasLoadedEntries && !entriesError && loggedEntries === 1 ? (
+            <PushPermissionCard hideBlocked />
           ) : null}
 
           {parseFailure && (

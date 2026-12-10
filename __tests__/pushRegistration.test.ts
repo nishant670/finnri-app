@@ -51,6 +51,17 @@ describe('registerForPushNotifications', () => {
     );
   });
 
+  it('checks permission without asking during session startup', async () => {
+    mockGetPermissions.mockResolvedValue({ status: 'undetermined' });
+    await expect(registerForPushNotifications('session', { requestPermission: false })).resolves.toBeNull();
+    expect(mockRequestPermissions).not.toHaveBeenCalled();
+    expect(mockToken).not.toHaveBeenCalled();
+
+    mockGetPermissions.mockResolvedValue({ status: 'granted' });
+    await expect(registerForPushNotifications('session', { requestPermission: false })).resolves.toBe('ExponentPushToken[abc]');
+    expect(mockRequestPermissions).not.toHaveBeenCalled();
+  });
+
   it('stops without a token when permission is refused', async () => {
     mockGetPermissions.mockResolvedValue({ status: 'denied' });
     mockRequestPermissions.mockResolvedValue({ status: 'denied' });

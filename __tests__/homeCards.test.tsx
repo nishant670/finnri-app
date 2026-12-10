@@ -74,6 +74,13 @@ describe('HomeRecentActivity', () => {
     expect(screen.getByText('Your entries show up here.')).toBeTruthy();
   });
 
+  it('opens the manual entry action from the empty feed', async () => {
+    const onAddFirstEntry = jest.fn();
+    const { screen } = await setup({ hasTransactions: false, transactions: [], onAddFirstEntry });
+    await fireEvent.press(screen.getByText('Log an expense'));
+    expect(onAddFirstEntry).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves day totals off Home: the full list carries them', async () => {
     const many = ['1', '2', '3', '4', '5', '6'].map((id) => tx(id));
     const { screen } = await setup({ transactions: many });
