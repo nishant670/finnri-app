@@ -18,6 +18,7 @@ import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { fetchAccounts, type Account } from '@/lib/accounts';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { CARD_H, CARD_W } from '@/lib/card-art';
 import {
   billsDueCount,
@@ -111,7 +112,8 @@ export default function CardsScreen() {
       await load();
     } catch (paymentError) {
       haptics.rejected();
-      setPayError(getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
+      const message = await refreshAfterMoneyWriteConflict(paymentError, load);
+      setPayError(message ?? getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
     } finally {
       setPaying(false);
     }

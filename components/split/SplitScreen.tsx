@@ -94,7 +94,7 @@ import { userDisplayName } from '@/lib/display-name';
 import { fetchEntry, updateEntry } from '@/lib/entries';
 import type { ApiEntry } from '@/lib/transactions';
 import { formatMoney, toAmountString } from '@/lib/money';
-import { newIdempotencyKey } from '@/lib/idempotency-key';
+import { newIdempotencyKey, refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { resolveAttachmentForSave } from '@/lib/uploads';
 import {
   buildSeedWeights,
@@ -1621,6 +1621,10 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       }
       await loadSplitData();
       if (billGroupId) setSelectedGroupDetailId(billGroupId);
+    } catch (saveError) {
+      const message = await refreshAfterMoneyWriteConflict(saveError, loadSplitData);
+      if (message) throw new Error(message);
+      throw saveError;
     } finally {
       setSaving(false);
     }
@@ -1691,7 +1695,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         });
       }
     } catch (saveError) {
-      reportSplitError(saveError, 'Unable to record this settlement.');
+      const message = await refreshAfterMoneyWriteConflict(saveError, loadSplitData);
+      if (message) setError(message);
+      else reportSplitError(saveError, 'Unable to record this settlement.');
     } finally {
       setSaving(false);
     }

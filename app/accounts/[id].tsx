@@ -72,6 +72,7 @@ import {
   updateAccount,
 } from '@/lib/accounts';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { fetchBillingStatus } from '@/lib/billing';
 import { isStatementDaySuggestion } from '@/lib/statement-day-drift';
 import { intakeFromRead, putStatementIntake } from '@/lib/statement-intake';
@@ -475,7 +476,8 @@ export default function AccountDetailsScreen() {
       setIsPaymentSheetVisible(false);
       await loadDetails();
     } catch (paymentError) {
-      setStatementError(getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
+      const message = await refreshAfterMoneyWriteConflict(paymentError, loadDetails);
+      setStatementError(message ?? getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
     } finally {
       setIsSubmittingStatement(false);
     }
