@@ -18,6 +18,7 @@ import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
 import { StateView } from '@/components/ui/StateView';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
+import { useLeakActions } from '@/hooks/use-leak-actions';
 import { useRemindFriend } from '@/hooks/use-remind-friend';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { fetchAccounts, type Account } from '@/lib/accounts';
@@ -34,6 +35,7 @@ import {
   decisionLabel,
   fetchMoneyCheck,
   findingsLine,
+  goalShareLine,
   lastClosedMonth,
   monthName,
   shiftMonth,
@@ -86,6 +88,10 @@ export default function MoneyCheckScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const remindFriend = useRemindFriend();
+  // Pledge and set aside (B4b): once the job is done, the finding is fixed.
+  const leakActions = useLeakActions({
+    onDone: (finding) => void decideRef.current(finding, 'fixed', {}, true),
+  });
 
   useEffect(() => {
     track('money_check_opened');
@@ -157,6 +163,8 @@ export default function MoneyCheckScreen() {
     },
     [check?.month, dialog, load, token]
   );
+  const decideRef = useRef(decide);
+  decideRef.current = decide;
 
   // "Log it" on a missed bill: the shared form, prefilled from the last time.
   const [logFinding, setLogFinding] = useState<MoneyCheckFinding | null>(null);
@@ -349,6 +357,8 @@ export default function MoneyCheckScreen() {
                     onOpenHistory={(merchant) =>
                       router.push({ pathname: '/merchant-history', params: { merchant } })
                     }
+                    onPledge={() => leakActions.pledge(finding)}
+                    onSetAside={() => void leakActions.setAside(finding)}
                   />
                 ))}
               </View>
@@ -398,6 +408,7 @@ export default function MoneyCheckScreen() {
         authToken={token}
         onManageAccounts={() => router.push('/money?segment=accounts')}
       />
+      {leakActions.sheets}
     </SafeAreaView>
   );
 }
@@ -417,6 +428,8 @@ type FindingRowProps = {
   onRemind: () => void;
   onOpenEntry: (id: number) => void;
   onOpenHistory: (merchant: string) => void;
+  onPledge: () => void;
+  onSetAside: () => void;
 };
 
 function FindingRow({
@@ -431,6 +444,8 @@ function FindingRow({
   onRemind,
   onOpenEntry,
   onOpenHistory,
+  onPledge,
+  onSetAside,
 }: FindingRowProps) {
   const { colors } = useThemeTokens();
   const token = useAuthStore((state) => state.token);
@@ -482,6 +497,13 @@ function FindingRow({
           {finding.body ? (
             <ThemedText tone="muted" numberOfLines={open ? undefined : 1} style={styles.small}>
               {finding.body}
+            </ThemedText>
+          ) : null}
+          {goalShareLine(finding.goal_share) ? (
+            <ThemedText
+              testID={`money-check-share-${finding.key}`}
+              style={[styles.small, styles.bold, { color: colors.text }]}>
+              {goalShareLine(finding.goal_share)}
             </ThemedText>
           ) : null}
         </View>
@@ -643,6 +665,45 @@ function FindingRow({
                   height={40}
                   loading={busy}
                   onPress={() => onDecide('snoozed', { snooze_until: aWeekFrom() })}
+                />
+              </>
+            ) : null}
+            {action.type === 'pledge' ? (
+              <>
+                <Button
+                  testID="money-check-pledge"
+                  label={
+                    action.suggested_amount > 0
+                      ? `Pledge ${formatMoney(action.suggested_amount)} a month`
+                      : 'Pledge to cut it'
+                  }
+                  height={40}
+                  onPress={onPledge}
+                />
+                <Button
+                  label="Not now"
+                  variant="outline"
+                  height={40}
+                  loading={busy}
+                  onPress={() => onDecide('dismissed')}
+                />
+              </>
+            ) : null}
+            {action.type === 'set_aside' ? (
+              <>
+                <Button
+                  testID="money-check-set-aside"
+                  label={`Set aside ${formatMoney(action.amount)}`}
+                  icon="piggy-bank-outline"
+                  height={40}
+                  onPress={onSetAside}
+                />
+                <Button
+                  label="Not now"
+                  variant="outline"
+                  height={40}
+                  loading={busy}
+                  onPress={() => onDecide('dismissed')}
                 />
               </>
             ) : null}

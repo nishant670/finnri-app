@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { GoalFormSheet } from '@/components/goals/GoalFormSheet';
+import { GoalLeaksCard } from '@/components/goals/GoalLeaksCard';
 import { TransactionItem } from '@/components/home/TransactionItem';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/themed-text';
@@ -462,6 +463,17 @@ export default function GoalScreen() {
                   ))}
                 </View>
               </View>
+            ) : null}
+
+            {/* B4b: last month's leaks for this goal, and its pledges. */}
+            {data ? (
+              <GoalLeaksCard
+                goalId={goal.id}
+                goalName={goal.name}
+                leaks={data.leaks}
+                pledges={data.pledges}
+                onChanged={() => void loadGoal()}
+              />
             ) : null}
 
             {data && data.investments.length > 0 ? (

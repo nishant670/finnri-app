@@ -51,12 +51,13 @@ export function useSetAside(options: { onSaved?: (goal: Goal | null) => void } =
   const { onSaved } = options;
 
   const open = useCallback(
-    (goal: Goal, kind: SetAsideKind = 'set_aside') => {
+    (goal: Goal, kind: SetAsideKind = 'set_aside', prefill: { amount?: number } = {}) => {
       goalRef.current = goal;
       kindRef.current = kind;
       idempotencyKey.current = null;
       progress.current = {};
-      const left = kind === 'set_aside' ? monthAmountLeft(goal) : 0;
+      // Freed or left-over money (B4b) names its own amount.
+      const left = prefill.amount ?? (kind === 'set_aside' ? monthAmountLeft(goal) : 0);
       setForm({
         ...createDefaultEntryForm(),
         type: kind === 'take_out' ? 'Income' : 'Expense',
