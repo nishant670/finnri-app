@@ -60,7 +60,9 @@ describe('goal leaks in the money check', () => {
       goal_name: 'Goa trip',
       amount: 1500,
     });
-    expect(goalShareLine(check.findings[0].goal_share)).toBe("6% of this month's Goa trip amount");
+    expect(goalShareLine(check.findings[0].goal_share)).toBe("6% of the month's Goa trip amount");
+    // Said once: not again when the finding's own sentence already gives it.
+    expect(goalShareLine(check.findings[0].goal_share, "That's 6% of Goa trip's month.")).toBe('');
     expect(goalShareLine(undefined)).toBe('');
   });
 });
@@ -114,6 +116,24 @@ describe('PledgeSheet', () => {
     });
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
+      if (url.endsWith('/v1/goals')) {
+        return {
+          ok: true,
+          json: async () => ({
+            goals: [
+              {
+                id: 12,
+                name: 'Goa trip',
+                emoji: '🏖️',
+                target_amount: 30000,
+                status: 'active',
+                pinned: true,
+                progress: {},
+              },
+            ],
+          }),
+        };
+      }
       return { ok: true, json: async () => ({}) };
     }) as unknown as typeof fetch;
   });
@@ -130,8 +150,8 @@ describe('PledgeSheet', () => {
     expect(screen.getByText('Food delivery budget: ₹1,200 a month')).toBeTruthy();
     fireEvent.press(screen.getByTestId('pledge-save'));
     await waitFor(() => expect(onPledged).toHaveBeenCalledWith(12));
-    expect(calls[calls.length - 1].url).toContain('/v1/goals/12/pledges');
-    expect(JSON.parse(String(calls[calls.length - 1].init?.body))).toEqual({
+    const pledge = calls.find((call) => call.url.includes('/v1/goals/12/pledges'));
+    expect(JSON.parse(String(pledge?.init?.body))).toEqual({
       category: 'Food delivery',
       pledge_amount: 1500,
       usual: 2700,

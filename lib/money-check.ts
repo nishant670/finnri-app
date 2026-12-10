@@ -309,6 +309,17 @@ export const FINDING_ICONS: Record<MoneyCheckKind, string> = {
 export const decisionLabel = (decision: MoneyCheckDecision | undefined) =>
   decision === 'fixed' ? 'Fixed' : decision === 'snoozed' ? 'Later' : 'Dismissed';
 
-/** "15% of this month's Goa trip amount", or "" with no goal to size against. */
-export const goalShareLine = (share: GoalShare | undefined) =>
-  share && share.percent > 0 ? `${share.percent}% of this month's ${share.goal_name} amount` : '';
+/**
+ * "15% of the month's Goa trip amount", or "" with no goal to size against,
+ * or when the finding's own sentence already says it.
+ */
+export const goalShareLine = (share: GoalShare | undefined, body = '') =>
+  share && share.percent > 0 && !body.includes(`${share.percent}%`)
+    ? `${share.percent}% of the month's ${share.goal_name} amount`
+    : '';
+
+/** `YYYY-MM` a finding's key ends with (fee, creep, repeat, freed, left-over keys carry one). */
+export const findingMonth = (finding: Pick<MoneyCheckFinding, 'key'>) => {
+  const last = finding.key.split(':').pop() ?? '';
+  return /^\d{4}-\d{2}$/.test(last) ? last : null;
+};

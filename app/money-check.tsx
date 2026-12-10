@@ -148,7 +148,17 @@ export default function MoneyCheckScreen() {
         track('money_check_decided', finding.kind);
         haptics.saved();
       } catch (err) {
-        if (!afterWrite) {
+        if (afterWrite) {
+          // Once more: a set-aside is dated this month, so only the decision
+          // stops last month's prompt offering the same money again.
+          await decideFinding(token, {
+            key: finding.key,
+            decision,
+            ...extra,
+            month: check?.month,
+            finding,
+          }).catch(() => undefined);
+        } else {
           await dialog.alert({
             title: 'Not saved',
             message: getFriendlyErrorMessage(err, 'Unable to save that.'),
@@ -499,11 +509,11 @@ function FindingRow({
               {finding.body}
             </ThemedText>
           ) : null}
-          {goalShareLine(finding.goal_share) ? (
+          {goalShareLine(finding.goal_share, finding.body) ? (
             <ThemedText
               testID={`money-check-share-${finding.key}`}
               style={[styles.small, styles.bold, { color: colors.text }]}>
-              {goalShareLine(finding.goal_share)}
+              {goalShareLine(finding.goal_share, finding.body)}
             </ThemedText>
           ) : null}
         </View>
@@ -684,6 +694,7 @@ function FindingRow({
                   label="Not now"
                   variant="outline"
                   height={40}
+                  accessibilityLabel={`Not now: ${finding.title}`}
                   loading={busy}
                   onPress={() => onDecide('dismissed')}
                 />
@@ -702,6 +713,7 @@ function FindingRow({
                   label="Not now"
                   variant="outline"
                   height={40}
+                  accessibilityLabel={`Not now: ${finding.title}`}
                   loading={busy}
                   onPress={() => onDecide('dismissed')}
                 />

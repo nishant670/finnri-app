@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -14,6 +15,7 @@ import { formatMoney } from '@/lib/money';
 import {
   FINDING_ICONS,
   decideFinding,
+  findingMonth,
   goalShareLine,
   lastClosedMonth,
   monthName,
@@ -40,14 +42,28 @@ export function GoalLeaksCard({ goalId, goalName, leaks, pledges, onChanged }: G
   const { colors } = useThemeTokens();
   const dialog = useAppDialog();
   const token = useAuthStore((state) => state.token);
-  const month = lastClosedMonth();
+  // The month the server checked, from the findings' own keys: the phone's
+  // clock can be a day off India's around the 1st.
+  const month =
+    leaks.map(findingMonth).find((value): value is string => value != null) ?? lastClosedMonth();
+  // Leaks already acted on here, hidden at once: a set-aside is dated this
+  // month, so only the decision takes last month's prompt away, and a slow
+  // or failed decision must not offer the same money twice.
+  const [handled, setHandled] = useState<Set<string>>(() => new Set());
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const markDone = async (finding: MoneyCheckFinding, decision: 'fixed' | 'dismissed') => {
     if (!token) return;
+    setHandled((current) => new Set(current).add(finding.key));
+    setBusyKey(finding.key);
+    const input = { key: finding.key, decision, month: findingMonth(finding) ?? month, finding };
     try {
-      await decideFinding(token, { key: finding.key, decision, month, finding });
+      await decideFinding(token, input);
     } catch {
-      // The leak simply shows again next time; nothing was lost.
+      // Once more; if that fails too the row stays hidden on this screen.
+      await decideFinding(token, input).catch(() => undefined);
+    } finally {
+      setBusyKey(null);
     }
     onChanged();
   };
@@ -85,17 +101,18 @@ export function GoalLeaksCard({ goalId, goalName, leaks, pledges, onChanged }: G
     }
   };
 
-  if (leaks.length === 0 && pledges.length === 0) return null;
+  const shown = leaks.filter((leak) => !handled.has(leak.key));
+  if (shown.length === 0 && pledges.length === 0) return null;
 
   return (
     <View>
-      {leaks.length > 0 ? (
+      {shown.length > 0 ? (
         <>
           <ThemedText tone="muted" style={styles.sectionTitle}>
             Where your goal money went in {monthName(month)}
           </ThemedText>
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            {leaks.map((leak, index) => (
+            {shown.map((leak, index) => (
               <View
                 key={leak.key}
                 testID={`goal-leak-${leak.key}`}
@@ -118,9 +135,9 @@ export function GoalLeaksCard({ goalId, goalName, leaks, pledges, onChanged }: G
                         {leak.body}
                       </ThemedText>
                     ) : null}
-                    {goalShareLine(leak.goal_share) ? (
+                    {goalShareLine(leak.goal_share, leak.body) ? (
                       <ThemedText style={[styles.small, styles.bold, { color: colors.text }]}>
-                        {goalShareLine(leak.goal_share)}
+                        {goalShareLine(leak.goal_share, leak.body)}
                       </ThemedText>
                     ) : null}
                   </View>
@@ -138,6 +155,7 @@ export function GoalLeaksCard({ goalId, goalName, leaks, pledges, onChanged }: G
                           : 'Pledge to cut it'
                       }
                       height={36}
+                      accessibilityLabel={`Pledge to spend less: ${leak.title}`}
                       onPress={() => actions.pledge(leak)}
                     />
                   ) : null}
@@ -147,6 +165,7 @@ export function GoalLeaksCard({ goalId, goalName, leaks, pledges, onChanged }: G
                       label={`Set aside ${formatMoney(leak.action.amount)}`}
                       icon="piggy-bank-outline"
                       height={36}
+                      accessibilityLabel={`Set aside ${formatMoney(leak.action.amount)} for ${goalName}`}
                       onPress={() => void actions.setAside(leak)}
                     />
                   ) : null}
@@ -154,6 +173,9 @@ export function GoalLeaksCard({ goalId, goalName, leaks, pledges, onChanged }: G
                     label="Not now"
                     variant="outline"
                     height={36}
+                    accessibilityLabel={`Not now: ${leak.title}`}
+                    loading={busyKey === leak.key}
+                    disabled={busyKey != null}
                     onPress={() => void markDone(leak, 'dismissed')}
                   />
                 </View>
@@ -167,7 +189,7 @@ export function GoalLeaksCard({ goalId, goalName, leaks, pledges, onChanged }: G
       ) : null}
 
       {pledges.length > 0 ? (
-        <View style={leaks.length > 0 ? styles.pledgesGap : null}>
+        <View style={shown.length > 0 ? styles.pledgesGap : null}>
           <ThemedText tone="muted" style={styles.sectionTitle}>
             Your pledges
           </ThemedText>

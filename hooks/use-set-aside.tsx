@@ -36,7 +36,13 @@ export type SetAsideKind = 'set_aside' | 'take_out';
  * remaining amount; a take-out is income on the same goal. Nothing moves the
  * goal until the user saves, and a milestone crossed is celebrated once.
  */
-export function useSetAside(options: { onSaved?: (goal: Goal | null) => void } = {}) {
+export function useSetAside(
+  options: {
+    onSaved?: (goal: Goal | null) => void;
+    /** The form was closed without saving. */
+    onCancel?: () => void;
+  } = {}
+) {
   const router = useRouter();
   const dialog = useAppDialog();
   const token = useAuthStore((state) => state.token);
@@ -124,7 +130,10 @@ export function useSetAside(options: { onSaved?: (goal: Goal | null) => void } =
   const modal = (
     <TransactionFormModal
       visible={visible}
-      onClose={() => setVisible(false)}
+      onClose={() => {
+        setVisible(false);
+        options.onCancel?.();
+      }}
       initialData={form}
       onSave={save}
       mode="manual"

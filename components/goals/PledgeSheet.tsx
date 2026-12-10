@@ -55,19 +55,21 @@ export function PledgeSheet({ request, onClose, onPledged }: PledgeSheetProps) {
 
   useEffect(() => {
     if (!request) return;
-    if (token) void loadGoals(token);
+    // Fresh: a goal made since the list was read must be offered.
+    if (token) void loadGoals(token, { force: true }).catch(() => undefined);
     setAmount(request.suggested > 0 ? String(Math.round(request.suggested)) : '');
     setGoalId(request.goalId);
     setError(null);
   }, [loadGoals, request, token]);
 
-  // With no goal named by the leak, the pinned one.
+  // Only a goal the user can see and pick: the one the leak named, else the
+  // pinned one, else the first. A done or archived goal is never preselected.
   useEffect(() => {
-    if (request && goalId == null) {
-      const pinned = pinnedGoal(goals);
-      if (pinned) setGoalId(pinned.id);
-    }
-  }, [goalId, goals, request]);
+    if (!request || choices.length === 0) return;
+    if (goalId != null && choices.some((goal) => goal.id === goalId)) return;
+    const pinned = pinnedGoal(choices);
+    setGoalId(pinned?.id ?? choices[0].id);
+  }, [choices, goalId, request]);
 
   const value = readAmount(amount);
   const usual = request?.usual ?? 0;
@@ -78,7 +80,8 @@ export function PledgeSheet({ request, onClose, onPledged }: PledgeSheetProps) {
       : usual > 0 && value >= usual
         ? `That's all of your usual ${formatMoney(usual)}. Pledge less than that.`
         : '';
-  const canSave = problem === '' && goalId != null && !saving;
+  const canSave =
+    problem === '' && goalId != null && choices.some((goal) => goal.id === goalId) && !saving;
 
   const save = async () => {
     if (!request || !token || goalId == null || !canSave) return;
@@ -103,7 +106,10 @@ export function PledgeSheet({ request, onClose, onPledged }: PledgeSheetProps) {
     <PickerSheet
       visible={request != null}
       title={request ? `Spend less on ${request.category}` : 'Pledge'}
-      onClose={onClose}
+      // Not while saving: the budget would be made and the leak left on offer.
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       avoidKeyboard>
       <View style={[styles.body, { paddingBottom: bottomInset }]}>
         <ThemedText tone="muted" style={styles.small}>
