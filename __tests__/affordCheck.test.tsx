@@ -15,6 +15,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import {
   addMonths,
   baselineLine,
+  categoryKey,
   commitBudgetSteps,
   cutEvidence,
   cutOptions,
@@ -137,6 +138,10 @@ type Call = { url: string; init?: RequestInit };
 const calls: Call[] = [];
 let affordResponse: unknown = payload;
 let budgetsResponse: unknown[] = [];
+/** The budget write (1-based) that fails with a 500, if any. */
+let failBudgetWrite: number | null = null;
+let budgetWrites = 0;
+let affordStatus = 200;
 
 const bodies = () =>
   calls
@@ -147,6 +152,9 @@ beforeEach(() => {
   calls.length = 0;
   affordResponse = payload;
   budgetsResponse = [];
+  failBudgetWrite = null;
+  budgetWrites = 0;
+  affordStatus = 200;
   mockPush.mockClear();
   mockReplace.mockClear();
   (track as jest.Mock).mockClear();
@@ -154,11 +162,24 @@ beforeEach(() => {
   useAffordStore.getState().reset();
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    if (url.includes('/v1/plans/afford')) return { ok: true, json: async () => affordResponse };
+    if (url.includes('/v1/plans/afford')) {
+      if (affordStatus !== 200) {
+        return {
+          ok: false,
+          status: affordStatus,
+          text: async () => '{"error":"invalid_afford"}',
+        };
+      }
+      return { ok: true, json: async () => affordResponse };
+    }
     if (url.includes('/v1/budgets') && (!init?.method || init.method === 'GET')) {
       return { ok: true, json: async () => budgetsResponse };
     }
     if (url.includes('/v1/budgets')) {
+      budgetWrites += 1;
+      if (budgetWrites === failBudgetWrite) {
+        return { ok: false, status: 500, text: async () => '{"error":"failed_create_budget"}' };
+      }
       return { ok: true, json: async () => ({ id: 99, ...JSON.parse(String(init?.body)) }) };
     }
     if (url.includes('/v1/goals')) {
@@ -296,8 +317,12 @@ describe('lib/afford', () => {
       name: expect.any(String),
       price: expect.any(String),
       monthly: expect.any(String),
-      months: expect.any(String),
     });
+    // Six months is a real default, not a placeholder.
+    expect(form.emiMonths).toBe('6');
+    expect(
+      validateAffordForm({ ...form, emiMonths: '' }, today).errors.months
+    ).toBeTruthy();
     const emi = validateAffordForm(
       { ...form, name: 'MacBook', price: '265000', emiMonthly: '43000', emiMonths: '6' },
       today
@@ -372,8 +397,9 @@ describe('plan budgets (Set these budgets)', () => {
 
   it('writes only creates and lowers, and never the pledged budget', async () => {
     const steps = planBudgets(everyday, cuts, budgets);
-    const changed = await commitBudgetSteps('token', steps);
+    const { changed, failed } = await commitBudgetSteps('token', steps);
     expect(changed).toBe(2);
+    expect(failed).toBeNull();
     const writes = calls.map((call) => ({
       url: call.url,
       method: call.init?.method,
@@ -406,7 +432,8 @@ describe('screen A', () => {
     await fireEvent.changeText(screen.getByTestId('afford-price'), '265000');
     expect(screen.getByTestId('afford-price').props.value).toBe('2,65,000');
     await fireEvent.changeText(screen.getByTestId('afford-emi-monthly'), '43000');
-    await fireEvent.changeText(screen.getByTestId('afford-emi-months'), '6');
+    // Months starts at 6, so the EMI-vs-price line is there without typing it.
+    expect(screen.getByTestId('afford-emi-months').props.value).toBe('6');
     expect(screen.getByTestId('afford-compare')).toHaveTextContent(
       '6 × ₹43,000 = ₹2,58,000 · ₹7,000 less than the price'
     );
@@ -647,6 +674,43 @@ describe('screen D: your plan', () => {
         nextDueDate: expect.stringMatching(new RegExp(`^${nextMonth}-\\d{2}$`)),
       }),
     });
+    // Opening a form saves nothing yet.
+    expect(track).not.toHaveBeenCalledWith('afford_committed', expect.anything());
+  });
+
+  it('a double tap on Set these budgets writes once', async () => {
+    begin();
+    await loadResult();
+    useAffordStore.getState().setCut('Food & Drinks', 6000);
+    const screen = await renderPlan();
+    await waitFor(() => expect(screen.getByTestId('afford-set-budgets')).toBeTruthy());
+    calls.length = 0;
+    const button = screen.getByTestId('afford-set-budgets');
+    await act(async () => {
+      fireEvent.press(button);
+      fireEvent.press(button);
+    });
+    await waitFor(() => expect(screen.getAllByText('Budget set').length).toBeGreaterThan(0));
+    expect(calls.filter((call) => call.init?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('a partial save says some budgets were set, and a retry does only the rest', async () => {
+    begin();
+    await loadResult();
+    useAffordStore.getState().setCut('Food & Drinks', 6000);
+    useAffordStore.getState().setCut('Shopping', 3600);
+    failBudgetWrite = 2;
+    const screen = await renderPlan();
+    await waitFor(() => expect(screen.getByTestId('afford-set-budgets')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('afford-set-budgets'));
+    await waitFor(() => expect(screen.getByText('Some budgets were set')).toBeTruthy());
+    expect(screen.getByText('Try again for the rest.')).toBeTruthy();
+    expect(track).toHaveBeenCalledWith('afford_committed', 'emi');
+    // Budgets were read again after the writes, so the retry plans against them.
+    const reads = calls.filter(
+      (call) => call.url.includes('/v1/budgets') && !call.init?.method
+    );
+    expect(reads.length).toBeGreaterThanOrEqual(3);
   });
 
   it('Start a goal opens the goal sheet with the name, the price and the month', async () => {
@@ -673,6 +737,124 @@ describe('screen D: your plan', () => {
     expect(screen.getByTestId('afford-plan-paused')).toHaveTextContent(
       /Investing paused for 6 months · back on from/
     );
+  });
+});
+
+describe('fix round: the check stays consistent', () => {
+  it('pauses go, and the check re-posts, once the plan no longer needs them', async () => {
+    begin();
+    await loadResult();
+    useAffordStore.getState().setPause({ subscription_id: 41, months: 6 }, true);
+    affordResponse = {
+      ...payload,
+      verdict: { state: 'fits', gap: 0, spare: 2000, first_fit_month: nextMonth },
+      ladder: { ...payload.ladder, last_option: { ...payload.ladder.last_option, needed: false } },
+    };
+    runAffordCheck('token');
+    await waitFor(() => expect(bodies().length).toBe(2));
+    expect(bodies()[0].pauses).toEqual([{ subscription_id: 41, months: 6 }]);
+    expect(bodies()[1].pauses).toEqual([]);
+    expect(useAffordStore.getState().pauses).toEqual([]);
+  });
+
+  it('a pause for something no longer offered is dropped', async () => {
+    begin();
+    await loadResult();
+    useAffordStore.getState().setPause({ kind: 'one_off', months: 6 }, true);
+    useAffordStore.getState().setPause({ subscription_id: 41, months: 6 }, true);
+    runAffordCheck('token');
+    await waitFor(() => expect(bodies().length).toBe(2));
+    expect(bodies()[1].pauses).toEqual([{ subscription_id: 41, months: 6 }]);
+  });
+
+  it('a start month the server refuses is not kept', async () => {
+    begin();
+    await loadResult();
+    useAffordStore.getState().setStartOverride(addMonths(nextMonth, 30));
+    affordStatus = 422;
+    runAffordCheck('token');
+    await waitFor(() => expect(useAffordStore.getState().error).toBeTruthy());
+    expect(useAffordStore.getState().startOverride).toBeNull();
+  });
+
+  it('a new start month rescales the gap meter from a reply with no cuts', async () => {
+    begin();
+    await loadResult();
+    expect(useAffordStore.getState().firstGap).toBe(35500);
+    useAffordStore.getState().setCut('Food & Drinks', 6000);
+    useAffordStore.getState().setStartOverride(addMonths(nextMonth, 2));
+    expect(useAffordStore.getState().firstGap).toBeNull();
+    affordResponse = { ...payload, verdict: { ...payload.verdict, gap: 20000 } };
+    runAffordCheck('token');
+    await waitFor(() => expect(useAffordStore.getState().firstGap).toBe(20000));
+    // The scale came from the same request without cuts.
+    expect(bodies().some((body) => body.cuts.length === 0 && body.start_override)).toBe(true);
+  });
+
+  it('a new check drops a cut post still waiting from the last one', async () => {
+    begin();
+    await loadResult();
+    useAffordStore.getState().setCut('Food & Drinks', 6000);
+    runAffordCheck('token', 150);
+    begin();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(bodies()).toHaveLength(0);
+  });
+
+  it('signing out clears the check', async () => {
+    begin();
+    await loadResult();
+    useAuthStore.getState().clearAuth();
+    expect(useAffordStore.getState().item).toBeNull();
+    expect(useAffordStore.getState().result).toBeNull();
+  });
+
+  it('save up never offers a start at or after its month', async () => {
+    const by = addMonths(thisMonth, 3);
+    affordResponse = {
+      ...payload,
+      start: nextMonth,
+      verdict: { ...payload.verdict, first_fit_month: addMonths(thisMonth, 5) },
+      ladder: {
+        ...payload.ladder,
+        last_option: { ...payload.ladder.last_option, later_start_fits: addMonths(thisMonth, 5) },
+      },
+      save_up: { monthly: 90000, by, months: 3 },
+    };
+    begin({ mode: 'save_up', by });
+    await loadResult();
+    const screen = await renderRoom();
+    expect(screen.getByTestId(`start-${nextMonth}`)).toBeTruthy();
+    expect(screen.getByTestId(`start-${addMonths(thisMonth, 2)}`)).toBeTruthy();
+    expect(screen.queryByTestId(`start-${by}`)).toBeNull();
+    expect(screen.queryByTestId(`start-${addMonths(thisMonth, 5)}`)).toBeNull();
+    expect(screen.queryByTestId('last-option-later')).toBeNull();
+  });
+
+  it('a custom cut must leave something of the month', async () => {
+    begin();
+    await loadResult();
+    const screen = await renderRoom();
+    await fireEvent.press(screen.getByTestId('cut-Shopping-custom'));
+    await fireEvent.changeText(screen.getByTestId('cut-Shopping-custom-input'), '9000');
+    await fireEvent.press(screen.getByTestId('cut-Shopping-custom-apply'));
+    expect(screen.getByTestId('cut-Shopping-custom-error')).toHaveTextContent(
+      'Leave at least ₹100 a month for this.'
+    );
+    expect(useAffordStore.getState().cuts.Shopping).toBeUndefined();
+    await fireEvent.changeText(screen.getByTestId('cut-Shopping-custom-input'), '8900');
+    await fireEvent.press(screen.getByTestId('cut-Shopping-custom-apply'));
+    expect(useAffordStore.getState().cuts.Shopping).toBe(8900);
+  });
+
+  it('a budget spelt differently is the same category, not a second budget', () => {
+    expect(categoryKey('  Food   &  drinks ')).toBe('food & drinks');
+    const steps = planBudgets(
+      [row()],
+      { 'Food & Drinks': 6000 },
+      [budget({ id: 4, category: ' food  &  DRINKS', limit_amount: 20000 })]
+    );
+    expect(steps[0]).toMatchObject({ action: 'lower', limit: 12000 });
   });
 });
 

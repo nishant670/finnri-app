@@ -1,6 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AffordChip, MonthStepper, affordStyles } from '@/components/afford/afford-ui';
@@ -35,7 +42,8 @@ const PAY_OPTIONS: { key: AffordPayMode; label: string; testID: string }[] = [
 ];
 
 /** Grouped as typed: 265000 shows as 2,65,000. */
-const groupedEntry = (raw: string) => (raw ? formatAmountEntry(raw).slice(CURRENCY_SYMBOL.length) : '');
+const groupedEntry = (raw: string) =>
+  raw ? formatAmountEntry(raw).slice(CURRENCY_SYMBOL.length) : '';
 const digitsOnly = (text: string) => text.replace(/[^\d]/g, '');
 
 /**
@@ -75,18 +83,30 @@ export default function PlanPurchaseScreen() {
     router.push('/plan-purchase/month');
   };
 
-  const inputStyle = [styles.input, { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.card }];
+  const inputStyle = [
+    styles.input,
+    { color: colors.text, borderColor: colors.borderStrong, backgroundColor: colors.card },
+  ];
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <SafeAreaView
+      style={[styles.flex, { backgroundColor: colors.background }]}
+      edges={['top', 'left', 'right']}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScreenHeader title="Can I afford it?" onBack={() => router.back()} />
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}>
-          <ThemedText style={[affordStyles.sectionTitle, { color: colors.text }]}>What are you buying?</ThemedText>
-          <View style={affordStyles.chips} accessibilityRole="radiogroup" accessibilityLabel="What it is">
+          <ThemedText style={[affordStyles.sectionTitle, { color: colors.text }]}>
+            What are you buying?
+          </ThemedText>
+          <View
+            style={affordStyles.chips}
+            accessibilityRole="radiogroup"
+            accessibilityLabel="What it is">
             {AFFORD_KINDS.map((kind) => (
               <AffordChip
                 key={kind.kind}
@@ -98,7 +118,10 @@ export default function PlanPurchaseScreen() {
                   haptics.select();
                   const known = AFFORD_KINDS.some((item) => item.name === form.name.trim());
                   // The kind fills the name only while the user has not typed their own.
-                  update({ kind: kind.kind, ...(known || !form.name.trim() ? { name: kind.name } : {}) });
+                  update({
+                    kind: kind.kind,
+                    ...(known || !form.name.trim() ? { name: kind.name } : {}),
+                  });
                 }}
               />
             ))}
@@ -119,10 +142,17 @@ export default function PlanPurchaseScreen() {
           </Field>
 
           <Field label="Price" error={errors.price}>
-            <AmountInput testID="afford-price" label="Price" value={form.price} onChange={(value) => update({ price: value })} />
+            <AmountInput
+              testID="afford-price"
+              label="Price"
+              value={form.price}
+              onChange={(value) => update({ price: value })}
+            />
           </Field>
 
-          <ThemedText style={[affordStyles.sectionTitle, { color: colors.text }]}>How will you pay?</ThemedText>
+          <ThemedText style={[affordStyles.sectionTitle, { color: colors.text }]}>
+            How will you pay?
+          </ThemedText>
           <Segments
             active={form.mode}
             options={PAY_OPTIONS}
@@ -150,7 +180,7 @@ export default function PlanPurchaseScreen() {
                       value={form.emiMonths}
                       onChangeText={(text) => update({ emiMonths: digitsOnly(text).slice(0, 3) })}
                       keyboardType="number-pad"
-                      placeholder="6"
+                      placeholder="Months"
                       placeholderTextColor={colors.muted}
                       selectionColor={colors.accent}
                       style={inputStyle}
@@ -158,6 +188,14 @@ export default function PlanPurchaseScreen() {
                   </Field>
                 </View>
               </View>
+              {/* The EMI total against the price, live: interest shows here. */}
+              {compare ? (
+                <ThemedText
+                  testID="afford-compare"
+                  style={[affordStyles.body, { color: colors.text }]}>
+                  {compare}
+                </ThemedText>
+              ) : null}
               <Field label="Starts" error={errors.start}>
                 <MonthStepper
                   testID="afford-emi-start"
@@ -184,7 +222,10 @@ export default function PlanPurchaseScreen() {
                   label="Later"
                   selected={form.fullMonth !== thisMonth}
                   onPress={() =>
-                    update({ fullMonth: form.fullMonth === thisMonth ? addMonths(thisMonth, 1) : form.fullMonth })
+                    update({
+                      fullMonth:
+                        form.fullMonth === thisMonth ? addMonths(thisMonth, 1) : form.fullMonth,
+                    })
                   }
                 />
               </View>
@@ -233,7 +274,7 @@ export default function PlanPurchaseScreen() {
             </>
           ) : null}
 
-          {compare ? (
+          {form.mode === 'save_up' && compare ? (
             <ThemedText testID="afford-compare" style={[affordStyles.body, { color: colors.text }]}>
               {compare}
             </ThemedText>
@@ -242,7 +283,8 @@ export default function PlanPurchaseScreen() {
             Free. Based on what you logged in the last few months.
           </ThemedText>
         </ScrollView>
-        <View style={[styles.footer, { paddingBottom: bottomInset, borderTopColor: colors.border }]}>
+        <View
+          style={[styles.footer, { paddingBottom: bottomInset, borderTopColor: colors.border }]}>
           <Button testID="afford-check" label="Check my month" onPress={check} />
         </View>
       </KeyboardAvoidingView>
@@ -259,7 +301,9 @@ function Field({ label, error, children }: { label: string; error?: string; chil
       </ThemedText>
       {children}
       {error ? (
-        <ThemedText testID={`afford-error-${label}`} style={[affordStyles.small, { color: colors.negative }]}>
+        <ThemedText
+          testID={`afford-error-${label}`}
+          style={[affordStyles.small, { color: colors.negative }]}>
           {error}
         </ThemedText>
       ) : null}
@@ -280,7 +324,8 @@ function AmountInput({
 }) {
   const { colors } = useThemeTokens();
   return (
-    <View style={[styles.amount, { borderColor: colors.borderStrong, backgroundColor: colors.card }]}>
+    <View
+      style={[styles.amount, { borderColor: colors.borderStrong, backgroundColor: colors.card }]}>
       <ThemedText style={[styles.symbol, { color: colors.muted }]}>{CURRENCY_SYMBOL}</ThemedText>
       <TextInput
         testID={testID}

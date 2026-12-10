@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -56,6 +56,7 @@ export default function PlanPurchasePlanScreen() {
   const [saving, setSaving] = useState(false);
   const [budgetsSet, setBudgetsSet] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     if (!item || !result) {
@@ -96,20 +97,37 @@ export default function PlanPurchasePlanScreen() {
   const start = result.start || pay.start || '';
   const waitsFor = result.ladder.frees_up.filter((free) => start && free.last_month < start);
   const writes = steps.filter((step) => step.action === 'create' || step.action === 'lower');
-  const saveUp = pay.mode === 'save_up' || (pay.mode === 'full' && result.save_up !== null && result.verdict.state === 'short');
+  const saveUp =
+    pay.mode === 'save_up' ||
+    (pay.mode === 'full' && result.save_up !== null && result.verdict.state === 'short');
 
   const setTheseBudgets = async () => {
-    if (!token || saving) return;
+    // A ref, not state: a second tap in the same frame must not plan again.
+    if (!token || inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
     try {
       // Budgets may have changed since this screen opened: plan against today's list.
       const fresh = await fetchBudgets(token);
       const plan = planBudgets(result.ladder.everyday, cuts, fresh);
-      const changed = await commitBudgetSteps(token, plan);
-      setBudgets(fresh);
+      const { changed, failed } = await commitBudgetSteps(token, plan);
+      // What is saved now decides the next try: a lowered budget stays lowered.
+      const after = await fetchBudgets(token).catch(() => fresh);
+      setBudgets(after);
+      if (changed > 0) track('afford_committed', pay.mode);
+      if (failed) {
+        await dialog.alert({
+          title: changed > 0 ? 'Some budgets were set' : 'Not saved',
+          message:
+            changed > 0
+              ? 'Try again for the rest.'
+              : getFriendlyErrorMessage(failed, 'Unable to save these budgets.'),
+          tone: changed > 0 ? 'warning' : 'error',
+        });
+        return;
+      }
       setBudgetsSet(true);
       haptics.saved();
-      track('afford_committed', pay.mode);
       await dialog.alert({
         title: changed === 1 ? 'Budget set' : 'Budgets set',
         message: 'Budget alerts will tell you how the plan is going, month by month.',
@@ -122,12 +140,13 @@ export default function PlanPurchasePlanScreen() {
         tone: 'error',
       });
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   };
 
+  // Opens the form only; afford_committed waits for something to be saved.
   const addEmi = () => {
-    track('afford_committed', pay.mode);
     router.push({
       pathname: '/(tabs)/money',
       params: {
@@ -144,7 +163,14 @@ export default function PlanPurchasePlanScreen() {
 
   const startGoal = async (input: GoalInput) => {
     if (!token) throw new Error('Please sign in again.');
-    const goal = await createGoal(token, input);
+    if (inFlight.current) return;
+    inFlight.current = true;
+    let goal;
+    try {
+      goal = await createGoal(token, input);
+    } finally {
+      inFlight.current = false;
+    }
     haptics.saved();
     track('goal_created');
     track('afford_committed', pay.mode);
@@ -155,18 +181,23 @@ export default function PlanPurchasePlanScreen() {
   const pauseEnds = start ? addMonths(start, months) : '';
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={[styles.flex, { backgroundColor: colors.background }]}
+      edges={['top', 'left', 'right']}>
       <ScreenHeader title="Your plan" subtitle={item.name} onBack={() => router.back()} />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <AffordCard testID="afford-receipt">
-          <ThemedText testID="afford-plan-headline" style={[styles.headline, { color: colors.text }]}>
+          <ThemedText
+            testID="afford-plan-headline"
+            style={[styles.headline, { color: colors.text }]}>
             {planHeadline(item, pay, result)}
           </ThemedText>
           <VerdictChip
             verdict={result.verdict}
             mode={pay.mode}
             cashShortBy={result.cash?.short_by}
-            early={result.baseline.confidence === 'early'} />
+            early={result.baseline.confidence === 'early'}
+          />
 
           <View style={[styles.rule, { borderColor: colors.border }]} />
           <ThemedText style={[styles.label, { color: colors.text }]}>Make room</ThemedText>
@@ -184,7 +215,9 @@ export default function PlanPurchasePlanScreen() {
                   {`${formatMoney(-step.cut)} a month`}
                 </ThemedText>
                 <ThemedText tone="muted" style={affordStyles.small}>
-                  {step.action === 'one_off' ? `(${budgetStepNote(step)})` : `→ ${budgetStepNote(step)}`}
+                  {step.action === 'one_off'
+                    ? `(${budgetStepNote(step)})`
+                    : `→ ${budgetStepNote(step)}`}
                 </ThemedText>
               </View>
             ))
@@ -193,7 +226,10 @@ export default function PlanPurchasePlanScreen() {
           {result.ladder.subscriptions
             .filter((sub) => drops.includes(sub.subscription_id))
             .map((sub) => (
-              <View key={`sub-${sub.subscription_id}`} testID={`plan-drop-${sub.subscription_id}`} style={styles.line}>
+              <View
+                key={`sub-${sub.subscription_id}`}
+                testID={`plan-drop-${sub.subscription_id}`}
+                style={styles.line}>
                 <ThemedText style={[affordStyles.body, styles.lineName, { color: colors.text }]}>
                   {sub.name}
                 </ThemedText>
@@ -212,9 +248,18 @@ export default function PlanPurchasePlanScreen() {
             </ThemedText>
           ) : null}
 
-          {pauses.length > 0 ? (
-            <View testID="afford-plan-paused" style={[styles.amber, { backgroundColor: colors.warningSurface, borderColor: colors.warningBorder }]}>
-              <MaterialCommunityIcons name="shield-alert-outline" size={16} color={colors.warning} />
+          {pauses.length > 0 && result.ladder.last_option.needed ? (
+            <View
+              testID="afford-plan-paused"
+              style={[
+                styles.amber,
+                { backgroundColor: colors.warningSurface, borderColor: colors.warningBorder },
+              ]}>
+              <MaterialCommunityIcons
+                name="shield-alert-outline"
+                size={16}
+                color={colors.warning}
+              />
               <ThemedText style={[affordStyles.small, styles.flex, { color: colors.text }]}>
                 {`Investing paused for ${months} month${months === 1 ? '' : 's'}${
                   pauseEnds ? ` · back on from ${monthLabel(pauseEnds)}` : ''
@@ -224,7 +269,9 @@ export default function PlanPurchasePlanScreen() {
           ) : (
             <View style={affordStyles.row}>
               <MaterialCommunityIcons name="check" size={16} color={colors.positive} />
-              <ThemedText style={[affordStyles.body, { color: colors.text }]}>Investments: untouched</ThemedText>
+              <ThemedText style={[affordStyles.body, { color: colors.text }]}>
+                Investments: untouched
+              </ThemedText>
             </View>
           )}
         </AffordCard>
@@ -252,10 +299,20 @@ export default function PlanPurchasePlanScreen() {
           </View>
         ) : null}
         {pay.mode === 'emi' ? (
-          <Button testID="afford-add-emi" label="Add the EMI" icon="calendar-plus" onPress={addEmi} />
+          <Button
+            testID="afford-add-emi"
+            label="Add the EMI"
+            icon="calendar-plus"
+            onPress={addEmi}
+          />
         ) : null}
         {saveUp ? (
-          <Button testID="afford-start-goal" label="Start a goal" icon="piggy-bank-outline" onPress={() => setGoalOpen(true)} />
+          <Button
+            testID="afford-start-goal"
+            label="Start a goal"
+            icon="piggy-bank-outline"
+            onPress={() => setGoalOpen(true)}
+          />
         ) : null}
       </View>
 
@@ -277,7 +334,19 @@ const styles = StyleSheet.create({
   label: { fontSize: 13, lineHeight: 18, fontWeight: '700', textTransform: 'uppercase' },
   line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8 },
   lineName: { flexGrow: 1 },
-  amber: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 10, borderWidth: 1 },
+  amber: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
   center: { justifyContent: 'center' },
-  footer: { paddingHorizontal: 20, paddingTop: 12, gap: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  footer: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
 });

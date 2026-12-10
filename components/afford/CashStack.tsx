@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { withAlpha } from '@/constants/theme';
@@ -49,7 +54,13 @@ export function CashStack({
             styles.priceLine,
             { bottom: priceAt, borderColor: short ? colors.negative : colors.text },
           ]}>
-          <ThemedText style={[affordStyles.small, affordStyles.bold, styles.priceLabel, { color: colors.text, backgroundColor: colors.card }]}>
+          <ThemedText
+            style={[
+              affordStyles.small,
+              affordStyles.bold,
+              styles.priceLabel,
+              { color: colors.text, backgroundColor: colors.card },
+            ]}>
             {`Price ${formatMoney(price)}`}
           </ThemedText>
         </View>
@@ -80,11 +91,15 @@ function CashBlock({
       shown.value = height;
       return;
     }
-    shown.value = withDelay(index * motion.duration('instant'), withTiming(height, motion.enter('base')));
+    shown.value = withDelay(
+      index * motion.duration('instant'),
+      withTiming(height, motion.enter('base'))
+    );
   }, [height, index, motion, shown]);
   const style = useAnimatedStyle(() => ({ height: shown.value }));
   return (
-    <Animated.View style={[styles.block, { backgroundColor: color, borderColor: colors.card }, style]}>
+    <Animated.View
+      style={[styles.block, { backgroundColor: color, borderColor: colors.card }, style]}>
       {height > 18 ? (
         <ThemedText numberOfLines={1} style={[affordStyles.small, { color: colors.text }]}>
           {label}

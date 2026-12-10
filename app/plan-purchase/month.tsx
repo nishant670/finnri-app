@@ -81,7 +81,9 @@ export default function PlanPurchaseMonthScreen() {
   const noIncome = result?.baseline.income_source === 'none';
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={[styles.flex, { backgroundColor: colors.background }]}
+      edges={['top', 'left', 'right']}>
       <ScreenHeader title="Can I afford it?" subtitle={item.name} onBack={() => router.back()} />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {!result && loading ? (
@@ -153,7 +155,9 @@ export default function PlanPurchaseMonthScreen() {
                 </ThemedText>
               ) : null}
               {isFull && short && result.save_up ? (
-                <ThemedText testID="afford-save-suggestion" style={[affordStyles.body, { color: colors.text }]}>
+                <ThemedText
+                  testID="afford-save-suggestion"
+                  style={[affordStyles.body, { color: colors.text }]}>
                   {`Save ${formatMoney(result.save_up.monthly)} a month for ${result.save_up.months} month${
                     result.save_up.months === 1 ? '' : 's'
                   }`}
@@ -187,18 +191,29 @@ export default function PlanPurchaseMonthScreen() {
               </ThemedText>
             ) : null}
             {error ? (
-              <ThemedText style={[affordStyles.small, { color: colors.negative }]}>{error}</ThemedText>
+              <ThemedText style={[affordStyles.small, { color: colors.negative }]}>
+                {error}
+              </ThemedText>
             ) : null}
           </>
         ) : null}
       </ScrollView>
 
       {result ? (
-        <View style={[styles.footer, { paddingBottom: bottomInset, borderTopColor: colors.border }]}>
+        <View
+          style={[styles.footer, { paddingBottom: bottomInset, borderTopColor: colors.border }]}>
           {result.verdict.state === 'fits' ? (
-            <Button testID="afford-to-plan" label="See my plan" onPress={() => router.push('/plan-purchase/plan')} />
+            <Button
+              testID="afford-to-plan"
+              label="See my plan"
+              onPress={() => router.push('/plan-purchase/plan')}
+            />
           ) : (
-            <Button testID="afford-make-room" label="Make room" onPress={() => router.push('/plan-purchase/room')} />
+            <Button
+              testID="afford-make-room"
+              label="Make room"
+              onPress={() => router.push('/plan-purchase/room')}
+            />
           )}
         </View>
       ) : null}
@@ -230,6 +245,13 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 14 },
   baseline: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   underline: { textDecorationLine: 'underline' },
-  input: { flex: 1, height: 40, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 15 },
+  input: {
+    flex: 1,
+    height: 40,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 15,
+  },
   footer: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
 });

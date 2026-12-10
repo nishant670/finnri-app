@@ -68,7 +68,9 @@ export function DataSheet({
   return (
     <PickerSheet visible={visible} title="Based on what you logged" onClose={onClose} avoidKeyboard>
       <View style={styles.body}>
-        <ThemedText style={[affordStyles.sectionTitle, { color: colors.text }]}>Months used</ThemedText>
+        <ThemedText style={[affordStyles.sectionTitle, { color: colors.text }]}>
+          Months used
+        </ThemedText>
         {months.map((item) => (
           <View key={item.month} style={styles.row}>
             <View style={styles.rowText}>
@@ -149,5 +151,12 @@ const styles = StyleSheet.create({
   body: { gap: 12, paddingBottom: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   rowText: { flex: 1, gap: 2 },
-  input: { flex: 1, height: 40, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 15 },
+  input: {
+    flex: 1,
+    height: 40,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 15,
+  },
 });

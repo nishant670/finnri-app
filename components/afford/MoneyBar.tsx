@@ -58,7 +58,12 @@ export function MoneyBar({
       color: withAlpha(colors.text, 0.12),
       icon: 'shield-outline',
     },
-    { key: 'everyday', label: 'Everyday', amount: month.everyday, color: withAlpha(colors.text, 0.25) },
+    {
+      key: 'everyday',
+      label: 'Everyday',
+      amount: month.everyday,
+      color: withAlpha(colors.text, 0.25),
+    },
   ];
   const committed = segments.reduce((sum, segment) => sum + Math.max(0, segment.amount), 0);
   const base = Math.max(month.income, committed + Math.max(0, month.left), 1);
@@ -85,7 +90,11 @@ export function MoneyBar({
         <View
           style={[
             styles.bar,
-            { width: barWidth || `${BAR_SHARE * 100}%`, borderColor: colors.borderStrong, backgroundColor: colors.track },
+            {
+              width: barWidth || `${BAR_SHARE * 100}%`,
+              borderColor: colors.borderStrong,
+              backgroundColor: colors.track,
+            },
           ]}>
           {width > 0
             ? segments.map((segment, index) => (
@@ -101,7 +110,10 @@ export function MoneyBar({
           {width > 0 && month.left > 0 ? (
             <View
               testID="money-bar-left-glow"
-              style={[styles.leftGlow, { width: px(month.left), backgroundColor: withAlpha(colors.positive, 0.22) }]}
+              style={[
+                styles.leftGlow,
+                { width: px(month.left), backgroundColor: withAlpha(colors.positive, 0.22) },
+              ]}
             />
           ) : null}
         </View>
@@ -121,7 +133,12 @@ export function MoneyBar({
           .filter((segment) => segment.amount > 0)
           .map((segment) => (
             <View key={segment.key} style={styles.legendItem}>
-              <View style={[styles.dot, { backgroundColor: segment.color, borderColor: colors.borderStrong }]} />
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: segment.color, borderColor: colors.borderStrong },
+                ]}
+              />
               <ThemedText tone="muted" style={affordStyles.small}>
                 {segment.label}
               </ThemedText>
@@ -168,7 +185,11 @@ function BarSegment({
   return (
     <Animated.View style={[styles.segment, { backgroundColor: color }, style]}>
       {icon && width > 24 ? (
-        <MaterialCommunityIcons name={icon as never} size={14} color={withAlpha(colors.text, 0.6)} />
+        <MaterialCommunityIcons
+          name={icon as never}
+          size={14}
+          color={withAlpha(colors.text, 0.6)}
+        />
       ) : null}
     </Animated.View>
   );
@@ -228,13 +249,23 @@ function PurchaseBlock({
       testID="money-bar-purchase"
       pointerEvents="none"
       style={[styles.purchase, { left }, style]}>
-      <View style={[styles.purchasePart, { width: Math.max(inside, 2), backgroundColor: colors.accent }]}>
-        {inside > 24 ? <MaterialCommunityIcons name={icon} size={16} color={colors.onAccent} /> : null}
+      <View
+        style={[
+          styles.purchasePart,
+          { width: Math.max(inside, 2), backgroundColor: colors.accent },
+        ]}>
+        {inside > 24 ? (
+          <MaterialCommunityIcons name={icon} size={16} color={colors.onAccent} />
+        ) : null}
       </View>
       {overflow > 0 ? (
         <View
           testID="money-bar-overflow"
-          style={[styles.purchasePart, styles.overflow, { width: overflow, backgroundColor: colors.negative }]}
+          style={[
+            styles.purchasePart,
+            styles.overflow,
+            { width: overflow, backgroundColor: colors.negative },
+          ]}
         />
       ) : null}
     </Animated.View>

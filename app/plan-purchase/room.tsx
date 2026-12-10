@@ -17,7 +17,7 @@ import { CUT_DEBOUNCE_MS, runAffordCheck, useAffordStore } from '@/hooks/use-aff
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { planMonths, sortEveryday } from '@/lib/afford';
+import { addMonths, monthOf, planMonths, sortEveryday } from '@/lib/afford';
 import { track } from '@/lib/analytics';
 import { haptics } from '@/lib/haptics';
 import { formatMoney } from '@/lib/money';
@@ -51,7 +51,17 @@ export default function PlanPurchaseRoomScreen() {
   if (!item || !pay || !result) return null;
 
   const months = planMonths(pay, result);
-  const firstStart = pay.start ?? result.start;
+  // Anchored to what screen A asked for (save up sends no start: next month),
+  // never to the answer's start, which moves with every tap.
+  const firstStart = pay.start ?? addMonths(monthOf(new Date()), 1);
+  // Saving up by a month: starting at or after it leaves nothing to save in.
+  const lastStart = pay.mode === 'save_up' && pay.by ? addMonths(pay.by, -1) : null;
+  const withinPlan = (month: string | null) =>
+    month && (!lastStart || month <= lastStart) ? month : null;
+  const lastOption = {
+    ...result.ladder.last_option,
+    later_start_fits: withinPlan(result.ladder.last_option.later_start_fits),
+  };
 
   const cut = (category: string, amount: number) => {
     setCut(category, amount);
@@ -72,7 +82,9 @@ export default function PlanPurchaseRoomScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={[styles.flex, { backgroundColor: colors.background }]}
+      edges={['top', 'left', 'right']}>
       <ScreenHeader title="Make room" subtitle={item.name} onBack={() => router.back()} />
       <RevealScrollView
         stickyHeaderIndices={[0]}
@@ -87,7 +99,9 @@ export default function PlanPurchaseRoomScreen() {
             savingMonthly={result.save_up?.monthly}
           />
           {error ? (
-            <ThemedText style={[affordStyles.small, { color: colors.negative }]}>{error}</ThemedText>
+            <ThemedText style={[affordStyles.small, { color: colors.negative }]}>
+              {error}
+            </ThemedText>
           ) : null}
         </View>
 
@@ -108,13 +122,17 @@ export default function PlanPurchaseRoomScreen() {
           )}
           {result.ladder.subscriptions.length > 0 ? (
             <AffordCard testID="afford-subscriptions">
-              <ThemedText style={[styles.cardTitle, { color: colors.text }]}>Drop a subscription</ThemedText>
+              <ThemedText style={[styles.cardTitle, { color: colors.text }]}>
+                Drop a subscription
+              </ThemedText>
               {result.ladder.subscriptions.map((sub) => {
                 const dropped = drops.includes(sub.subscription_id);
                 return (
                   <View key={sub.subscription_id} style={[styles.line, styles.subRow]}>
                     <View style={styles.flex}>
-                      <ThemedText style={[affordStyles.body, { color: colors.text }]}>{sub.name}</ThemedText>
+                      <ThemedText style={[affordStyles.body, { color: colors.text }]}>
+                        {sub.name}
+                      </ThemedText>
                       <ThemedText tone="muted" style={affordStyles.small}>
                         {`${formatMoney(sub.amount)} a month`}
                       </ThemedText>
@@ -141,14 +159,15 @@ export default function PlanPurchaseRoomScreen() {
             freesUp={result.ladder.frees_up}
             start={result.start}
             firstStart={firstStart}
-            firstFit={result.verdict.first_fit_month}
+            lastStart={lastStart}
+            firstFit={withinPlan(result.verdict.first_fit_month)}
             onPickStart={moveStart}
           />
         </Step>
 
         <Step number={3} title="Last option">
           <LastOptionCard
-            lastOption={result.ladder.last_option}
+            lastOption={lastOption}
             pauses={pauses}
             months={months}
             onPause={(pause, on) => {
@@ -186,7 +205,11 @@ export default function PlanPurchaseRoomScreen() {
         </ThemedText>
       </RevealScrollView>
       <View style={[styles.footer, { paddingBottom: bottomInset, borderTopColor: colors.border }]}>
-        <Button testID="afford-room-to-plan" label="See my plan" onPress={() => router.push('/plan-purchase/plan')} />
+        <Button
+          testID="afford-room-to-plan"
+          label="See my plan"
+          onPress={() => router.push('/plan-purchase/plan')}
+        />
       </View>
     </SafeAreaView>
   );
@@ -202,7 +225,9 @@ function Step({ number, title, children }: { number: number; title: string; chil
             {String(number)}
           </ThemedText>
         </View>
-        <ThemedText accessibilityRole="header" style={[affordStyles.sectionTitle, { color: colors.text }]}>
+        <ThemedText
+          accessibilityRole="header"
+          style={[affordStyles.sectionTitle, { color: colors.text }]}>
           {title}
         </ThemedText>
       </View>

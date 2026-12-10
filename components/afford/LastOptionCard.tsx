@@ -90,7 +90,9 @@ export function LastOptionCard({
 
       {lastOption.later_start_fits && !showList ? (
         <View style={styles.later}>
-          <ThemedText testID="last-option-later-line" style={[affordStyles.body, { color: colors.text }]}>
+          <ThemedText
+            testID="last-option-later-line"
+            style={[affordStyles.body, { color: colors.text }]}>
             {`Starting in ${monthLabel(lastOption.later_start_fits)} would close it without this.`}
           </ThemedText>
           <Button
@@ -110,7 +112,9 @@ export function LastOptionCard({
             return (
               <View key={`${item.kind}-${item.subscription_id ?? item.name}`} style={styles.item}>
                 <View style={styles.itemText}>
-                  <ThemedText style={[affordStyles.body, { color: colors.text }]}>{item.name}</ThemedText>
+                  <ThemedText style={[affordStyles.body, { color: colors.text }]}>
+                    {item.name}
+                  </ThemedText>
                   <ThemedText tone="muted" style={affordStyles.small}>
                     {`${formatMoney(item.amount)} a month`}
                   </ThemedText>

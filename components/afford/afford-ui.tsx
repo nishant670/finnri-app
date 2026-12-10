@@ -1,7 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { CountUpMoney } from '@/components/ui/CountUpMoney';
@@ -195,7 +200,19 @@ export function MonthStepper({
   const { colors } = useThemeTokens();
   const canGoBack = value > min;
   return (
-    <View style={styles.stepper} accessibilityLabel={label}>
+    <View
+      style={styles.stepper}
+      // One adjustable control for a screen reader: swipe up or down to move a month.
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ text: monthLabel(value, new Date(), true) }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'increment') onChange(addMonths(value, 1));
+        if (event.nativeEvent.actionName === 'decrement' && canGoBack)
+          onChange(addMonths(value, -1));
+      }}>
       <PressableView
         testID={`${testID}-previous`}
         accessibilityRole="button"
@@ -205,7 +222,11 @@ export function MonthStepper({
         hitSlop={8}
         onPress={() => onChange(addMonths(value, -1))}
         pressedStyle={styles.pressed}
-        style={[styles.stepButton, { borderColor: colors.borderStrong }, canGoBack ? null : styles.disabled]}>
+        style={[
+          styles.stepButton,
+          { borderColor: colors.borderStrong },
+          canGoBack ? null : styles.disabled,
+        ]}>
         <MaterialCommunityIcons name="chevron-left" size={20} color={colors.text} />
       </PressableView>
       <ThemedText testID={testID} style={[styles.stepLabel, { color: colors.text }]}>

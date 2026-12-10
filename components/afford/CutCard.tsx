@@ -9,7 +9,14 @@ import { useScrollReveal } from '@/components/ui/RevealScrollView';
 import { withAlpha } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { cutEvidence, cutOptions, readAmountInput, type AffordEveryday } from '@/lib/afford';
+import {
+  cutEvidence,
+  cutOptions,
+  maxCustomCut,
+  MIN_LEFT_AFTER_CUT,
+  readAmountInput,
+  type AffordEveryday,
+} from '@/lib/afford';
 import { categoryTile, categoryVisual } from '@/lib/categories';
 import { haptics } from '@/lib/haptics';
 import { formatMoney } from '@/lib/money';
@@ -42,6 +49,7 @@ export function CutCard({
   const matched = options.find((option) => option.amount === cut);
   const [customOpen, setCustomOpen] = useState(false);
   const [custom, setCustom] = useState('');
+  const [customError, setCustomError] = useState<string | null>(null);
   const [coin, setCoin] = useState(0);
   const evidence = cutEvidence(row);
   const shaded = row.usual > 0 ? Math.min(1, (cut || row.suggested) / row.usual) : 0;
@@ -57,8 +65,14 @@ export function CutCard({
   const applyCustom = () => {
     const value = readAmountInput(custom);
     if (!value || value <= 0) return;
+    // A cut of the whole usual would make a ₹0 budget: leave a little.
+    if (value > maxCustomCut(row)) {
+      setCustomError(`Leave at least ${formatMoney(MIN_LEFT_AFTER_CUT)} a month for this.`);
+      return;
+    }
+    setCustomError(null);
     setCustomOpen(false);
-    choose(Math.min(value, row.usual));
+    choose(value);
   };
 
   return (
@@ -79,7 +93,9 @@ export function CutCard({
           </ThemedText>
         </View>
         {cut > 0 ? (
-          <ThemedText testID={`cut-amount-${row.category}`} style={[styles.cut, { color: colors.positive }]}>
+          <ThemedText
+            testID={`cut-amount-${row.category}`}
+            style={[styles.cut, { color: colors.positive }]}>
             {formatMoney(-cut)}
           </ThemedText>
         ) : null}
@@ -133,7 +149,10 @@ export function CutCard({
             testID={`cut-${row.category}-custom-input`}
             accessibilityLabel={`Custom cut for ${row.category}`}
             value={custom}
-            onChangeText={setCustom}
+            onChangeText={(text) => {
+              setCustom(text);
+              setCustomError(null);
+            }}
             keyboardType="number-pad"
             placeholder="Amount a month"
             placeholderTextColor={colors.muted}
@@ -149,6 +168,13 @@ export function CutCard({
             onPress={applyCustom}
           />
         </View>
+      ) : null}
+      {customOpen && customError ? (
+        <ThemedText
+          testID={`cut-${row.category}-custom-error`}
+          style={[affordStyles.small, { color: colors.negative }]}>
+          {customError}
+        </ThemedText>
       ) : null}
     </View>
   );
@@ -168,7 +194,9 @@ function CoinPop() {
   }));
   if (motion.reduced) return null;
   return (
-    <Animated.View pointerEvents="none" style={[styles.coin, { backgroundColor: colors.positive }, style]}>
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.coin, { backgroundColor: colors.positive }, style]}>
       <MaterialCommunityIcons name="currency-inr" size={10} color={colors.card} />
     </Animated.View>
   );
@@ -180,9 +208,22 @@ const styles = StyleSheet.create({
   titleBlock: { flex: 1, gap: 2 },
   title: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   cut: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
-  track: { height: 10, borderRadius: 5, overflow: 'hidden', flexDirection: 'row', justifyContent: 'flex-end' },
+  track: {
+    height: 10,
+    borderRadius: 5,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
   shade: { height: '100%' },
-  input: { flex: 1, height: 40, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 15 },
+  input: {
+    flex: 1,
+    height: 40,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 15,
+  },
   coin: {
     position: 'absolute',
     right: 0,

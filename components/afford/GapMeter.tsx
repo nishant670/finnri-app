@@ -74,13 +74,22 @@ export function GapMeter({
         color={hue}
       />
       {short ? (
-        <View style={styles.textRow}>
-          <ThemedText style={[styles.text, { color: hue }]}>Short </ThemedText>
+        <ThemedText
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={[styles.text, styles.shrink, { color: hue }]}>
+          {'Short '}
           <GapAmount amount={verdict.gap} color={hue} />
-          <ThemedText style={[styles.text, { color: hue }]}> a month</ThemedText>
-        </View>
+          {' a month'}
+        </ThemedText>
       ) : (
-        <ThemedText testID="gap-meter-amount" style={[styles.text, { color: hue }]}>
+        <ThemedText
+          testID="gap-meter-amount"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={[styles.text, styles.shrink, { color: hue }]}>
           {savingFits
             ? `Saving ${formatMoney(savingMonthly ?? 0)} a month fits`
             : verdict.state === 'tight'
@@ -126,7 +135,11 @@ function Coin({ angle, color }: { angle: number; color: string }) {
       { translateY: Math.sin(angle) * BURST * out.value },
     ],
   }));
-  return <Animated.View style={[styles.coin, { backgroundColor: color, borderColor: withAlpha(color, 0.5) }, style]} />;
+  return (
+    <Animated.View
+      style={[styles.coin, { backgroundColor: color, borderColor: withAlpha(color, 0.5) }, style]}
+    />
+  );
 }
 
 const styles = StyleSheet.create({
@@ -141,7 +154,7 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
   fill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 22 },
-  textRow: { flexDirection: 'row', alignItems: 'center' },
+  shrink: { flexShrink: 1 },
   text: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
   burst: {
     position: 'absolute',

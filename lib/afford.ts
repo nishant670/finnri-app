@@ -410,7 +410,7 @@ export const defaultAffordForm = (today = new Date()): AffordForm => ({
   price: '',
   mode: 'emi',
   emiMonthly: '',
-  emiMonths: '',
+  emiMonths: '6',
   emiStart: addMonths(monthOf(today), 1),
   fullMonth: monthOf(today),
   saveHow: 'by',
@@ -656,7 +656,22 @@ export type BudgetStep =
     }
   | { action: 'one_off'; category: string; cut: number };
 
-const sameCategory = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/**
+ * A category as the server keys it (`leakCategoryKey` /
+ * `normalizeRecurringKeyPart`): lower case, trimmed, inner spaces folded,
+ * so "Food  & drinks" and "food & Drinks" are one budget, not two.
+ */
+export const categoryKey = (category: string) =>
+  category.trim().toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+
+const sameCategory = (a: string, b: string) => categoryKey(a) === categoryKey(b);
+
+/** A custom cut leaves at least this much of a category's month (a one-off may go whole). */
+export const MIN_LEFT_AFTER_CUT = 100;
+
+/** The most a custom cut may take from a category. */
+export const maxCustomCut = (row: Pick<AffordEveryday, 'usual' | 'one_off'>) =>
+  row.one_off ? Math.round(row.usual) : Math.max(0, Math.round(row.usual) - MIN_LEFT_AFTER_CUT);
 
 /**
  * What "Set these budgets" will do, per cut: a new monthly budget at usual −
@@ -672,6 +687,12 @@ export const planBudgets = (
 ): BudgetStep[] =>
   everyday
     .filter((row) => (cuts[row.category] ?? 0) > 0)
+    // One budget per category key, even if two rows spell it differently.
+    .filter(
+      (row, index, rows) =>
+        rows.findIndex((other) => categoryKey(other.category) === categoryKey(row.category)) ===
+        index
+    )
     .map((row): BudgetStep => {
       const cut = Math.round(cuts[row.category]);
       const limit = Math.round(row.usual - cut);
@@ -690,30 +711,40 @@ export const planBudgets = (
         : { action: 'keep', category: row.category, cut, limit, budget, pledged };
     });
 
-/** Writes the steps; returns how many budgets changed. */
-export const commitBudgetSteps = async (token: string, steps: BudgetStep[]) => {
+/**
+ * Writes the steps in order and stops at the first failure. Returns how
+ * many budgets changed and the failure, so a partial save can say so.
+ */
+export const commitBudgetSteps = async (
+  token: string,
+  steps: BudgetStep[]
+): Promise<{ changed: number; failed: unknown }> => {
   let changed = 0;
-  for (const step of steps) {
-    if (step.action === 'create') {
-      await createBudget(token, {
-        name: step.category,
-        category: step.category,
-        limit_amount: step.limit,
-      });
-      changed += 1;
-    } else if (step.action === 'lower') {
-      // Same name and category; pledged budgets never reach here.
-      await updateBudget(token, step.budget.id, {
-        name: step.budget.name,
-        category: step.budget.category,
-        limit_amount: step.limit,
-        alert_threshold_percent: step.budget.alert_threshold_percent,
-        active: step.budget.active,
-      });
-      changed += 1;
+  try {
+    for (const step of steps) {
+      if (step.action === 'create') {
+        await createBudget(token, {
+          name: step.category,
+          category: step.category,
+          limit_amount: step.limit,
+        });
+        changed += 1;
+      } else if (step.action === 'lower') {
+        // Same name and category; pledged budgets never reach here.
+        await updateBudget(token, step.budget.id, {
+          name: step.budget.name,
+          category: step.budget.category,
+          limit_amount: step.limit,
+          alert_threshold_percent: step.budget.alert_threshold_percent,
+          active: step.budget.active,
+        });
+        changed += 1;
+      }
     }
+  } catch (err) {
+    return { changed, failed: err };
   }
-  return changed;
+  return { changed, failed: null };
 };
 
 /** The receipt's right-hand words for a step. */

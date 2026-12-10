@@ -1,7 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { withAlpha } from '@/constants/theme';
@@ -26,6 +31,7 @@ export function RoomTimeline({
   freesUp,
   start,
   firstStart,
+  lastStart = null,
   firstFit,
   onPickStart,
 }: {
@@ -35,17 +41,25 @@ export function RoomTimeline({
   start: string;
   /** The month screen A asked for: the earliest choice. */
   firstStart: string;
+  /** The latest start allowed (save up: the month before `by`); none for the rest. */
+  lastStart?: string | null;
   firstFit: string | null;
   onPickStart: (month: string) => void;
 }) {
   const { colors } = useThemeTokens();
   const top = Math.max(1, ...timeline.map((month) => Math.max(month.room, month.need)));
-  const choices = Array.from({ length: START_CHOICES }, (_, index) => addMonths(firstStart, index));
-  if (firstFit && !choices.includes(firstFit)) choices.push(firstFit);
+  const allowed = (month: string) => !lastStart || month <= lastStart;
+  const choices = Array.from({ length: START_CHOICES }, (_, index) =>
+    addMonths(firstStart, index)
+  ).filter(allowed);
+  if (firstFit && allowed(firstFit) && !choices.includes(firstFit)) choices.push(firstFit);
 
   return (
     <View style={styles.wrap} testID="room-timeline">
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.columns}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.columns}>
         {timeline.map((month, index) => (
           <Column key={month.month} month={month} top={top} index={index} />
         ))}
@@ -55,7 +69,11 @@ export function RoomTimeline({
         <View style={styles.markers}>
           {freesUp.map((item) => (
             <View key={`${item.name}-${item.last_month}`} style={affordStyles.row}>
-              <MaterialCommunityIcons name="lock-open-variant-outline" size={16} color={colors.positive} />
+              <MaterialCommunityIcons
+                name="lock-open-variant-outline"
+                size={16}
+                color={colors.positive}
+              />
               <ThemedText style={[affordStyles.small, { color: colors.text }]}>
                 {`${item.name} ends ${monthLabel(item.last_month)} · +${formatMoney(item.amount)} from ${monthLabel(addMonths(item.last_month, 1))}`}
               </ThemedText>
@@ -64,21 +82,28 @@ export function RoomTimeline({
         </View>
       ) : null}
 
-      <ThemedText tone="muted" style={affordStyles.small}>
-        Start in
-      </ThemedText>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        {choices.map((month) => (
-          <AffordChip
-            key={month}
-            testID={`start-${month}`}
-            label={month === firstFit ? `${monthLabel(month)} · fits` : monthLabel(month)}
-            icon={month === firstFit ? 'check' : undefined}
-            selected={month === start}
-            onPress={() => onPickStart(month)}
-          />
-        ))}
-      </ScrollView>
+      {choices.length > 1 ? (
+        <ThemedText tone="muted" style={affordStyles.small}>
+          Start in
+        </ThemedText>
+      ) : null}
+      {choices.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chips}>
+          {choices.map((month) => (
+            <AffordChip
+              key={month}
+              testID={`start-${month}`}
+              label={month === firstFit ? `${monthLabel(month)} · fits` : monthLabel(month)}
+              icon={month === firstFit ? 'check' : undefined}
+              selected={month === start}
+              onPress={() => onPickStart(month)}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
     </View>
   );
 }
@@ -108,17 +133,33 @@ function Column({ month, top, index }: { month: AffordTimelineMonth; top: number
   const hue = month.fits ? colors.positive : colors.negative;
 
   return (
-    <View testID={`room-column-${month.month}`} style={styles.column} accessibilityLabel={`${monthLabel(month.month)}: room ${formatMoney(month.room)}, ${month.fits ? 'fits' : 'short'}`}>
+    <View
+      testID={`room-column-${month.month}`}
+      style={styles.column}
+      accessible
+      accessibilityLabel={`${monthLabel(month.month)}: room ${formatMoney(month.room)}, ${month.fits ? 'fits' : 'short'}`}>
       <View style={styles.columnArea}>
-        <Animated.View style={[styles.columnBar, { backgroundColor: withAlpha(hue, 0.3), borderColor: hue }, style]} />
+        <Animated.View
+          style={[
+            styles.columnBar,
+            { backgroundColor: withAlpha(hue, 0.3), borderColor: hue },
+            style,
+          ]}
+        />
         <View style={[styles.needTick, { bottom: needAt, backgroundColor: colors.accent }]} />
       </View>
       {unlocked ? (
-        <MaterialCommunityIcons name="lock-open-variant-outline" size={14} color={colors.positive} />
+        <MaterialCommunityIcons
+          name="lock-open-variant-outline"
+          size={14}
+          color={colors.positive}
+        />
       ) : (
         <View style={styles.iconSpace} />
       )}
-      <ThemedText style={[affordStyles.small, { color: colors.text }]}>{monthLabel(month.month)}</ThemedText>
+      <ThemedText style={[affordStyles.small, { color: colors.text }]}>
+        {monthLabel(month.month)}
+      </ThemedText>
       <ThemedText tone="muted" style={styles.tiny}>
         {formatMoneyCompact(month.room)}
       </ThemedText>

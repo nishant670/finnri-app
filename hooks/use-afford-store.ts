@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import {
   cutsToRequest,
   fetchAfford,
+  pauseFor,
   pauseKey,
   type AffordBaselineInput,
   type AffordItem,
@@ -11,7 +12,7 @@ import {
   type AffordRequest,
   type AffordResult,
 } from '@/lib/afford';
-import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { ApiError, getFriendlyErrorMessage } from '@/lib/api-error';
 
 /**
  * One purchase check, shared by the four screens of `app/plan-purchase/`.
@@ -30,7 +31,11 @@ type AffordState = {
   startOverride: string | null;
   baseline: AffordBaselineInput;
   result: AffordResult | null;
-  /** The verdict before any cut, for the gap meter's scale. */
+  /**
+   * The gap with no cuts and no pauses, for the gap meter's scale. Cleared
+   * when the start month or the baseline changes, since the gap they give
+   * is a different one.
+   */
   firstGap: number | null;
   loading: boolean;
   error: string | null;
@@ -63,9 +68,28 @@ const blank = {
   error: null,
 };
 
+let timer: ReturnType<typeof setTimeout> | null = null;
+let sequence = 0;
+/** Moves on a new check or a sign-out, never on a re-post. */
+let epoch = 0;
+/** The start month of the last request the server accepted. */
+let acceptedStart: string | null = null;
+
+/** Nothing in flight may land after a new check or a sign-out. */
+const dropPending = () => {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  sequence += 1;
+  epoch += 1;
+  acceptedStart = null;
+};
+
 export const useAffordStore = create<AffordState>((set) => ({
   ...blank,
-  begin: (item, pay) => set({ ...blank, baseline: emptyBaseline(), item, pay }),
+  begin: (item, pay) => {
+    dropPending();
+    set({ ...blank, baseline: emptyBaseline(), item, pay });
+  },
   setCut: (category, amount) =>
     set((state) => {
       const cuts = { ...state.cuts };
@@ -78,20 +102,30 @@ export const useAffordStore = create<AffordState>((set) => ({
       const rest = state.drops.filter((id) => id !== subscriptionId);
       return { drops: on ? [...rest, subscriptionId] : rest };
     }),
-  setStartOverride: (startOverride) => set({ startOverride }),
+  setStartOverride: (startOverride) => set({ startOverride, firstGap: null }),
   setPause: (pause, on) =>
     set((state) => {
       const key = pauseKey(pause);
       const rest = state.pauses.filter((item) => pauseKey(item) !== key);
       return { pauses: on ? [...rest, pause] : rest };
     }),
-  setBaseline: (patch) => set((state) => ({ baseline: { ...state.baseline, ...patch } })),
-  reset: () => set({ ...blank, baseline: emptyBaseline() }),
+  setBaseline: (patch) =>
+    set((state) => ({ baseline: { ...state.baseline, ...patch }, firstGap: null })),
+  reset: () => {
+    dropPending();
+    set({ ...blank, baseline: emptyBaseline() });
+  },
 }));
+
+/** Clears the check; signing out or switching account calls it. */
+export const resetAffordCheck = () => useAffordStore.getState().reset();
 
 /** The request the current state makes; null before screen A is done. */
 export const affordRequestFrom = (
-  state: Pick<AffordState, 'item' | 'pay' | 'cuts' | 'drops' | 'pauses' | 'startOverride' | 'baseline'>
+  state: Pick<
+    AffordState,
+    'item' | 'pay' | 'cuts' | 'drops' | 'pauses' | 'startOverride' | 'baseline'
+  >
 ): AffordRequest | null => {
   if (!state.item || !state.pay) return null;
   return {
@@ -104,8 +138,19 @@ export const affordRequestFrom = (
   };
 };
 
-let timer: ReturnType<typeof setTimeout> | null = null;
-let sequence = 0;
+/**
+ * The pauses an answer still allows. A pause is the last option only while
+ * the plan is still short after cuts (A4): once it is not, every pause goes,
+ * and a pause for something no longer offered goes too (the server refuses
+ * a pause that names nothing pausable).
+ */
+export const pausesStillOffered = (pauses: AffordPause[], result: AffordResult) => {
+  if (!result.ladder.last_option.needed) return [];
+  const offered = new Set(
+    result.ladder.last_option.items.map((item) => pauseKey(pauseFor(item, 1)))
+  );
+  return pauses.filter((pause) => offered.has(pauseKey(pause)));
+};
 
 /**
  * Posts the current request. `debounceMs` folds a run of cut taps into one
@@ -123,16 +168,35 @@ export const runAffordCheck = (token: string | null | undefined, debounceMs = 0)
     try {
       const result = await fetchAfford(token, body);
       if (mine !== sequence) return;
-      useAffordStore.setState((state) => ({
+      acceptedStart = body.start_override ?? null;
+      const state = useAffordStore.getState();
+      const kept = pausesStillOffered(state.pauses, result);
+      const plain = body.cuts.length === 0 && body.pauses.length === 0;
+      useAffordStore.setState({
         result,
         loading: false,
-        firstGap: state.firstGap ?? result.verdict.gap,
-      }));
+        ...(state.firstGap === null && plain ? { firstGap: result.verdict.gap } : {}),
+      });
+      if (kept.length !== state.pauses.length) {
+        // The plan no longer needs (or offers) a pause: drop it and ask again,
+        // so nothing says "Investing paused" on a plan that fits without it.
+        useAffordStore.setState({ pauses: kept });
+        void go();
+        return;
+      }
+      if (state.firstGap === null && !plain) void measureFirstGap(token, body);
     } catch (err) {
       if (mine !== sequence) return;
+      // A start month the server refused is not kept: the next tap would
+      // carry it into every post after.
+      const refusedStart =
+        err instanceof ApiError &&
+        err.status === 422 &&
+        (body.start_override ?? null) !== acceptedStart;
       useAffordStore.setState({
         loading: false,
         error: getFriendlyErrorMessage(err, 'Unable to check this right now.'),
+        ...(refusedStart ? { startOverride: acceptedStart } : {}),
       });
     }
   };
@@ -144,6 +208,23 @@ export const runAffordCheck = (token: string | null | undefined, debounceMs = 0)
     return;
   }
   void go();
+};
+
+/** The gap meter's scale: the same request with no cuts and no pauses. */
+const measureFirstGap = async (token: string, body: AffordRequest) => {
+  const mine = epoch;
+  const scope = (request: AffordRequest | null) =>
+    JSON.stringify([request?.start_override ?? null, request?.baseline ?? null]);
+  try {
+    const plain = await fetchAfford(token, { ...body, cuts: [], pauses: [] });
+    const state = useAffordStore.getState();
+    // Still the same check, start month and months used, and still unscaled.
+    if (mine !== epoch || state.firstGap !== null) return;
+    if (scope(affordRequestFrom(state)) !== scope(body)) return;
+    useAffordStore.setState({ firstGap: plain.verdict.gap });
+  } catch {
+    // The meter falls back to the current gap; nothing to tell the user.
+  }
 };
 
 /** How long cut taps wait for the next one before posting. */
