@@ -37,8 +37,8 @@ export function GuestUpgradePrompt({
             your account?
           </ThemedText>
           <ThemedText className="mt-1 text-xs" style={{ color: `${theme.colors.text}99` }}>
-            They live on this device only. An account backs them up and moves them to your next
-            phone. Takes about a minute.
+            Your guest entries are linked to this phone. Sign in with Google so you can access them
+            on your next phone with the same account.
           </ThemedText>
           <View className="mt-3 flex-row items-center gap-2">
             <Pressable

@@ -39,6 +39,8 @@ export type DashboardSummary = {
      * `total_spent` still includes them.
      */
     total_invested?: number;
+    /** Net set aside for savings goals (B2); not in total_spent, so it counts as kept. */
+    total_set_aside?: number;
     /** Everything that left the account: spent plus invested. */
     money_out?: number;
 };

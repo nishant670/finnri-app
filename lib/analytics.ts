@@ -44,6 +44,21 @@ export const PRODUCT_EVENTS = [
   // The first-week ritual (B3); the label is the step.
   'first_week_step_shown',
   'first_week_step_tapped',
+  // Savings goals (B2). goal_milestone's label is the percent; never a name or amount.
+  'goal_created',
+  'goal_set_aside',
+  'goal_pinned',
+  'goal_milestone',
+  'goal_achieved',
+  // The money check (B4). label: the finding kind on a decision; none on open.
+  'money_check_opened',
+  'money_check_decided',
+  // Can I afford it? (B6). afford_checked: the verdict; afford_committed: the pay mode.
+  'afford_checked',
+  'afford_cut_tapped',
+  'afford_start_moved',
+  'afford_last_option_opened',
+  'afford_committed',
 ] as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENTS)[number];

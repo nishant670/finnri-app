@@ -22,6 +22,7 @@ const decide = (input: Partial<Parameters<typeof shouldShowPlansPrompt>[0]> = {}
     status: status(),
     isGuest: false,
     shownThisSession: false,
+    entriesSaved: 3,
     memory: { dismissals: 0 },
     now,
     ...input,
@@ -30,6 +31,13 @@ const decide = (input: Partial<Parameters<typeof shouldShowPlansPrompt>[0]> = {}
 describe('shouldShowPlansPrompt', () => {
   it('offers plans to a signed-in user with no plan', () => {
     expect(decide()).toBe('no_plan');
+  });
+
+  it('holds the first plans offer until three entries have been saved', () => {
+    expect(decide({ entriesSaved: 1 })).toBeNull();
+    expect(decide({ entriesSaved: 2 })).toBeNull();
+    expect(decide({ entriesSaved: 3 })).toBe('no_plan');
+    expect(decide({ entriesSaved: 1, status: status({}, 10) })).toBe('low_credits');
   });
 
   it('leads with low credits when they are nearly gone, even on a paid plan', () => {

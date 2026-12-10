@@ -136,14 +136,14 @@ describe('Add members by name (P28)', () => {
 
   it('adds a typed name as a new member, and a known name as that friend', async () => {
     const { screen, onAddNewMember, onToggleFriend } = await renderSheet();
-    await fireEvent.changeText(screen.getByLabelText('Member name or phone'), 'Riya');
+    await fireEvent.changeText(screen.getByLabelText('Member name, email or phone'), 'Riya');
     await fireEvent.press(screen.getByTestId('group-member-add'));
     expect(onAddNewMember).toHaveBeenCalledWith('Riya');
 
-    await fireEvent.changeText(screen.getByLabelText('Member name or phone'), 'biwi');
+    await fireEvent.changeText(screen.getByLabelText('Member name, email or phone'), 'biwi');
     await fireEvent.press(screen.getByTestId('group-member-add'));
     expect(onToggleFriend).toHaveBeenCalledWith(1);
-    expect(screen.getByText('New names are saved as friends too.')).toBeTruthy();
+    expect(screen.getByText('New people are saved as friends too. Their Google email links them when they join.')).toBeTruthy();
   });
 
   it('keeps a typed phone number as the friend’s phone', () => {
@@ -152,5 +152,10 @@ describe('Add members by name (P28)', () => {
       phone: '+919876543210',
     });
     expect(newMemberPayload('Riya')).toEqual({ name: 'Riya' });
+    expect(newMemberPayload(' Riya.Rao@Gmail.com ')).toEqual({
+      name: 'Riya.Rao@Gmail.com',
+      email: 'riya.rao@gmail.com',
+    });
+    expect(newMemberPayload('Riya @ work')).toEqual({ name: 'Riya @ work' });
   });
 });

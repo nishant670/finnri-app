@@ -73,6 +73,7 @@ import {
   updateAccount,
 } from '@/lib/accounts';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { fetchBillingStatus } from '@/lib/billing';
 import { isStatementDaySuggestion } from '@/lib/statement-day-drift';
 import { intakeFromRead, putStatementIntake } from '@/lib/statement-intake';
@@ -468,17 +469,18 @@ export default function AccountDetailsScreen() {
     }
   };
 
-  const handleRecordPayment = async (payload: StatementPaymentPayload) => {
+  const handleRecordPayment = async (payload: StatementPaymentPayload, idempotencyKey?: string) => {
     if (!token || !statement) return;
     setIsSubmittingStatement(true);
     setStatementError(null);
     try {
-      const updated = await recordStatementPayment(token, statement.id, payload);
+      const updated = await recordStatementPayment(token, statement.id, payload, idempotencyKey);
       setStatement(updated);
       setIsPaymentSheetVisible(false);
       await loadDetails();
     } catch (paymentError) {
-      setStatementError(getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
+      const message = await refreshAfterMoneyWriteConflict(paymentError, loadDetails);
+      setStatementError(message ?? getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
     } finally {
       setIsSubmittingStatement(false);
     }

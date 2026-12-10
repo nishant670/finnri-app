@@ -65,3 +65,14 @@ describe('PaymentFormSheet — mark card paid off', () => {
     expect(screen.getByText(/will stay unpaid/)).toBeTruthy();
   });
 });
+
+it('keeps the card payment key when a send is retried from the same sheet', async () => {
+  const { screen, onSubmit } = await renderSheet('statement');
+  const submit = screen.getAllByText('Record payment').at(-1)!;
+  await fireEvent.press(submit);
+  await fireEvent.press(submit);
+  expect(onSubmit).toHaveBeenCalledTimes(2);
+  const [payload, key] = onSubmit.mock.calls[0];
+  expect(key).toMatch(/^card-payment-/);
+  expect(onSubmit).toHaveBeenNthCalledWith(2, payload, key);
+});

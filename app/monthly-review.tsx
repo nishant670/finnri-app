@@ -221,7 +221,10 @@ export default function MonthlyReviewScreen() {
                       tone: kept.over ? 'negative' : 'positive',
                     }
                   : { label: 'Kept', value: '—' },
-                { label: 'Per day', value: formatMoney(review.summary.daily_average) },
+                // Money set aside for goals counts as kept (B2); say how much.
+                ...((review.summary.total_set_aside ?? 0) > 0
+                  ? [{ label: 'Set aside', value: formatMoney(review.summary.total_set_aside ?? 0) }]
+                  : [{ label: 'Per day', value: formatMoney(review.summary.daily_average) }]),
               ]}
             />
 
@@ -233,6 +236,21 @@ export default function MonthlyReviewScreen() {
               style={styles.link}>
               <ThemedText style={[styles.linkLabel, { color: colors.text }]}>
                 See {monthName}’s transactions
+              </ThemedText>
+              <MaterialCommunityIcons name="chevron-right" size={18} color={colors.text} />
+            </Pressable>
+            {/* B4: the push's "N things worth a look" lands here first. */}
+            <Pressable
+              testID="monthly-review-money-check"
+              accessibilityRole="button"
+              accessibilityLabel={`Open the ${monthName} money check`}
+              onPress={() =>
+                router.push({ pathname: '/money-check', params: { month: review.month } })
+              }
+              hitSlop={8}
+              style={styles.link}>
+              <ThemedText style={[styles.linkLabel, { color: colors.text }]}>
+                Anything I’m missing?
               </ThemedText>
               <MaterialCommunityIcons name="chevron-right" size={18} color={colors.text} />
             </Pressable>

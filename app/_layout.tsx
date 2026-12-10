@@ -32,6 +32,7 @@ import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
   isNewPushTap,
+  isSplitInviteLink,
   markAppLaunching,
   markAppOpen,
   markPushTapRead,
@@ -176,7 +177,18 @@ export default function RootLayout() {
     settleLaunchFor(initialRoute);
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
-    if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));
+    // A link that started the app opens now, over Home. For somebody signed out
+    // only an invite does, and it replaces Welcome or sign-in rather than sitting
+    // on top of it: the invite sends them through sign-in and on into the group,
+    // and Back from there must not land on a sign-in screen. Any other screen
+    // would just fail to load without an account.
+    const signedIn = Boolean(useAuthStore.getState().user);
+    if (initialRoute !== '/lock') {
+      markAppOpen((destination) => {
+        if (signedIn) router.push(destination);
+        else if (isSplitInviteLink(destination)) router.replace(destination);
+      });
+    }
 
     // `replace` commits on the next frame and the screen's own animation runs
     // after that, both of them behind the splash. `exitDuration` is what the
@@ -243,7 +255,7 @@ export default function RootLayout() {
         // A phone that can't register gets no push at all, so a failure here is
         // reported rather than dropped. On Android it was silent for months:
         // without a Firebase config Expo can't issue a push token.
-        void registerForPushNotifications(token).catch((error: unknown) => {
+        void registerForPushNotifications(token, { requestPermission: false }).catch((error: unknown) => {
           console.warn('Push registration failed', error);
           reportHandledError(error, { where: 'registerForPushNotifications' });
         });
@@ -345,6 +357,7 @@ export default function RootLayout() {
         <Stack.Screen name="transactions/index" />
         <Stack.Screen name="events/index" />
         <Stack.Screen name="events/[id]" />
+        <Stack.Screen name="goals/[id]" />
         <Stack.Screen name="lock" options={{ gestureEnabled: false, animation: 'fade' }} />
         <Stack.Screen name="edit-profile" />
         <Stack.Screen name="security" />
@@ -355,6 +368,7 @@ export default function RootLayout() {
         <Stack.Screen name="recurring-review" />
         <Stack.Screen name="weekly-review" />
         <Stack.Screen name="monthly-review" />
+        <Stack.Screen name="money-check" />
         <Stack.Screen name="budgets" />
         <Stack.Screen name="subscriptions" />
         <Stack.Screen name="billing" />
@@ -363,6 +377,10 @@ export default function RootLayout() {
         <Stack.Screen name="ai-credits" />
         <Stack.Screen name="ask" />
         <Stack.Screen name="tools" />
+        <Stack.Screen name="plan-purchase/index" />
+        <Stack.Screen name="plan-purchase/month" />
+        <Stack.Screen name="plan-purchase/room" />
+        <Stack.Screen name="plan-purchase/plan" />
         <Stack.Screen name="about-finnri" />
         <Stack.Screen name="whats-new" />
         <Stack.Screen name="help-support" />

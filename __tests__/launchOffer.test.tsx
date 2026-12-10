@@ -1,7 +1,9 @@
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import BillingScreen from '@/app/billing';
 import { PlansOfferSheet } from '@/components/billing/PlansOfferSheet';
+import { getThemeTokens } from '@/constants/theme';
 import * as billing from '@/lib/billing';
 import type { BillingPlan, BillingStatus } from '@/lib/billing';
 
@@ -98,7 +100,11 @@ describe('PlansOfferSheet', () => {
     await findByText('Only 37 launch spots left');
     expect(getByText('MOST POPULAR')).toBeTruthy();
     expect(getByText('₹149')).toBeTruthy(); // struck through
-    await findByText(/Get Monthly for ₹37/);
+    const action = await findByTestId('plans-offer-cta');
+    const actionText = await findByText(/Get Monthly for ₹37/);
+    const theme = getThemeTokens('light').colors;
+    expect(StyleSheet.flatten(action.props.style).backgroundColor).toBe(theme.accent);
+    expect(StyleSheet.flatten(actionText.props.style).color).toBe(theme.onAccent);
 
     await fireEvent.press(await findByTestId('plans-offer-card-yearly'));
     await findByText(/Get Yearly for ₹199/);

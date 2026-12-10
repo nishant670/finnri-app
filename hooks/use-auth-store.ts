@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { resetAffordCheck } from '@/hooks/use-afford-store';
 import { resetDismissedPaywalls } from '@/hooks/use-entitlement-gate';
 import { dropLaunchHandoff } from '@/lib/launch-handoff';
 import { resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
@@ -34,7 +35,12 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       user: null,
       token: null,
-      setAuth: (user, token) => set({ user, token }),
+      setAuth: (user, token) =>
+        set((state) => {
+          // A purchase check belongs to the account it was run for.
+          if (state.user?.uuid !== user.uuid) resetAffordCheck();
+          return { user, token };
+        }),
       updateUser: (updates) =>
         set((state) => ({
           user: state.user ? { ...state.user, ...updates } : null,
@@ -46,6 +52,7 @@ export const useAuthStore = create<AuthState>()(
         resetDismissedPaywalls();
         resetDeferredSplitInvites();
         dropLaunchHandoff();
+        resetAffordCheck();
         set({ user: null, token: null });
       },
     }),

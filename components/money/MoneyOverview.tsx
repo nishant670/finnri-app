@@ -16,6 +16,8 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { fetchAccounts, type Account } from '@/lib/accounts';
 import { categoryVisual } from '@/lib/categories';
 import { formatApiDate } from '@/lib/datetime';
+import { GoalRow } from '@/components/goals/GoalRow';
+import { useGoals } from '@/lib/goals';
 import { fetchDashboard, type DashboardBudgetStatus } from '@/lib/insights';
 import { formatMoney } from '@/lib/money';
 import { accountKindGroups, cardTotalSummary, dueAction, overviewDues } from '@/lib/money-overview';
@@ -33,7 +35,7 @@ import {
 
 const HORIZON_DAYS = 30;
 
-export type MoneyFullList = 'bills' | 'budgets' | 'accounts';
+export type MoneyFullList = 'bills' | 'budgets' | 'goals' | 'accounts';
 
 /**
  * Money opens on one overview (P17, board R5-Money-Proposals): what is due,
@@ -62,6 +64,8 @@ export function MoneyOverview({
   const [monthSpent, setMonthSpent] = useState<{ total: number; count: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const goals = useGoals((state) => state.goals);
+  const loadGoals = useGoals((state) => state.load);
 
   const load = useCallback(
     async (mode: 'first' | 'refresh' | 'quiet' = 'quiet') => {
@@ -78,6 +82,7 @@ export function MoneyOverview({
         fetchSubscriptions(token).catch(() => null),
         fetchRefundables(token).catch(() => null),
         fetchDashboard(token, monthStart, formatApiDate(now)).catch(() => null),
+        loadGoals(token, { force: mode !== 'quiet' }).catch(() => null),
       ]);
       if (nextAccounts) setAccounts(nextAccounts);
       if (nextSubscriptions) setSubscriptions(nextSubscriptions);
@@ -96,7 +101,7 @@ export function MoneyOverview({
       setLoading(false);
       setRefreshing(false);
     },
-    [token]
+    [loadGoals, token]
   );
 
   useFocusEffect(
@@ -356,6 +361,47 @@ export function MoneyOverview({
             onAction={() => onAddTo('budgets')}
           />
         )}
+
+        {/* Goals are free too: rules over what the user logged (B2). */}
+        <SectionHeading
+          title="Goals"
+          link={goals.length > 0 ? 'See all' : undefined}
+          onLink={() => onOpenList('goals')}
+          onAdd={goals.length > 0 ? () => onAddTo('goals') : undefined}
+        />
+        {goals.length > 0 ? (
+          <View style={cardStyle}>
+            {goals.slice(0, 3).map((goal, index) => (
+              <GoalRow
+                key={goal.id}
+                goal={goal}
+                divider={index > 0}
+                onPress={() => router.push({ pathname: '/goals/[id]', params: { id: String(goal.id) } })}
+              />
+            ))}
+          </View>
+        ) : (
+          <EmptyRow
+            icon="piggy-bank-outline"
+            title="Save for something"
+            body="A trip, a phone, an emergency fund: see what to set aside each month."
+            actionLabel="Add"
+            onAction={() => onAddTo('goals')}
+          />
+        )}
+
+        {/* B6: "Can I afford it?", free, from what the user logged (A1, A2). */}
+        <View style={cardStyle}>
+          <ListRow
+            testID="money-plan-purchase"
+            icon="cart-check"
+            hue="#0EA5E9"
+            title="Plan a purchase"
+            meta="Can I afford it? Based on what you logged"
+            chevron
+            onPress={() => router.push('/plan-purchase')}
+          />
+        </View>
 
         {/* Accounts by kind. */}
         <SectionHeading

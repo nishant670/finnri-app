@@ -23,7 +23,31 @@ export type KeptFigures = {
   pct: number | null;
   /** Rupees invested in the window, rounded; 0 when none. */
   invested: number;
+  /** Rupees set aside for savings goals in the window, rounded; 0 when none (B2). */
+  setAside: number;
   over: boolean;
+};
+
+/**
+ * The part of "kept" that already has a home: "₹8,000 of it set aside,
+ * ₹5,000 invested". Empty when neither. Set-asides count as kept because
+ * they are not spent (B2, D2).
+ */
+export const keptDetail = (
+  figures: Pick<KeptFigures, 'invested' | 'setAside'> & Partial<Pick<KeptFigures, 'amount' | 'over'>>
+) => {
+  const parts: string[] = [];
+  if (figures.setAside > 0) parts.push(`${formatMoney(figures.setAside)} set aside`);
+  if (figures.invested > 0) parts.push(`${formatMoney(figures.invested)} invested`);
+  if (parts.length === 0) return '';
+  // "of it" only when it fits inside what was kept: putting aside more than
+  // the month left over (from savings already in the bank) is not part of it.
+  const fits =
+    figures.amount === undefined ||
+    (!figures.over && figures.setAside + figures.invested <= figures.amount);
+  if (!fits) return parts.join(', ');
+  parts[0] = parts[0].replace(/ (set aside|invested)$/, ' of it $1');
+  return parts.join(', ');
 };
 
 export type KeptLine =
@@ -46,10 +70,11 @@ export const keptFigures = (summary: DashboardSummary): KeptFigures | null => {
   // `|| 0` turns a rounded -0 (spent a few paise over) into a plain ₹0.
   const kept = Math.round(income - (summary.total_spent ?? 0)) || 0;
   const invested = Math.max(0, Math.round(summary.total_invested ?? 0));
-  if (kept < 0) return { amount: -kept, pct: null, invested, over: true };
+  const setAside = Math.max(0, Math.round(summary.total_set_aside ?? 0));
+  if (kept < 0) return { amount: -kept, pct: null, invested, setAside, over: true };
   // Capped: `kept` counts refunds and cashback that `earned` leaves out, so
   // a refund in a month of little spending would read "102% of your income".
-  return { amount: kept, pct: Math.min(100, Math.round((kept / earned) * 100)), invested, over: false };
+  return { amount: kept, pct: Math.min(100, Math.round((kept / earned) * 100)), invested, setAside, over: false };
 };
 
 /**
@@ -83,7 +108,8 @@ export const keptSentence = (line: KeptLine) => {
   if (line.kind === 'no_income') return 'Log your salary to see what you kept.';
   const month = line.kind === 'closed_month' ? ` in ${line.month}` : '';
   if (line.over) return `Over income by ${formatMoney(line.amount)}${month}.`;
-  const invested = line.invested > 0 ? ` ${formatMoney(line.invested)} of it invested.` : '';
+  const detail = keptDetail(line);
+  const invested = detail ? ` ${detail}.` : '';
   return line.kind === 'closed_month'
     ? `You kept ${formatMoney(line.amount)}${month}, ${line.pct}% of your income.${invested}`
     : `Kept so far ${formatMoney(line.amount)}, ${line.pct}% of your income.${invested}`;

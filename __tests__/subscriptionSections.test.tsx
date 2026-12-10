@@ -120,6 +120,8 @@ describe('SubscriptionInvestmentFields', () => {
         platform=""
         startDate=""
         stepUpPct=""
+        goalId={null}
+        setGoalId={fn()}
         {...h}
       />
     );
