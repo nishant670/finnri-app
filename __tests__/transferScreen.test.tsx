@@ -63,6 +63,24 @@ describe('Transfer screen', () => {
     expect(create.mock.calls[1][2]).toBe(key);
   });
 
+  it('leaves, with the list refreshed, when the first send turns out to have saved', async () => {
+    mockParams = { from: '1' };
+    const { ApiError } = jest.requireActual('@/lib/api-error');
+    jest
+      .spyOn(transfersLib, 'createTransfer')
+      .mockRejectedValue(new ApiError('reused', 409, 'idempotency_key_reused'));
+    const { router } = jest.requireMock('expo-router');
+    router.back.mockClear();
+    const ui = await render(<TransferScreen />);
+    await ui.findByText('Move money');
+    await fireEvent.press(ui.getAllByLabelText('Paytm')[1]);
+    await fireEvent.changeText(ui.getByPlaceholderText('2,000'), '500');
+    await fireEvent.press(ui.getByTestId('transfer-save'));
+    expect(await ui.findByText('Already saved')).toBeTruthy();
+    await fireEvent.press(ui.getByText('OK'));
+    await waitFor(() => expect(router.back).toHaveBeenCalled());
+  });
+
   it('edits a transfer and can delete it', async () => {
     mockParams = { id: '9' };
     jest

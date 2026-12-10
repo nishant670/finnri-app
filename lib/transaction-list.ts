@@ -33,6 +33,8 @@ export type TransactionListItem =
       transfer: Transfer;
       groupFirst: boolean;
       groupLast: boolean;
+      /** Another transfer above it in the day's card (rows draw their own line below). */
+      dividerAbove: boolean;
     };
 
 /**
@@ -158,6 +160,7 @@ export const buildTransactionListItems = (
         transfer,
         groupFirst: section.data.length === 0 && row === 0,
         groupLast: row === section.transfers.length - 1,
+        dividerAbove: row > 0,
       });
     });
   });

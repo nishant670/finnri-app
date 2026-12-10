@@ -114,8 +114,6 @@ export default function TransferScreen() {
 
   const value = parseTransferAmount(amount);
   const canSave = Boolean(fromId && toId && fromId !== toId && value > 0 && !saving);
-  const fromAccount = accounts.find((account) => account.id === fromId) ?? null;
-  const toAccount = accounts.find((account) => account.id === toId) ?? null;
 
   const save = async () => {
     if (!token || !fromId || !toId || !canSave) return;
@@ -133,9 +131,17 @@ export default function TransferScreen() {
       notifyTransactionsChanged();
       router.back();
     } catch (failure) {
-      haptics.rejected();
       const conflict = await refreshAfterMoneyWriteConflict(failure, load);
-      setError(conflict ? new Error(conflict) : failure);
+      if (conflict) {
+        // The first send did save (its answer was lost): say so and leave,
+        // rather than repeat a key the server will refuse every time.
+        notifyTransactionsChanged();
+        await dialog.alert({ title: 'Already saved', message: conflict });
+        router.back();
+        return;
+      }
+      haptics.rejected();
+      setError(failure);
     } finally {
       setSaving(false);
     }
@@ -143,9 +149,12 @@ export default function TransferScreen() {
 
   const remove = async () => {
     if (!token || !editingId) return;
+    // What is saved, not what the form may have been edited to.
+    const savedFrom = accounts.find((account) => account.id === stored?.from_account_id);
+    const savedTo = accounts.find((account) => account.id === stored?.to_account_id);
     const ok = await dialog.confirm({
       title: 'Delete this transfer?',
-      message: `${formatMoney(value)} goes back to ${fromAccount?.name ?? 'the first account'}, and ${toAccount?.name ?? 'the other account'} goes down by the same.`,
+      message: `${formatMoney(stored?.amount ?? value)} goes back to ${savedFrom?.name ?? 'the first account'}, and ${savedTo?.name ?? 'the other account'} goes down by the same.`,
       confirmLabel: 'Delete',
       destructive: true,
     });

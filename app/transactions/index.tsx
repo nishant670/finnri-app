@@ -455,11 +455,14 @@ export default function TransactionsScreen() {
         hasMore,
         pendingDeleteId: pendingDelete?.id,
         removedIds,
-        // A filtered list answers a question about transactions; a transfer
-        // is not one, so it shows only in the plain list.
-        transfers: isFilterActive ? [] : transfers,
+        // A filtered or searched list (or review) answers a question about
+        // transactions; a transfer is not one, so it shows only in the plain
+        // list. Nor while the first page loads or a load failed: transfers
+        // must not stand in for the skeleton or hide the error.
+        transfers:
+          hasActiveConstraints || error || (isLoading && transactions.length === 0) ? [] : transfers,
       }),
-    [filters.sort, hasMore, isFilterActive, pendingDelete?.id, removedIds, transactions, transfers]
+    [error, filters.sort, hasActiveConstraints, hasMore, isLoading, pendingDelete?.id, removedIds, transactions, transfers]
   );
 
   /**
@@ -709,6 +712,7 @@ export default function TransactionsScreen() {
             accounts={accounts}
             groupFirst={item.groupFirst}
             groupLast={item.groupLast}
+            dividerAbove={item.dividerAbove}
           />
         );
       }
@@ -1317,11 +1321,14 @@ const TransferRow = memo(function TransferRow({
   accounts,
   groupFirst,
   groupLast,
+  dividerAbove,
 }: {
   transfer: Transfer;
   accounts: Account[];
   groupFirst: boolean;
   groupLast: boolean;
+  /** Only between two transfers: the transaction row above draws its own. */
+  dividerAbove: boolean;
 }) {
   const theme = useThemeTokens().colors;
   const title = transferListTitle(transfer, accounts);
@@ -1341,7 +1348,7 @@ const TransferRow = memo(function TransferRow({
         meta={['Transfer · not spending', transfer.note].filter(Boolean).join(' · ')}
         amount={formatMoney(transfer.amount)}
         amountTone="muted"
-        divider={!groupFirst}
+        divider={dividerAbove}
         accessibilityLabel={`Transfer, ${title}, ${formatMoney(transfer.amount)}. Not spending.`}
         onPress={() => router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })}
       />

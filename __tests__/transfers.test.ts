@@ -145,6 +145,15 @@ describe('transfers in the transactions list', () => {
     expect(items[1]).toMatchObject({ kind: 'row', groupFirst: true, groupLast: false });
     expect(items[2]).toMatchObject({ kind: 'transfer', groupFirst: false, groupLast: true });
     expect(items[6]).toMatchObject({ kind: 'transfer', groupFirst: true, groupLast: true });
+    // One line between rows: the transaction above draws its own, so the
+    // first transfer after it draws none; a second transfer does.
+    expect(items[2]).toMatchObject({ dividerAbove: false });
+    const two = buildTransactionListItems([july2], {
+      sort: 'newest',
+      hasMore: false,
+      transfers: [transfer({ id: 9 }), transfer({ id: 11 })],
+    });
+    expect(two.filter((item) => item.kind === 'transfer').map((item) => item.kind === 'transfer' && item.dividerAbove)).toEqual([false, true]);
   });
 
   it('waits for the page that reaches its day', () => {
