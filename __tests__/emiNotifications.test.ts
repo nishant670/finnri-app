@@ -8,7 +8,7 @@ import {
   notificationKind,
 } from '@/lib/notification-kinds';
 import type { AppNotification } from '@/lib/notifications';
-import { markPushTapRead } from '@/lib/push-tap';
+import { markAppOpen, markPushTapRead } from '@/lib/push-tap';
 
 jest.mock('expo-notifications', () => ({}));
 
@@ -108,20 +108,27 @@ describe('a deep link to one month', () => {
   beforeEach(() => useLaunchHandoff.setState({ settled: true }));
 
   it('turns the month into a parameter of the EMI’s screen', () => {
-    expect(redirectSystemPath({ path: '/split/emi-requests/9/dues/102', initial: true })).toBe(
+    expect(redirectSystemPath({ path: '/split/emi-requests/9/dues/102', initial: false })).toBe(
       '/split/emi-requests/9?due=102'
     );
     expect(redirectSystemPath({ path: 'finnri://emi-plans/7/dues/102/', initial: false })).toBe(
       'finnri://emi-plans/7?due=102'
     );
     expect(
-      redirectSystemPath({ path: 'https://finnri.app/split/emi-requests/9/dues/102?utm=x', initial: true })
+      redirectSystemPath({ path: 'https://finnri.app/split/emi-requests/9/dues/102?utm=x', initial: false })
     ).toBe('https://finnri.app/split/emi-requests/9?due=102');
   });
 
+  it('holds the month when the link starts the app, rewritten the same way', () => {
+    expect(redirectSystemPath({ path: '/split/emi-requests/9/dues/102', initial: true })).toBe('/');
+    const open = jest.fn();
+    markAppOpen(open);
+    expect(open).toHaveBeenCalledWith('/split/emi-requests/9?due=102');
+  });
+
   it('leaves every other link as it was', () => {
-    expect(redirectSystemPath({ path: '/split/emi-requests/9', initial: true })).toBe('/split/emi-requests/9');
-    expect(redirectSystemPath({ path: 'finnri://invite/split/abc', initial: true })).toBe(
+    expect(redirectSystemPath({ path: '/split/emi-requests/9', initial: false })).toBe('/split/emi-requests/9');
+    expect(redirectSystemPath({ path: 'finnri://invite/split/abc', initial: false })).toBe(
       'finnri://invite/split/abc'
     );
     expect(redirectSystemPath({ path: 'finnri://oauth2redirect?code=1', initial: true })).toBeNull();

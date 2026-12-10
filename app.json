@@ -83,6 +83,7 @@
       ],
       "./plugins/withFinnriAndroidCapture",
       "./plugins/withOptionalPortraitScreen",
+      "./plugins/withStaleLaunchLinkGuard",
       [
         "expo-splash-screen",
         {
