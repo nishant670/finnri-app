@@ -1,10 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AffordCard, AffordChip, affordStyles } from '@/components/afford/afford-ui';
+import { AffordCard, AffordChip, NoCheck, affordStyles } from '@/components/afford/afford-ui';
 import { CutCard } from '@/components/afford/CutCard';
 import { GapMeter } from '@/components/afford/GapMeter';
 import { LastOptionCard } from '@/components/afford/LastOptionCard';
@@ -45,10 +45,13 @@ export default function PlanPurchaseRoomScreen() {
   const setStartOverride = useAffordStore((state) => state.setStartOverride);
   const setPause = useAffordStore((state) => state.setPause);
 
-  useEffect(() => {
-    if (!item || !result) router.replace('/plan-purchase');
-  }, [item, result, router]);
-  if (!item || !pay || !result) return null;
+  if (!item || !pay || !result) {
+    return (
+      <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]}>
+        <NoCheck onBack={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
 
   const months = planMonths(pay, result);
   // Anchored to what screen A asked for (save up sends no start: next month),

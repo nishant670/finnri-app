@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AffordCard, VerdictChip, affordStyles } from '@/components/afford/afford-ui';
+import { AffordCard, NoCheck, VerdictChip, affordStyles } from '@/components/afford/afford-ui';
 import { CashStack } from '@/components/afford/CashStack';
 import { DataSheet } from '@/components/afford/DataSheet';
 import { MoneyBar, barBuildTime } from '@/components/afford/MoneyBar';
@@ -45,10 +45,7 @@ export default function PlanPurchaseMonthScreen() {
   const [takeHome, setTakeHome] = useState('');
 
   useEffect(() => {
-    if (!item) {
-      router.replace('/plan-purchase');
-      return;
-    }
+    if (!item) return;
     runAffordCheck(token);
     // Once on arrival; edits on the data sheet re-run it themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -75,7 +72,13 @@ export default function PlanPurchaseMonthScreen() {
     runAffordCheck(token);
   };
 
-  if (!item || !pay) return null;
+  if (!item || !pay) {
+    return (
+      <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]}>
+        <NoCheck onBack={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
   const isFull = pay.mode === 'full';
   const short = result?.verdict.state === 'short';
   const noIncome = result?.baseline.income_source === 'none';

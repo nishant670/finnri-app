@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AffordCard, VerdictChip, affordStyles } from '@/components/afford/afford-ui';
+import { AffordCard, NoCheck, VerdictChip, affordStyles } from '@/components/afford/afford-ui';
 import { GoalFormSheet } from '@/components/goals/GoalFormSheet';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/themed-text';
@@ -51,6 +51,7 @@ export default function PlanPurchasePlanScreen() {
   const result = useAffordStore((state) => state.result);
   const cuts = useAffordStore((state) => state.cuts);
   const drops = useAffordStore((state) => state.drops);
+  const emiAdded = useAffordStore((state) => state.emiAdded);
   const pauses = useAffordStore((state) => state.pauses);
   const [budgets, setBudgets] = useState<Budget[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -58,11 +59,9 @@ export default function PlanPurchasePlanScreen() {
   const [goalOpen, setGoalOpen] = useState(false);
   const inFlight = useRef(false);
 
+  const hasCheck = Boolean(item && result);
   useEffect(() => {
-    if (!item || !result) {
-      router.replace('/plan-purchase');
-      return;
-    }
+    if (!hasCheck) return;
     let live = true;
     fetchBudgets(token)
       .then((list) => live && setBudgets(list))
@@ -70,7 +69,7 @@ export default function PlanPurchasePlanScreen() {
     return () => {
       live = false;
     };
-  }, [item, result, router, token]);
+  }, [hasCheck, token]);
 
   const steps: BudgetStep[] = useMemo(
     () => (result ? planBudgets(result.ladder.everyday, cuts, budgets ?? []) : []),
@@ -91,7 +90,13 @@ export default function PlanPurchasePlanScreen() {
         : null,
     [goalMonth, item, pay?.monthly, result?.save_up?.monthly]
   );
-  if (!item || !pay || !result) return null;
+  if (!item || !pay || !result) {
+    return (
+      <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]}>
+        <NoCheck onBack={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
 
   const months = planMonths(pay, result);
   const start = result.start || pay.start || '';
@@ -145,12 +150,12 @@ export default function PlanPurchasePlanScreen() {
     }
   };
 
-  // Opens the form only; afford_committed waits for something to be saved.
+  // The recurring form opens over this plan and comes back here when it
+  // closes; afford_committed waits for the loan to be saved.
   const addEmi = () => {
     router.push({
-      pathname: '/(tabs)/money',
+      pathname: '/subscriptions',
       params: {
-        segment: 'subscriptions',
         source: 'afford',
         kind: 'loan',
         name: item.name,
@@ -298,7 +303,13 @@ export default function PlanPurchasePlanScreen() {
             <ThemedText style={[affordStyles.body, { color: colors.text }]}>Budgets set</ThemedText>
           </View>
         ) : null}
-        {pay.mode === 'emi' ? (
+        {pay.mode === 'emi' && emiAdded ? (
+          <View testID="afford-emi-added" style={[affordStyles.row, styles.center]}>
+            <MaterialCommunityIcons name="check-circle" size={18} color={colors.positive} />
+            <ThemedText style={[affordStyles.body, { color: colors.text }]}>EMI added</ThemedText>
+          </View>
+        ) : null}
+        {pay.mode === 'emi' && !emiAdded ? (
           <Button
             testID="afford-add-emi"
             label="Add the EMI"

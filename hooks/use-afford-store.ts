@@ -37,6 +37,8 @@ type AffordState = {
    * is a different one.
    */
   firstGap: number | null;
+  /** "Add the EMI" saved a recurring loan for this check. */
+  emiAdded: boolean;
   loading: boolean;
   error: string | null;
   begin: (item: AffordItem, pay: AffordPay) => void;
@@ -64,6 +66,7 @@ const blank = {
   baseline: emptyBaseline(),
   result: null,
   firstGap: null,
+  emiAdded: false,
   loading: false,
   error: null,
 };
@@ -116,6 +119,11 @@ export const useAffordStore = create<AffordState>((set) => ({
     set({ ...blank, baseline: emptyBaseline() });
   },
 }));
+
+/** The recurring form opened from "Add the EMI" saved the loan. */
+export const markAffordEmiAdded = () => {
+  if (useAffordStore.getState().item) useAffordStore.setState({ emiAdded: true });
+};
 
 /** Clears the check; signing out or switching account calls it. */
 export const resetAffordCheck = () => useAffordStore.getState().reset();

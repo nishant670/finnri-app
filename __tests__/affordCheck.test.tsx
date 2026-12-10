@@ -5,6 +5,7 @@ import PlanPurchaseScreen from '@/app/plan-purchase';
 import PlanPurchaseMonthScreen from '@/app/plan-purchase/month';
 import PlanPurchasePlanScreen from '@/app/plan-purchase/plan';
 import PlanPurchaseRoomScreen from '@/app/plan-purchase/room';
+import SubscriptionsScreen from '@/app/subscriptions';
 import { GapMeter } from '@/components/afford/GapMeter';
 import { LAST_OPTION_BODY } from '@/components/afford/LastOptionCard';
 import { MoneyBar } from '@/components/afford/MoneyBar';
@@ -38,10 +39,28 @@ import type { Budget } from '@/lib/budgets';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockBack = jest.fn();
+let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: jest.fn(), push: mockPush, replace: mockReplace }),
-  useLocalSearchParams: () => ({}),
+  useRouter: () => ({ back: mockBack, push: mockPush, replace: mockReplace }),
+  useLocalSearchParams: () => mockParams,
 }));
+// The recurring panel stands in as two buttons: the form closed, or saved.
+jest.mock('@/components/money/SubscriptionsPanel', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    SubscriptionsPanel: ({ onFormDone }: { onFormDone?: (saved: boolean) => void }) => (
+      <>
+        <Pressable testID="panel-close" onPress={() => onFormDone?.(false)}>
+          <Text>close</Text>
+        </Pressable>
+        <Pressable testID="panel-save" onPress={() => onFormDone?.(true)}>
+          <Text>save</Text>
+        </Pressable>
+      </>
+    ),
+  };
+});
 jest.mock('@/lib/haptics', () => ({
   haptics: { select: jest.fn(), toggle: jest.fn(), saved: jest.fn(), rejected: jest.fn() },
 }));
@@ -157,6 +176,8 @@ beforeEach(() => {
   affordStatus = 200;
   mockPush.mockClear();
   mockReplace.mockClear();
+  mockBack.mockClear();
+  mockParams = {};
   (track as jest.Mock).mockClear();
   useAuthStore.setState({ token: 'token' } as never);
   useAffordStore.getState().reset();
@@ -663,9 +684,8 @@ describe('screen D: your plan', () => {
     const screen = await renderPlan();
     await fireEvent.press(screen.getByTestId('afford-add-emi'));
     expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/(tabs)/money',
+      pathname: '/subscriptions',
       params: expect.objectContaining({
-        segment: 'subscriptions',
         source: 'afford',
         kind: 'loan',
         name: 'MacBook',
@@ -676,6 +696,32 @@ describe('screen D: your plan', () => {
     });
     // Opening a form saves nothing yet.
     expect(track).not.toHaveBeenCalledWith('afford_committed', expect.anything());
+  });
+
+  it('the EMI form comes back to the plan: closed changes nothing, saved marks it added', async () => {
+    begin();
+    await loadResult();
+    mockParams = { source: 'afford' };
+    const route = await render(<SubscriptionsScreen />);
+    await fireEvent.press(route.getByTestId('panel-close'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(useAffordStore.getState().emiAdded).toBe(false);
+    expect(track).not.toHaveBeenCalledWith('afford_committed', expect.anything());
+
+    await fireEvent.press(route.getByTestId('panel-save'));
+    expect(mockBack).toHaveBeenCalledTimes(2);
+    expect(useAffordStore.getState().emiAdded).toBe(true);
+    expect(track).toHaveBeenCalledWith('afford_committed', 'emi');
+
+    const plan = await renderPlan();
+    expect(plan.getByTestId('afford-emi-added')).toHaveTextContent('EMI added');
+    expect(plan.queryByTestId('afford-add-emi')).toBeNull();
+  });
+
+  it('the recurring route opened from elsewhere does not go back on its own', async () => {
+    const route = await render(<SubscriptionsScreen />);
+    await fireEvent.press(route.getByTestId('panel-save'));
+    expect(mockBack).not.toHaveBeenCalled();
   });
 
   it('a double tap on Set these budgets writes once', async () => {
@@ -737,6 +783,55 @@ describe('screen D: your plan', () => {
     expect(screen.getByTestId('afford-plan-paused')).toHaveTextContent(
       /Investing paused for 6 months · back on from/
     );
+  });
+});
+
+describe('stale planner screens', () => {
+  it('a plan screen left lower in the stack never redirects when a new check starts', async () => {
+    begin();
+    await loadResult();
+    const stalePlan = await renderPlan();
+    const staleRoom = await renderRoom();
+    // A new save-up check starts from screen A on top of them.
+    const by = addMonths(thisMonth, 6);
+    await act(async () => {
+      begin({ mode: 'save_up', by });
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(stalePlan.getByText('This check has ended')).toBeTruthy();
+    expect(staleRoom.getByText('This check has ended')).toBeTruthy();
+
+    // And the new check's month screen posts the save-up request.
+    affordResponse = { ...payload, save_up: { monthly: 44167, by, months: 6 } };
+    const month = await render(<PlanPurchaseMonthScreen />);
+    await waitFor(() => expect(month.getByTestId('afford-verdict')).toBeTruthy());
+    expect(bodies()[0].pay).toEqual({ mode: 'save_up', by });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('save up from screen A goes on to the month screen and posts', async () => {
+    const screen = await render(<PlanPurchaseScreen />);
+    await fireEvent.changeText(screen.getByTestId('afford-name'), 'MacBook');
+    await fireEvent.changeText(screen.getByTestId('afford-price'), '265000');
+    await fireEvent.press(screen.getByTestId('afford-pay-save_up'));
+    expect(screen.getByTestId('afford-compare')).toHaveTextContent('₹44,167 a month for 6 months');
+    await fireEvent.press(screen.getByTestId('afford-check'));
+    expect(mockPush).toHaveBeenCalledWith('/plan-purchase/month');
+    const month = await render(<PlanPurchaseMonthScreen />);
+    await waitFor(() => expect(month.getByTestId('afford-verdict')).toBeTruthy());
+    expect(bodies()[0]).toMatchObject({
+      item: { name: 'MacBook', price: 265000 },
+      pay: { mode: 'save_up', by: addMonths(thisMonth, 6) },
+    });
+  });
+
+  it('a planner screen with no check offers Back, not a redirect', async () => {
+    const screen = await render(<PlanPurchaseMonthScreen />);
+    expect(screen.getByText('This check has ended')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Back'));
+    expect(mockBack).toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(bodies()).toHaveLength(0);
   });
 });
 

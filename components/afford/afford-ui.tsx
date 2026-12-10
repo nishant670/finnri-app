@@ -11,6 +11,7 @@ import Animated, {
 import { ThemedText } from '@/components/themed-text';
 import { CountUpMoney } from '@/components/ui/CountUpMoney';
 import { PressableView } from '@/components/ui/PressableView';
+import { StateView } from '@/components/ui/StateView';
 import { withAlpha } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
@@ -95,6 +96,24 @@ export function VerdictChip({
         {label}
       </ThemedText>
     </Animated.View>
+  );
+}
+
+/**
+ * What a planner screen shows when there is no check behind it (a new
+ * check started on another screen, or a sign-out). It never navigates by
+ * itself: a screen left lower in the stack redirecting from an effect is
+ * what threw a fresh check back to screen A.
+ */
+export function NoCheck({ onBack }: { onBack: () => void }) {
+  return (
+    <StateView
+      icon="cart-outline"
+      title="This check has ended"
+      message="Start a new one from Money or Tools."
+      actionLabel="Back"
+      onAction={onBack}
+    />
   );
 }
 
