@@ -48,6 +48,8 @@ export type Subscription = {
   start_date?: string;
   platform?: string;
   step_up_pct?: number;
+  /** Investments only: the savings goal each instalment counts towards (B2). */
+  goal_id?: number | null;
   /** Server-computed figures; absent from an older API. */
   schedule?: RecurringSchedule;
   created_at: string;
@@ -84,6 +86,8 @@ export type SubscriptionPayload = {
   start_date?: string;
   platform?: string;
   step_up_pct?: number;
+  /** Investments only: the savings goal each instalment counts towards (B2). */
+  goal_id?: number | null;
   /**
    * Create only: a payment already made, written to the transactions as a
    * confirmed entry. When it is the one that was due, the server moves the

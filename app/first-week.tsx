@@ -29,8 +29,8 @@ export const leakDestination = (leak: FirstWeekLeak) => {
 
 /**
  * "Your first week" (B3): the leak found on day 3 and, from day 7, the recap:
- * entries, spent, kept so far, the leak. It ends with "Set a budget for
- * <top category>" until savings goals ship (W3), when it becomes "Set a goal".
+ * entries, spent, kept so far, the leak. It ends with "Set a goal" (W3): the
+ * week showed where money goes, the goal is what to keep it for.
  */
 export default function FirstWeekScreen() {
   const { colors } = useThemeTokens();
@@ -61,7 +61,6 @@ export default function FirstWeekScreen() {
 
   const recap = week?.recap ?? null;
   const leak = recap?.leak ?? week?.leak ?? null;
-  const budgetCategory = recap?.top_category || leak?.category || '';
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
@@ -139,15 +138,12 @@ export default function FirstWeekScreen() {
             ) : null}
           </View>
 
-          {recap && budgetCategory ? (
+          {recap ? (
             <Button
-              testID="first-week-set-budget"
-              label={`Set a budget for ${budgetCategory}`}
+              testID="first-week-set-goal"
+              label="Set a goal"
               onPress={() =>
-                router.push({
-                  pathname: '/budgets',
-                  params: { source: 'first_week', category: budgetCategory },
-                })
+                router.push({ pathname: '/money', params: { segment: 'goals', add: '1' } })
               }
             />
           ) : null}

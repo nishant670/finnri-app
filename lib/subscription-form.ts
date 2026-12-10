@@ -324,6 +324,8 @@ export type RecurringFormValues = {
   foreclosurePct: string;
   platform: string;
   stepUpPct: string;
+  /** Investments only: the goal each instalment counts towards (B2, D4). */
+  goalId?: number | null;
   /** Create only: also record the current payment; see {@link paymentToLog}. */
   logPayment?: boolean;
   editing: Subscription | null;
@@ -456,6 +458,7 @@ export const buildRecurringPayload = ({
   foreclosurePct,
   platform,
   stepUpPct,
+  goalId,
   logPayment,
   editing,
   kindMeta,
@@ -501,6 +504,13 @@ export const buildRecurringPayload = ({
     ...(formKind === 'investment'
       ? { platform: platform.trim(), step_up_pct: stepUpPct.trim() ? Number(stepUpPct) : 0 }
       : {}),
+    // Only an investment counts towards a goal; one that stops being an
+    // investment drops its link.
+    ...(formKind === 'investment' && goalId !== undefined
+      ? { goal_id: goalId }
+      : editing?.goal_id != null && formKind !== 'investment'
+        ? { goal_id: null }
+        : {}),
     ...(logged ? { log_payment_on: logged.date } : {}),
   };
 };

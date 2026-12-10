@@ -345,6 +345,7 @@ export default function RootLayout() {
         <Stack.Screen name="transactions/index" />
         <Stack.Screen name="events/index" />
         <Stack.Screen name="events/[id]" />
+        <Stack.Screen name="goals/[id]" />
         <Stack.Screen name="lock" options={{ gestureEnabled: false, animation: 'fade' }} />
         <Stack.Screen name="edit-profile" />
         <Stack.Screen name="security" />

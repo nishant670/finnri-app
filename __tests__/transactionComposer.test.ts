@@ -408,3 +408,45 @@ it('saves a repeating income as recurring income, untagged', async () => {
     'salary-1:recurring'
   );
 });
+
+describe('savings goals (B2)', () => {
+  it('saves a set-aside as purpose savings with its goal, and never in an event', async () => {
+    const payload = await buildTransactionPayload(
+      'token',
+      form({ tag: 'Savings', category: 'Savings', goalId: 7, eventId: 3 })
+    );
+    expect(payload).toMatchObject({ tag: 'Savings', purpose_type: 'savings', goal_id: 7, event_id: null });
+  });
+
+  it('saves a take-out (income on a goal) as savings too', async () => {
+    const payload = await buildTransactionPayload(
+      'token',
+      form({ type: 'Income', tag: 'General', goalId: 7, purposeType: 'savings' })
+    );
+    expect(payload).toMatchObject({ type: 'income', purpose_type: 'savings', goal_id: 7 });
+  });
+
+  it('keeps an investment on its goal, and takes the goal off anything else', async () => {
+    const investment = await buildTransactionPayload('token', form({ tag: 'Investment', goalId: 7 }));
+    expect(investment.goal_id).toBe(7);
+    expect(investment.purpose_type).toBeUndefined();
+
+    const ordinary = await buildTransactionPayload(
+      'token',
+      form({ tag: 'General', goalId: 7, purposeType: 'savings' })
+    );
+    expect(ordinary).toMatchObject({ goal_id: null, purpose_type: 'normal_spend' });
+  });
+
+  it('leaves goal and purpose alone on a form that never knew them', async () => {
+    const payload = await buildTransactionPayload('token', form());
+    expect(payload).not.toHaveProperty('goal_id');
+    expect(payload).not.toHaveProperty('purpose_type');
+  });
+
+  it('reads the goal back for an edit', () => {
+    expect(
+      entryToComposerForm({ id: 1, type: 'expense', goal_id: 7, purpose_type: 'savings', tag: 'Savings' })
+    ).toMatchObject({ goalId: 7, purposeType: 'savings', tag: 'Savings' });
+  });
+});

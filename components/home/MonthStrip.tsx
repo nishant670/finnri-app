@@ -11,7 +11,7 @@ import {
   type DashboardResponse,
   type DashboardSummary,
 } from '@/lib/insights';
-import { keptLine, keptSentence, type KeptLine } from '@/lib/kept';
+import { keptDetail, keptLine, keptSentence, type KeptLine } from '@/lib/kept';
 import { formatMoney } from '@/lib/money';
 
 /**
@@ -262,9 +262,9 @@ function KeptRow({ kept, onAddIncome }: { kept: KeptLine; onAddIncome?: () => vo
           {` · ${kept.pct}% of your income`}
         </ThemedText>
       </View>
-      {kept.invested > 0 ? (
+      {keptDetail(kept) ? (
         <ThemedText tone="muted" style={[styles.line, styles.subLine]} numberOfLines={1}>
-          {`${formatMoney(kept.invested)} of it invested`}
+          {keptDetail(kept)}
         </ThemedText>
       ) : null}
     </>

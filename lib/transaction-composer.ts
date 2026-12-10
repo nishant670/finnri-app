@@ -27,6 +27,35 @@ import { resolveAttachmentForSave } from './uploads';
 export const entryTag = (form: Pick<EntryForm, 'type' | 'tag'>): string | null =>
   form.type === 'Income' ? 'General' : form.tag.trim() || null;
 
+const SAVINGS_TAG = 'Savings';
+
+/**
+ * A set-aside (an expense tagged Savings) or a take-out (income linked to a
+ * goal, or an edit of one). Both save with purpose `savings`, which keeps them
+ * out of spent and income; see lib/goals.ts.
+ */
+export const isSavingsForm = (form: Pick<EntryForm, 'type' | 'tag' | 'goalId' | 'purposeType'>) =>
+  form.type === 'Income'
+    ? form.goalId != null || form.purposeType === 'savings'
+    : form.tag === SAVINGS_TAG;
+
+/** Whether the form offers a Goal: set-asides, take-outs and investments. */
+export const goalsApplyTo = (form: Pick<EntryForm, 'type' | 'tag' | 'goalId' | 'purposeType'>) =>
+  isSavingsForm(form) || (form.type === 'Expense' && form.tag === 'Investment');
+
+/**
+ * The purpose to send, or undefined to leave it alone. A savings entry edited
+ * into something else goes back to an ordinary one; the server then takes it
+ * off its goal.
+ */
+export const entryPurposeType = (
+  form: Pick<EntryForm, 'type' | 'tag' | 'goalId' | 'purposeType'>
+): string | undefined => {
+  if (isSavingsForm(form)) return 'savings';
+  if (form.purposeType === 'savings') return 'normal_spend';
+  return undefined;
+};
+
 /** One mapping for Home, transaction edits and group expenses. */
 export async function buildTransactionPayload(
   token: string,
@@ -43,6 +72,7 @@ export async function buildTransactionPayload(
   const date = parseDateLabel(form.date);
   const attachment = await resolveAttachmentForSave(token, form.attachment);
   const tag = entryTag(form);
+  const purposeType = entryPurposeType(form);
   return {
     title: form.title.trim() || 'Untitled Transaction',
     amount: form.amount.trim(),
@@ -59,8 +89,11 @@ export async function buildTransactionPayload(
     attachment,
     // Events hold expenses only; the server drops an income edit's event too.
     ...(form.eventId !== undefined
-      ? { event_id: form.type === 'Expense' ? form.eventId : null }
+      ? { event_id: form.type === 'Expense' && !isSavingsForm(form) ? form.eventId : null }
       : {}),
+    ...(purposeType ? { purpose_type: purposeType } : {}),
+    // Only where a goal can apply; the server takes it off anything else.
+    ...(form.goalId !== undefined ? { goal_id: goalsApplyTo(form) ? form.goalId : null } : {}),
     ...(options.source ? { source: options.source, source_text: options.sourceText ?? '' } : {}),
     ...(options.aiRequestId ? { ai_request_id: options.aiRequestId } : {}),
     ...(tag === 'Refundable'
@@ -505,6 +538,8 @@ export function entryToComposerForm(entry: ApiEntry): Partial<EntryForm> {
     accountId: entry.account_id ?? null,
     account: entry.account?.name ?? '',
     eventId: entry.event_id ?? null,
+    goalId: entry.goal_id ?? null,
+    purposeType: entry.purpose_type ?? null,
     attachment: entry.attachment ?? null,
     currency: entry.currency || DEFAULT_CURRENCY,
     refundableAmount: String(entry.refundable_amount ?? ''),

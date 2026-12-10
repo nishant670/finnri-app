@@ -2,10 +2,14 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { PickerOptionList, PickerSheet } from '@/components/ui/PickerSheet';
 
-/** The tags an expense can carry. EMI, Refundable and Subscription each open their own card. */
-export const tagOptions = ['Investment', 'Lending', 'EMI', 'Refundable', 'Subscription', 'General'];
+/**
+ * The tags an expense can carry. EMI, Refundable and Subscription each open
+ * their own card; Savings (money set aside for a goal) offers a Goal.
+ */
+export const tagOptions = ['Savings', 'Investment', 'Lending', 'EMI', 'Refundable', 'Subscription', 'General'];
 
 const TAG_ICONS: Record<string, keyof typeof MaterialCommunityIcons.glyphMap> = {
+  Savings: 'piggy-bank-outline',
   Investment: 'chart-line',
   Lending: 'hand-coin-outline',
   EMI: 'calendar-sync-outline',
