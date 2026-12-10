@@ -15,6 +15,7 @@ export type ApiEntry = {
   id?: string | number;
   account_id?: number | null;
   event_id?: number | null;
+  goal_id?: number | null;
   /** `card_payment` for a credit-card bill payment; such an entry is never in an event. */
   purpose_type?: string | null;
   account?: {
@@ -82,6 +83,8 @@ export interface TransactionFilters {
   mode?: string;
   account_id?: number;
   event_id?: number;
+  /** Set-asides, take-outs and linked investment instalments of one goal. */
+  goal_id?: number;
   min_amount?: number;
   max_amount?: number;
   start_date?: string;

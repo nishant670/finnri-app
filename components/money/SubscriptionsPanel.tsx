@@ -181,6 +181,7 @@ export function SubscriptionsPanel({
   const [startDate, setStartDate] = useState('');
   const [platform, setPlatform] = useState('');
   const [stepUpPct, setStepUpPct] = useState('');
+  const [goalId, setGoalId] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [candidates, setCandidates] = useState<DashboardRecurringCandidate[]>([]);
   const [candidatesHidden, setCandidatesHidden] = useState(false);
@@ -385,6 +386,7 @@ export function SubscriptionsPanel({
     setStartDate('');
     setPlatform('');
     setStepUpPct('');
+    setGoalId(null);
   };
 
   const [loadVersion, setLoadVersion] = useState(0);
@@ -488,6 +490,7 @@ export function SubscriptionsPanel({
     setStartDate(toApiDateOnly(subscription.start_date));
     setPlatform(subscription.platform ?? '');
     setStepUpPct(numberText(subscription.step_up_pct));
+    setGoalId(subscription.goal_id ?? null);
     setShowAdvanced(false);
     setShowKindDetails(false);
     setError(null);
@@ -632,6 +635,7 @@ export function SubscriptionsPanel({
         foreclosurePct,
         platform,
         stepUpPct,
+        goalId,
         logPayment,
         editing,
         kindMeta,
@@ -1243,6 +1247,8 @@ export function SubscriptionsPanel({
                   setStepUpPct={setStepUpPct}
                   startDate={startDate}
                   stepUpPct={stepUpPct}
+                  goalId={goalId}
+                  setGoalId={setGoalId}
                 />
               </FormDisclosure>
             </View>

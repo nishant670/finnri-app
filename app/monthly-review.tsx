@@ -221,7 +221,10 @@ export default function MonthlyReviewScreen() {
                       tone: kept.over ? 'negative' : 'positive',
                     }
                   : { label: 'Kept', value: '—' },
-                { label: 'Per day', value: formatMoney(review.summary.daily_average) },
+                // Money set aside for goals counts as kept (B2); say how much.
+                ...((review.summary.total_set_aside ?? 0) > 0
+                  ? [{ label: 'Set aside', value: formatMoney(review.summary.total_set_aside ?? 0) }]
+                  : [{ label: 'Per day', value: formatMoney(review.summary.daily_average) }]),
               ]}
             />
 

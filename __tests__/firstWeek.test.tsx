@@ -126,7 +126,7 @@ describe('The day 7 recap (W3)', () => {
       .mockResolvedValue({ ok: true, json: async () => body }) as unknown as typeof fetch;
   };
 
-  it('shows the week, no kept figure without income, and ends in "Set a budget for Food"', async () => {
+  it('shows the week, no kept figure without income, and ends in "Set a goal"', async () => {
     serve(
       week({
         day: 7,
@@ -150,10 +150,10 @@ describe('The day 7 recap (W3)', () => {
     expect(screen.getByText('₹12,400')).toBeTruthy();
     expect(screen.getByText('Log your salary to see what you kept.')).toBeTruthy();
     expect(screen.getByText('Food is 31% of your spending.')).toBeTruthy();
-    fireEvent.press(screen.getByText('Set a budget for Food'));
+    fireEvent.press(screen.getByText('Set a goal'));
     expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/budgets',
-      params: { source: 'first_week', category: 'Food' },
+      pathname: '/money',
+      params: { segment: 'goals', add: expect.any(String) },
     });
   });
 

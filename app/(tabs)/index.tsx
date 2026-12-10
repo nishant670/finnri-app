@@ -31,6 +31,7 @@ import { FirstWeekCard } from '@/components/home/FirstWeekCard';
 import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCard';
 import { HomeHeader } from '@/components/home/HomeHeader';
 import { MonthStrip } from '@/components/home/MonthStrip';
+import { GoalStrip } from '@/components/home/GoalStrip';
 import { OwedToYouRow } from '@/components/home/OwedToYouRow';
 import { QuickPrompts } from '@/components/home/QuickPrompts';
 import { ParseErrorCard } from '@/components/home/ParseErrorCard';
@@ -2318,6 +2319,7 @@ export default function HomeScreen() {
               }
             />
             <OwedToYouRow amount={owedTotal} onPress={() => router.push('/(tabs)/split')} />
+            <GoalStrip hideAmounts={isStealthMode} />
           </View>
 
           <CollapsibleCapture

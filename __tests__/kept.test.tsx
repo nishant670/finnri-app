@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { MonthStrip } from '@/components/home/MonthStrip';
 import type { DashboardResponse, DashboardSummary } from '@/lib/insights';
 import {
+  keptDetail,
   earnedIncome,
   keptFigures,
   keptLine,
@@ -36,7 +37,7 @@ describe('keptFigures', () => {
           money_out: 45000,
         })
       )
-    ).toEqual({ amount: 25000, pct: 42, invested: 10000, over: false });
+    ).toEqual({ amount: 25000, pct: 42, invested: 10000, setAside: 0, over: false });
   });
 
   it('K2: gives no figure when no income is logged', () => {
@@ -48,6 +49,7 @@ describe('keptFigures', () => {
       amount: 4200,
       pct: null,
       invested: 0,
+      setAside: 0,
       over: true,
     });
   });
@@ -81,7 +83,7 @@ describe('earned income (refunds and statement credits are not a salary)', () =>
     // ₹50,000 salary + ₹2,000 refund − ₹26,000 spent = ₹26,000 kept, 52% of ₹50,000.
     expect(
       keptFigures(summary({ total_income: 52000, total_earned: 50000, total_spent: 26000 }))
-    ).toEqual({ amount: 26000, pct: 52, invested: 0, over: false });
+    ).toEqual({ amount: 26000, pct: 52, invested: 0, setAside: 0, over: false });
   });
 
   it('never reads more than 100% when refunds push kept past earned income', () => {
@@ -192,7 +194,7 @@ describe('keptSentence (screen readers)', () => {
   it('reads each state as one sentence', () => {
     expect(keptSentence({ kind: 'no_income' })).toBe('Log your salary to see what you kept.');
     expect(
-      keptSentence({ kind: 'month', amount: 25000, pct: 42, invested: 10000, over: false })
+      keptSentence({ kind: 'month', amount: 25000, pct: 42, invested: 10000, setAside: 0, over: false })
     ).toMatch(/^Kept so far ₹25,000, 42% of your income\. ₹10,000 of it invested\.$/);
     expect(
       keptSentence({
@@ -201,6 +203,7 @@ describe('keptSentence (screen readers)', () => {
         amount: 4200,
         pct: null,
         invested: 0,
+        setAside: 0,
         over: true,
       })
     ).toBe('Over income by ₹4,200 in November.');
@@ -303,5 +306,24 @@ describe('MonthStrip kept line', () => {
     );
     expect(screen.getByText(/You kept/)).toBeTruthy();
     expect(screen.getByText(/in November/)).toBeTruthy();
+  });
+});
+
+describe('set aside for goals (B2, D2)', () => {
+  it('counts as kept and is named beside investments', () => {
+    const figures = keptFigures(
+      summary({ total_income: 50000, total_earned: 50000, total_spent: 20000, total_invested: 5000, total_set_aside: 8000 })
+    );
+    expect(figures).toEqual({ amount: 30000, pct: 60, invested: 5000, setAside: 8000, over: false });
+    expect(keptDetail(figures!)).toBe('₹8,000 of it set aside, ₹5,000 invested');
+    expect(keptDetail({ invested: 5000, setAside: 0 })).toBe('₹5,000 of it invested');
+    expect(keptDetail({ invested: 0, setAside: 0 })).toBe('');
+  });
+});
+
+describe('keptDetail when more was set aside than kept', () => {
+  it('drops "of it"', () => {
+    expect(keptDetail({ amount: 5000, over: false, setAside: 8000, invested: 0 })).toBe('₹8,000 set aside');
+    expect(keptDetail({ amount: 9000, over: false, setAside: 8000, invested: 0 })).toBe('₹8,000 of it set aside');
   });
 });
