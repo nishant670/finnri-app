@@ -328,6 +328,11 @@ export type RecurringFormValues = {
   goalId?: number | null;
   /** Create only: also record the current payment; see {@link paymentToLog}. */
   logPayment?: boolean;
+  /**
+   * Investment and loan figures (audit I1, N1). Sent only when the API has
+   * them (`supported`), so an older API is not handed fields it would drop.
+   */
+  extraFigures?: RecurringExtraFigures;
   editing: Subscription | null;
   kindMeta: (typeof recurringKindMeta)[RecurringKind];
 };
@@ -460,6 +465,7 @@ export const buildRecurringPayload = ({
   stepUpPct,
   goalId,
   logPayment,
+  extraFigures,
   editing,
   kindMeta,
 }: RecurringFormValues) => {
@@ -511,6 +517,45 @@ export const buildRecurringPayload = ({
       : editing?.goal_id != null && formKind !== 'investment'
         ? { goal_id: null }
         : {}),
+    ...(extraFigures?.supported && formKind === 'investment'
+      ? {
+          invested_before: extraFigures.investedBefore.trim() ? parseAmount(extraFigures.investedBefore) : 0,
+          invested_before_on: extraFigures.investedBefore.trim() ? extraFigures.investedBeforeOn || todayISO() : '',
+          expected_return_pct: extraFigures.expectedReturn.trim() ? Number(extraFigures.expectedReturn) : null,
+          invest_until: extraFigures.investUntil,
+        }
+      : {}),
+    ...(extraFigures?.supported && formKind === 'loan'
+      ? {
+          outstanding_amount: extraFigures.outstanding.trim() ? parseAmount(extraFigures.outstanding) : null,
+          outstanding_on: extraFigures.outstanding.trim() ? extraFigures.outstandingOn || todayISO() : '',
+        }
+      : {}),
     ...(logged ? { log_payment_on: logged.date } : {}),
   };
 };
+
+/** The investment and loan figures the form holds as typed text. */
+export type RecurringExtraFigures = {
+  supported: boolean;
+  investedBefore: string;
+  investedBeforeOn: string;
+  expectedReturn: string;
+  investUntil: string;
+  outstanding: string;
+  outstandingOn: string;
+};
+
+export const emptyExtraFigures = (supported: boolean): RecurringExtraFigures => ({
+  supported,
+  investedBefore: '',
+  investedBeforeOn: '',
+  expectedReturn: '',
+  investUntil: '',
+  outstanding: '',
+  outstandingOn: '',
+});
+
+/** The API has the investment and loan figures when an item it sent carries them. */
+export const extraFiguresSupported = (items: Subscription[]) =>
+  items.some((item) => Object.prototype.hasOwnProperty.call(item, 'invested_before'));

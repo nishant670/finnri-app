@@ -12,6 +12,8 @@ import { SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import { categoryTile } from '@/lib/categories';
 import { mixHex } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { investedLine } from '@/lib/investment-estimate';
+import { extraFiguresSupported , currentPaymentPeriod, intervalLabel, reminderLabel } from '@/lib/subscription-form';
 import { formatMoney } from '@/lib/money';
 import {
   cardEMILeft,
@@ -26,7 +28,6 @@ import {
   type RecurringLeft,
   type RecurringSummary,
 } from '@/lib/recurring';
-import { currentPaymentPeriod, intervalLabel, reminderLabel } from '@/lib/subscription-form';
 import type { RecurringKind, Subscription } from '@/lib/subscriptions';
 
 type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
@@ -497,7 +498,16 @@ export function RecurringRow({
       ) : null}
       {kind === 'investment' && schedule?.invested_so_far ? (
         <ThemedText testID="recurring-invested" tone="muted" style={[styles.caption, styles.gapTop]}>
-          About {formatMoney(schedule.invested_so_far)} invested so far
+          {/* Confirmed payments plus what was already in, so no "About"
+              (audit I1); an older API still counts scheduled dates. */}
+          {extraFiguresSupported([item])
+            ? investedLine(schedule.invested_so_far, schedule.payments_confirmed, schedule.payments_scheduled)
+            : `About ${formatMoney(schedule.invested_so_far)} invested so far`}
+        </ThemedText>
+      ) : null}
+      {kind === 'loan' && schedule?.outstanding_source === 'entered' && schedule.outstanding_principal != null ? (
+        <ThemedText testID="recurring-loan-left" tone="muted" style={[styles.caption, styles.gapTop]}>
+          {`${formatMoney(schedule.outstanding_principal)} left to repay, from your lender's figure`}
         </ThemedText>
       ) : null}
       {item.cancel_before_due ? (
