@@ -12,7 +12,17 @@ import { API_BASE_URL } from './transactions';
  */
 
 export type MoneyCheckKind =
-  'possible_duplicate' | 'fees' | 'price_rise' | 'missing_bill' | 'refund_waiting' | 'friends_owe';
+  | 'possible_duplicate'
+  | 'fees'
+  | 'price_rise'
+  | 'missing_bill'
+  | 'refund_waiting'
+  | 'friends_owe'
+  // Goal leaks (B4b): money that could go to a goal.
+  | 'category_creep'
+  | 'repeat_spends'
+  | 'freed_money'
+  | 'left_over';
 
 export type MoneyCheckDecision = 'fixed' | 'dismissed' | 'snoozed';
 
@@ -35,7 +45,21 @@ export type MoneyCheckAction =
   | { type: 'log_missing'; prefill: MissingBillPrefill }
   | { type: 'open_entry'; entry_id: number }
   | { type: 'remind_friend'; friend_id: number; friend_name: string }
+  | {
+      type: 'pledge';
+      category: string;
+      /** The category's usual month (median of the last three). */
+      usual: number;
+      this_month: number;
+      suggested_amount: number;
+      goal_id: number | null;
+      goal_name: string | null;
+    }
+  | { type: 'set_aside'; goal_id: number; goal_name: string; amount: number }
   | { type: 'unknown' };
+
+/** A leak sized against the pinned goal's month (P4). */
+export type GoalShare = { goal_id: number; goal_name: string; percent: number };
 
 export type MoneyCheckFinding = {
   key: string;
@@ -47,6 +71,7 @@ export type MoneyCheckFinding = {
   amount: number;
   entry_ids: number[];
   action: MoneyCheckAction;
+  goal_share?: GoalShare;
   decision?: MoneyCheckDecision;
 };
 
@@ -66,6 +91,10 @@ const KINDS = new Set<string>([
   'missing_bill',
   'refund_waiting',
   'friends_owe',
+  'category_creep',
+  'repeat_spends',
+  'freed_money',
+  'left_over',
 ]);
 
 const toNumber = (value: unknown) => {
@@ -108,12 +137,39 @@ const readAction = (raw: Record<string, unknown> | undefined): MoneyCheckAction 
       return { type, entry_id: toNumber(raw?.entry_id) };
     case 'remind_friend':
       return { type, friend_id: toNumber(raw?.friend_id), friend_name: toText(raw?.friend_name) };
+    case 'pledge':
+      return {
+        type,
+        category: toText(raw?.category),
+        usual: toNumber(raw?.usual),
+        this_month: toNumber(raw?.this_month),
+        suggested_amount: toNumber(raw?.suggested_amount),
+        goal_id: raw?.goal_id == null ? null : toNumber(raw.goal_id),
+        goal_name: raw?.goal_name == null ? null : toText(raw.goal_name),
+      };
+    case 'set_aside':
+      return {
+        type,
+        goal_id: toNumber(raw?.goal_id),
+        goal_name: toText(raw?.goal_name),
+        amount: toNumber(raw?.amount),
+      };
     default:
       return { type: 'unknown' };
   }
 };
 
-const readFinding = (raw: Record<string, unknown>): MoneyCheckFinding | null => {
+const readGoalShare = (raw: unknown): GoalShare | undefined => {
+  const value = (raw ?? null) as Record<string, unknown> | null;
+  if (!value || value.goal_id == null) return undefined;
+  return {
+    goal_id: toNumber(value.goal_id),
+    goal_name: toText(value.goal_name),
+    percent: Math.max(0, Math.round(toNumber(value.percent))),
+  };
+};
+
+export const readFinding = (raw: Record<string, unknown>): MoneyCheckFinding | null => {
   const kind = toText(raw.kind);
   const key = toText(raw.key);
   // A kind this build doesn't know (a newer API) is left out, not drawn wrong.
@@ -131,6 +187,7 @@ const readFinding = (raw: Record<string, unknown>): MoneyCheckFinding | null => 
       ? raw.entry_ids.map(toNumber).filter((id) => id > 0)
       : [],
     action: readAction(raw.action as Record<string, unknown> | undefined),
+    ...(readGoalShare(raw.goal_share) ? { goal_share: readGoalShare(raw.goal_share) } : {}),
     ...(decision === 'fixed' || decision === 'dismissed' || decision === 'snoozed'
       ? { decision }
       : {}),
@@ -242,8 +299,27 @@ export const FINDING_ICONS: Record<MoneyCheckKind, string> = {
   missing_bill: 'calendar-question',
   refund_waiting: 'cash-refund',
   friends_owe: 'hand-coin-outline',
+  category_creep: 'chart-line-variant',
+  repeat_spends: 'repeat',
+  freed_money: 'piggy-bank-outline',
+  left_over: 'wallet-plus-outline',
 };
 
 /** The words a "Done this month" row shows for its decision. */
 export const decisionLabel = (decision: MoneyCheckDecision | undefined) =>
   decision === 'fixed' ? 'Fixed' : decision === 'snoozed' ? 'Later' : 'Dismissed';
+
+/**
+ * "15% of the month's Goa trip amount", or "" with no goal to size against,
+ * or when the finding's own sentence already says it.
+ */
+export const goalShareLine = (share: GoalShare | undefined, body = '') =>
+  share && share.percent > 0 && !body.includes(`${share.percent}%`)
+    ? `${share.percent}% of the month's ${share.goal_name} amount`
+    : '';
+
+/** `YYYY-MM` a finding's key ends with (fee, creep, repeat, freed, left-over keys carry one). */
+export const findingMonth = (finding: Pick<MoneyCheckFinding, 'key'>) => {
+  const last = finding.key.split(':').pop() ?? '';
+  return /^\d{4}-\d{2}$/.test(last) ? last : null;
+};
