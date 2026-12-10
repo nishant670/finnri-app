@@ -37,7 +37,7 @@ import { formatMoney, toAmountString } from '@/lib/money';
 /**
  * Screen D: the plan as a receipt, and the actions that make it real through
  * flows that already exist. Cuts become budgets (created or lowered, never
- * raised; a pledged budget keeps its pledge), an EMI opens the recurring
+ * raised; a pledged budget is left as it is), an EMI opens the recurring
  * form filled in, and saving up starts a goal (A6).
  */
 export default function PlanPurchasePlanScreen() {

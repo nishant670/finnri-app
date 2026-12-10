@@ -22,6 +22,7 @@ import {
   emiCompareLine,
   monthOf,
   monthsBetween,
+  budgetStepNote,
   planBudgets,
   readAfford,
   saveUpLine,
@@ -62,7 +63,14 @@ const payload = {
     meal_card: 0,
     paid_for_others: 0,
   },
-  month: { income: 180000, fixed: 85500, emis: 13000, investing: 18000, everyday: 56000, left: 7500 },
+  month: {
+    income: 180000,
+    fixed: 85500,
+    emis: 13000,
+    investing: 18000,
+    everyday: 56000,
+    left: 7500,
+  },
   need: 43000,
   start: nextMonth,
   verdict: { state: 'short', gap: 35500, spare: 0, first_fit_month: addMonths(nextMonth, 3) },
@@ -224,7 +232,9 @@ describe('lib/afford', () => {
       month: { ...payload.month, set_aside: 3000 },
       ladder: {
         ...payload.ladder,
-        everyday: [{ ...payload.ladder.everyday[0], over_budget: 2400, over_budget_month: '2026-10' }],
+        everyday: [
+          { ...payload.ladder.everyday[0], over_budget: 2400, over_budget_month: '2026-10' },
+        ],
       },
       cash: { total: 120000, short_by: 145000, accounts: [] },
       based_on: 'anything',
@@ -242,7 +252,9 @@ describe('lib/afford', () => {
 
   it('words the verdict, the baseline and the EMI against the price', () => {
     expect(verdictLabel({ state: 'fits', gap: 0, spare: 0 })).toBe('Fits');
-    expect(verdictLabel({ state: 'tight', gap: 0, spare: 1200 })).toBe('Fits, with ₹1,200 to spare');
+    expect(verdictLabel({ state: 'tight', gap: 0, spare: 1200 })).toBe(
+      'Fits, with ₹1,200 to spare'
+    );
     expect(verdictLabel({ state: 'short', gap: 35500, spare: 0 })).toBe('Short by ₹35,500 a month');
     expect(verdictLabel({ state: 'short', gap: 35500, spare: 0 }, 'full')).toBe('Short by ₹35,500');
     const nov = new Date(2026, 11, 10);
@@ -259,12 +271,12 @@ describe('lib/afford', () => {
       '6 × ₹46,400 = ₹2,78,400 · ₹13,400 more (interest)'
     );
     expect(monthsBetween('2026-12', '2027-06')).toBe(6);
-    expect(
-      saveUpLine({ saveHow: 'by', saveBy: '2027-06', saveMonthly: '' }, 120000, nov)
-    ).toBe('₹20,000 a month for 6 months');
-    expect(
-      saveUpLine({ saveHow: 'monthly', saveBy: '', saveMonthly: '30000' }, 120000, nov)
-    ).toBe('You get there in Apr 2027');
+    expect(saveUpLine({ saveHow: 'by', saveBy: '2027-06', saveMonthly: '' }, 120000, nov)).toBe(
+      '₹20,000 a month for 6 months'
+    );
+    expect(saveUpLine({ saveHow: 'monthly', saveBy: '', saveMonthly: '30000' }, 120000, nov)).toBe(
+      'You get there in Apr 2027'
+    );
   });
 
   it('offers the suggested cut, −10% and −25%, and only the whole amount for a one-off', () => {
@@ -292,15 +304,24 @@ describe('lib/afford', () => {
     );
     expect(emi.pay).toEqual({ mode: 'emi', monthly: 43000, months: 6, start: nextMonth });
     expect(
-      validateAffordForm({ ...form, name: 'X', price: '100', emiMonthly: '10', emiMonths: '121' }, today)
-        .errors.months
+      validateAffordForm(
+        { ...form, name: 'X', price: '100', emiMonthly: '10', emiMonths: '121' },
+        today
+      ).errors.months
     ).toBeTruthy();
     expect(
       validateAffordForm({ ...form, name: 'X', price: '1000', mode: 'full' }, today).pay
     ).toEqual({ mode: 'full', start: thisMonth });
     expect(
       validateAffordForm(
-        { ...form, name: 'X', price: '1000', mode: 'save_up', saveHow: 'monthly', saveMonthly: '5000' },
+        {
+          ...form,
+          name: 'X',
+          price: '1000',
+          mode: 'save_up',
+          saveHow: 'monthly',
+          saveMonthly: '5000',
+        },
         today
       ).errors.monthly
     ).toBe('That is more than the price.');
@@ -336,38 +357,36 @@ describe('plan budgets (Set these budgets)', () => {
     budget({ id: 3, name: 'Fun', category: 'Entertainment', limit_amount: 3000 }),
   ];
 
-  it('creates, lowers, never raises, and keeps a pledge where it is', () => {
+  it('creates, lowers, never raises, and leaves a pledged budget alone', () => {
     const steps = planBudgets(everyday, cuts, budgets);
     expect(steps.map((step) => [step.category, step.action])).toEqual([
       ['Food & Drinks', 'lower'],
-      ['Shopping', 'lower'],
+      ['Shopping', 'keep'],
       ['Travel', 'create'],
       ['Home setup', 'one_off'],
       ['Entertainment', 'keep'],
     ]);
-    expect(steps[1]).toMatchObject({ limit: 4000, pledged: true });
+    expect(steps[1]).toMatchObject({ pledged: true });
+    expect(budgetStepNote(steps[1])).toBe('pledged for a goal, budget ₹12,000 stays');
   });
 
-  it('writes only creates and lowers, with the pledged budget kept in its category', async () => {
+  it('writes only creates and lowers, and never the pledged budget', async () => {
     const steps = planBudgets(everyday, cuts, budgets);
     const changed = await commitBudgetSteps('token', steps);
-    expect(changed).toBe(3);
+    expect(changed).toBe(2);
     const writes = calls.map((call) => ({
       url: call.url,
       method: call.init?.method,
       body: JSON.parse(String(call.init?.body)),
     }));
-    expect(writes).toHaveLength(3);
+    expect(writes).toHaveLength(2);
     expect(writes[0]).toMatchObject({
       method: 'PUT',
       body: { name: 'Food', category: 'food & drinks', limit_amount: 12000 },
     });
     expect(writes[0].url).toContain('/v1/budgets/1');
-    expect(writes[1].url).toContain('/v1/budgets/2');
-    expect(writes[1].body).toMatchObject({ category: 'Shopping', limit_amount: 4000 });
-    // The pledge is never sent, so the server leaves it linked.
-    expect(writes[1].body).not.toHaveProperty('goal_id');
-    expect(writes[2]).toMatchObject({
+    expect(writes.some((write) => write.url.includes('/v1/budgets/2'))).toBe(false);
+    expect(writes[1]).toMatchObject({
       method: 'POST',
       body: { name: 'Travel', category: 'Travel', limit_amount: 4000, period: 'monthly' },
     });
@@ -393,7 +412,11 @@ describe('screen A', () => {
     );
     await fireEvent.press(screen.getByTestId('afford-check'));
     expect(mockPush).toHaveBeenCalledWith('/plan-purchase/month');
-    expect(useAffordStore.getState().item).toEqual({ name: 'MacBook', kind: 'phone', price: 265000 });
+    expect(useAffordStore.getState().item).toEqual({
+      name: 'MacBook',
+      kind: 'phone',
+      price: 265000,
+    });
     expect(useAffordStore.getState().pay).toEqual({
       mode: 'emi',
       monthly: 43000,
@@ -415,10 +438,12 @@ describe('screen A', () => {
   });
 
   it('posts the request with the phone zone, no cuts and no pauses first', async () => {
-    useAffordStore.getState().begin(
-      { name: 'MacBook', kind: 'laptop', price: 265000 },
-      { mode: 'emi', monthly: 43000, months: 6, start: nextMonth }
-    );
+    useAffordStore
+      .getState()
+      .begin(
+        { name: 'MacBook', kind: 'laptop', price: 265000 },
+        { mode: 'emi', monthly: 43000, months: 6, start: nextMonth }
+      );
     runAffordCheck('token');
     await waitFor(() => expect(useAffordStore.getState().result).not.toBeNull());
     const call = calls.find((item) => item.url.includes('/v1/plans/afford'));
@@ -434,12 +459,14 @@ describe('screen A', () => {
   });
 });
 
-const begin = (pay: Parameters<ReturnType<typeof useAffordStore.getState>['begin']>[1] = {
-  mode: 'emi',
-  monthly: 43000,
-  months: 6,
-  start: nextMonth,
-}) => useAffordStore.getState().begin({ name: 'MacBook', kind: 'laptop', price: 265000 }, pay);
+const begin = (
+  pay: Parameters<ReturnType<typeof useAffordStore.getState>['begin']>[1] = {
+    mode: 'emi',
+    monthly: 43000,
+    months: 6,
+    start: nextMonth,
+  }
+) => useAffordStore.getState().begin({ name: 'MacBook', kind: 'laptop', price: 265000 }, pay);
 
 const loadResult = async () => {
   runAffordCheck('token');
@@ -591,8 +618,12 @@ describe('screen D: your plan', () => {
     calls.length = 0;
     await fireEvent.press(screen.getByTestId('afford-set-budgets'));
     await waitFor(() => expect(screen.getAllByText('Budgets set').length).toBeGreaterThan(0));
-    const writes = calls.filter((call) => call.init?.method === 'PUT' || call.init?.method === 'POST');
-    expect(writes.map((call) => [call.init?.method, JSON.parse(String(call.init?.body)).limit_amount])).toEqual([
+    const writes = calls.filter(
+      (call) => call.init?.method === 'PUT' || call.init?.method === 'POST'
+    );
+    expect(
+      writes.map((call) => [call.init?.method, JSON.parse(String(call.init?.body)).limit_amount])
+    ).toEqual([
       ['PUT', 12000],
       ['POST', 5400],
     ]);
@@ -639,7 +670,9 @@ describe('screen D: your plan', () => {
     await loadResult();
     useAffordStore.getState().setPause({ subscription_id: 41, months: 6 }, true);
     const screen = await renderPlan();
-    expect(screen.getByTestId('afford-plan-paused')).toHaveTextContent(/Investing paused for 6 months · back on from/);
+    expect(screen.getByTestId('afford-plan-paused')).toHaveTextContent(
+      /Investing paused for 6 months · back on from/
+    );
   });
 });
 

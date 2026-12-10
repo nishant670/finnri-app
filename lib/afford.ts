@@ -35,12 +35,10 @@ export type AffordPay = {
 
 /** An everyday cut by category, or a subscription dropped whole (amount optional). */
 export type AffordCut =
-  | { category: string; amount: number }
-  | { subscription_id: number; amount?: number };
+  { category: string; amount: number } | { subscription_id: number; amount?: number };
 
 export type AffordPause =
-  | { subscription_id: number; months: number }
-  | { kind: 'one_off'; months: number };
+  { subscription_id: number; months: number } | { kind: 'one_off'; months: number };
 
 export type AffordBaselineInput = {
   exclude_months: string[];
@@ -199,7 +197,8 @@ export const readAfford = (payload: unknown): AffordResult => {
   const verdict = (body.verdict ?? {}) as Record<string, unknown>;
   const ladder = (body.ladder ?? {}) as Record<string, unknown>;
   const lastOption = (ladder.last_option ?? {}) as Record<string, unknown>;
-  const cash = body.cash && typeof body.cash === 'object' ? (body.cash as Record<string, unknown>) : null;
+  const cash =
+    body.cash && typeof body.cash === 'object' ? (body.cash as Record<string, unknown>) : null;
   const saveUp =
     body.save_up && typeof body.save_up === 'object'
       ? (body.save_up as Record<string, unknown>)
@@ -530,7 +529,10 @@ export const verdictLabel = (
 };
 
 /** "Based on Oct–Nov · 2 months", or "Early estimate · 1 month". */
-export const baselineLine = (baseline: Pick<AffordBaseline, 'months' | 'confidence'>, today = new Date()) => {
+export const baselineLine = (
+  baseline: Pick<AffordBaseline, 'months' | 'confidence'>,
+  today = new Date()
+) => {
   const months = [...baseline.months].sort();
   const count = months.length;
   if (count === 0) return 'Based on what you logged';
@@ -557,7 +559,8 @@ export const leftOutReasonLabel = (value: AffordLeftOutReason | null) =>
 export const planMonths = (pay: AffordPay | null, result: AffordResult | null) => {
   if (!pay) return 1;
   if (pay.mode === 'emi') return Math.max(1, pay.months ?? 1);
-  if (pay.mode === 'save_up') return Math.max(1, result?.save_up?.months ?? result?.timeline.length ?? 1);
+  if (pay.mode === 'save_up')
+    return Math.max(1, result?.save_up?.months ?? result?.timeline.length ?? 1);
   return Math.max(1, result?.timeline.length ?? 1);
 };
 
@@ -568,7 +571,9 @@ export type CutOption = { key: 'suggested' | 'ten' | 'quarter'; label: string; a
 const roundTo100 = (value: number) => Math.max(0, Math.round(value / 100) * 100);
 
 /** Suggested (−₹6,000) · −10% · −25%; Custom is the screen's own. */
-export const cutOptions = (row: Pick<AffordEveryday, 'usual' | 'suggested' | 'one_off'>): CutOption[] => {
+export const cutOptions = (
+  row: Pick<AffordEveryday, 'usual' | 'suggested' | 'one_off'>
+): CutOption[] => {
   const options: CutOption[] = [];
   if (row.suggested > 0) {
     options.push({
@@ -633,8 +638,22 @@ export const pauseFor = (item: AffordLastOptionItem, months: number): AffordPaus
 
 export type BudgetStep =
   | { action: 'create'; category: string; cut: number; limit: number }
-  | { action: 'lower'; category: string; cut: number; limit: number; budget: Budget; pledged: boolean }
-  | { action: 'keep'; category: string; cut: number; limit: number; budget: Budget; pledged: boolean }
+  | {
+      action: 'lower';
+      category: string;
+      cut: number;
+      limit: number;
+      budget: Budget;
+      pledged: boolean;
+    }
+  | {
+      action: 'keep';
+      category: string;
+      cut: number;
+      limit: number;
+      budget: Budget;
+      pledged: boolean;
+    }
   | { action: 'one_off'; category: string; cut: number };
 
 const sameCategory = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -642,7 +661,8 @@ const sameCategory = (a: string, b: string) => a.trim().toLowerCase() === b.trim
 /**
  * What "Set these budgets" will do, per cut: a new monthly budget at usual −
  * cut, or an existing one lowered to it. Never raised. A pledged budget
- * (goal-linked, B4b) is lowered in place, so its pledge stays where it is.
+ * (goal-linked, B4b) is left as it is: its limit is the pledge's own number,
+ * and changing it here would make the goal's pledge stop adding up.
  * A one-off category (move-in month) needs no budget.
  */
 export const planBudgets = (
@@ -664,6 +684,7 @@ export const planBudgets = (
       );
       if (!budget) return { action: 'create', category: row.category, cut, limit };
       const pledged = budget.goal_id != null;
+      if (pledged) return { action: 'keep', category: row.category, cut, limit, budget, pledged };
       return toAmount(budget.limit_amount) > limit
         ? { action: 'lower', category: row.category, cut, limit, budget, pledged }
         : { action: 'keep', category: row.category, cut, limit, budget, pledged };
@@ -674,10 +695,14 @@ export const commitBudgetSteps = async (token: string, steps: BudgetStep[]) => {
   let changed = 0;
   for (const step of steps) {
     if (step.action === 'create') {
-      await createBudget(token, { name: step.category, category: step.category, limit_amount: step.limit });
+      await createBudget(token, {
+        name: step.category,
+        category: step.category,
+        limit_amount: step.limit,
+      });
       changed += 1;
     } else if (step.action === 'lower') {
-      // Same name and category: a pledged budget keeps its goal and pledge.
+      // Same name and category; pledged budgets never reach here.
       await updateBudget(token, step.budget.id, {
         name: step.budget.name,
         category: step.budget.category,
@@ -696,11 +721,18 @@ export const budgetStepNote = (step: BudgetStep) =>
   step.action === 'one_off'
     ? 'one-off, done'
     : step.action === 'keep'
-      ? `budget ${formatMoney(toAmount(step.budget.limit_amount))} stays`
+      ? step.pledged
+        ? `pledged for a goal, budget ${formatMoney(toAmount(step.budget.limit_amount))} stays`
+        : `budget ${formatMoney(toAmount(step.budget.limit_amount))} stays`
       : `budget ${formatMoney(step.limit)}`;
 
 /** "MacBook · ₹43,000 × 6 · from Mar 2027". */
-export const planHeadline = (item: AffordItem, pay: AffordPay, result: AffordResult, today = new Date()) => {
+export const planHeadline = (
+  item: AffordItem,
+  pay: AffordPay,
+  result: AffordResult,
+  today = new Date()
+) => {
   const start = result.start || pay.start || '';
   if (pay.mode === 'emi') {
     return `${item.name} · ${formatMoney(pay.monthly ?? result.need)} × ${pay.months ?? 0}${
