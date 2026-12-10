@@ -117,7 +117,8 @@ function MarkView({ mark, index }: { mark: Mark; index: number }) {
   );
 }
 
-const Drawing = memo(function Drawing({ marks }: { marks: Mark[] }) {
+/** The pen marks of a drawing, for any component that draws in the card box. */
+export const SketchMarks = memo(function Drawing({ marks }: { marks: Mark[] }) {
   return (
     <>
       {marks.map((mark, index) => (
@@ -223,7 +224,7 @@ function SketchCardBase({
           <Rect x="0" y="0" width={VW} height={VH} fill={`url(#${id}g)`} />
           <Rect x="0" y="0" width={VW} height={VH} fill={`url(#${id}l)`} />
           <G mask={`url(#${id}m)`}>
-            <Drawing marks={marks} />
+            <SketchMarks marks={marks} />
           </G>
           {bare ? null : (
             <>

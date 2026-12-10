@@ -89,11 +89,11 @@ describe('Add an account in one sheet (P21)', () => {
     const ui = await render(<ManageAccountScreen />);
     await fireEvent.press(ui.getByTestId('account-type-bank'));
     expect(ui.getByText('Balance today')).toBeTruthy();
-    expect(ui.getByText('Colour, default')).toBeTruthy();
+    expect(ui.getByText('Look, default')).toBeTruthy();
 
     await fireEvent.press(ui.getByTestId('account-type-debit_card'));
     expect(ui.queryByText('Current balance')).toBeNull();
-    expect(ui.getByText('Balance, colour, default')).toBeTruthy();
+    expect(ui.getByText('Balance, look, default')).toBeTruthy();
   });
 
   it('points out an account that looks like one already added', async () => {
@@ -156,7 +156,7 @@ describe('Add an account in one sheet (P21)', () => {
       .mockResolvedValue({ id: 7, type: 'credit_card', name: 'Card', color: '#8257E5' } as never);
     const ui = await render(<ManageAccountScreen />);
     await fireEvent.press(ui.getByTestId('account-type-credit_card'));
-    expect(ui.getByText('Limit, due date, colour, default')).toBeTruthy();
+    expect(ui.getByText('Limit, due date, look, default')).toBeTruthy();
     expect(ui.queryByPlaceholderText('500')).toBeNull();
 
     await fireEvent.press(ui.getByTestId('account-more-details'));
@@ -173,7 +173,7 @@ describe('Add an account in one sheet (P21)', () => {
     const ui = await render(<ManageAccountScreen />);
     await fireEvent.press(ui.getByTestId('account-type-cash'));
     expect(ui.getByText('Cash in hand')).toBeTruthy();
-    expect(ui.getByText('Colour, default')).toBeTruthy();
+    expect(ui.getByText('Look, default')).toBeTruthy();
   });
 
   it('will not save a blank name', async () => {

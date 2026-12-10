@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { PrimaryButton } from '@/components/ui/Button';
@@ -11,7 +11,9 @@ import { KeyboardAvoidingScreen } from '@/components/ui/KeyboardAvoidingScreen';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { type AccountType, type CreditKind } from '@/lib/accounts';
-import { typeOptions, COLORS, COLOR_NAMES } from '@/lib/account-form';
+import { AccountThumb, LookPicker } from '@/components/accounts/AccountSketch';
+import { typeOptions } from '@/lib/account-form';
+import { LOOK_LABELS, accountArtFrom, encodeLook, type AccountArt, type CardToneKind } from '@/lib/card-art';
 import { styles } from './account-form-styles';
 
 type AccountFormStepOneProps = {
@@ -53,7 +55,8 @@ export function AccountFormStepOne({
   creditKind = '',
 }: AccountFormStepOneProps) {
   const theme = useThemeTokens().colors;
-  const colorName = COLOR_NAMES[selectedColor] ?? 'Custom colour';
+  const art = accountArtFrom({ type: selectedType, credit_kind: creditKind, color: selectedColor });
+  const lookName = `${LOOK_LABELS[art.tone]} look`;
   return (
     <>
       <ScreenHeader
@@ -125,7 +128,7 @@ export function AccountFormStepOne({
           />
         </View>
 
-        {/* Colour and default are preferences rather than facts about the
+        {/* Look and default are preferences rather than facts about the
             account, and both arrive with an answer already chosen — so each
             is a row that says what that answer is. */}
         <View style={[styles.rowsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -133,15 +136,15 @@ export function AccountFormStepOne({
             testID="account-style-options"
             accessibilityRole="button"
             accessibilityState={{ expanded: showStyleOptions }}
-            accessibilityLabel={`Colour, ${colorName}`}
+            accessibilityLabel={`Look, ${lookName}`}
             onPress={() => setShowStyleOptions((open) => !open)}
             style={styles.prefRow}
             pressedStyle={{ opacity: 0.7 }}>
             <ThemedText tone="muted" style={styles.prefLabel}>
-              Colour
+              Look
             </ThemedText>
-            <View style={[styles.colorDot, { backgroundColor: selectedColor }]} />
-            <ThemedText style={[styles.prefValue, { color: theme.text }]}>{colorName}</ThemedText>
+            <AccountThumb art={art} width={30} height={20} radius={5} />
+            <ThemedText style={[styles.prefValue, { color: theme.text }]}>{LOOK_LABELS[art.tone]}</ThemedText>
             <MaterialCommunityIcons
               name={showStyleOptions ? 'chevron-up' : 'chevron-right'}
               size={16}
@@ -149,25 +152,7 @@ export function AccountFormStepOne({
             />
           </PressableView>
           {showStyleOptions ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.colorScroll}>
-              {COLORS.map((color) => {
-                const isSelected = selectedColor === color;
-                return (
-                  <TouchableOpacity
-                    key={color}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${COLOR_NAMES[color] ?? color} colour`}
-                    accessibilityState={{ selected: isSelected }}
-                    onPress={() => setSelectedColor(color)}
-                    style={[styles.colorItem, { backgroundColor: color }, isSelected && styles.colorItemSelected]}>
-                    {isSelected && <View style={[styles.colorRing, { borderColor: theme.text }]} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+            <LookPicker art={art} value={art.tone} onChange={(tone) => setSelectedColor(encodeLook(tone))} />
           ) : null}
           <PressableView
             accessibilityRole="switch"
@@ -217,28 +202,31 @@ export function AccountFormStepOne({
 }
 
 /**
- * Colour and default. Under its own header it is a fold that says what both
+ * Look and default. Under its own header it is a fold that says what both
  * already are; `flat` drops the header for a place that is already a fold.
+ * The Look replaced a row of colour swatches that were saved and never shown
+ * (audit L1): it is the account's own drawing in the four mood tones.
  */
 export function AccountStyleFold({
   isDefault,
-  selectedColor,
+  art,
+  onPickLook,
   setIsDefault,
-  setSelectedColor,
   open,
   setOpen,
   flat = false,
 }: {
   isDefault: boolean;
-  selectedColor: string;
+  /** The account's object in its current look. */
+  art: AccountArt;
+  onPickLook: (tone: CardToneKind) => void;
   setIsDefault: Dispatch<SetStateAction<boolean>>;
-  setSelectedColor: Dispatch<SetStateAction<string>>;
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
   flat?: boolean;
 }) {
   const theme = useThemeTokens().colors;
-  const colorName = COLOR_NAMES[selectedColor] ?? 'Custom colour';
+  const lookName = `${LOOK_LABELS[art.tone]} look`;
   return (
     <View style={[styles.rowsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
       {flat ? null : (
@@ -246,14 +234,14 @@ export function AccountStyleFold({
           testID="account-style-options"
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={`Colour and default, ${colorName}, ${isDefault ? 'your default' : 'not your default'}`}
+          accessibilityLabel={`Look and default, ${lookName}, ${isDefault ? 'your default' : 'not your default'}`}
           onPress={() => setOpen((current) => !current)}
           style={chipStyles.foldHeader}
           pressedStyle={{ opacity: 0.7 }}>
           <View style={{ flex: 1 }}>
-            <ThemedText style={[chipStyles.foldTitle, { color: theme.text }]}>Colour & default</ThemedText>
+            <ThemedText style={[chipStyles.foldTitle, { color: theme.text }]}>Look & default</ThemedText>
             <ThemedText tone="muted" style={chipStyles.foldCaption}>
-              {colorName} · {isDefault ? 'Your default' : 'Not your default'}
+              {lookName} · {isDefault ? 'Your default' : 'Not your default'}
             </ThemedText>
           </View>
           <MaterialCommunityIcons
@@ -265,26 +253,12 @@ export function AccountStyleFold({
       )}
       {open || flat ? (
         <>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={flat ? undefined : { borderTopWidth: 1, borderTopColor: theme.border }}
-            contentContainerStyle={styles.colorScroll}>
-            {COLORS.map((color) => {
-              const isSelected = selectedColor === color;
-              return (
-                <TouchableOpacity
-                  key={color}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${COLOR_NAMES[color] ?? color} colour`}
-                  accessibilityState={{ selected: isSelected }}
-                  onPress={() => setSelectedColor(color)}
-                  style={[styles.colorItem, { backgroundColor: color }, isSelected && styles.colorItemSelected]}>
-                  {isSelected && <View style={[styles.colorRing, { borderColor: theme.text }]} />}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+          <View style={flat ? null : { borderTopWidth: 1, borderTopColor: theme.border }}>
+            <ThemedText tone="muted" style={chipStyles.lookLabel}>
+              Look
+            </ThemedText>
+            <LookPicker art={art} value={art.tone} onChange={onPickLook} />
+          </View>
           <PressableView
             accessibilityRole="switch"
             accessibilityState={{ checked: isDefault }}
@@ -328,5 +302,12 @@ const chipStyles = StyleSheet.create({
   foldCaption: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  lookLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    paddingHorizontal: 14,
+    paddingTop: 10,
   },
 });
