@@ -39,9 +39,10 @@ jest.mock('@/lib/splits', () => ({
 
 // "Already recorded" and "Not mine" ask first, through the themed dialog.
 const mockConfirm = jest.fn().mockResolvedValue(true);
+const mockAlert = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/components/ui/AppDialogProvider', () => ({
   ...jest.requireActual('@/components/ui/AppDialogProvider'),
-  useAppDialog: () => ({ confirm: mockConfirm, alert: jest.fn(), choose: jest.fn() }),
+  useAppDialog: () => ({ confirm: mockConfirm, alert: mockAlert, choose: jest.fn() }),
 }));
 
 const mockConfirmOccurrence = jest.fn().mockResolvedValue(undefined);
@@ -470,7 +471,8 @@ describe('a long "Needs you" (2026-11-13)', () => {
 describe('settle-up follow-ups (2026-12-11)', () => {
   beforeEach(() => {
     mockConfirm.mockClear().mockResolvedValue(true);
-    mockDecide.mockClear();
+    mockAlert.mockClear();
+    mockDecide.mockClear().mockResolvedValue(null);
     mockDispute.mockClear().mockResolvedValue(undefined);
     mockPush.mockClear();
   });
@@ -538,6 +540,62 @@ describe('settle-up follow-ups (2026-12-11)', () => {
       fireEvent.press(screen.getByText('Not mine'));
     });
     expect(mockDispute).not.toHaveBeenCalled();
+  });
+
+  it('says there is nothing to match when Already recorded has no record of the reader’s own', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { SplitApiError } = require('@/lib/splits');
+    mockDecide.mockRejectedValue(new SplitApiError('x', 409, 'no_matching_record'));
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 47, type: 'split.settlement.recorded', action_url: '/split/settlements/72', title: 'Biwi recorded a settlement', amount: '500.00' }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByTestId('settlement-already-72')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('settlement-already-72'));
+    });
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message:
+          "You haven't recorded this ₹500 payment yourself, so there's nothing to match it with. Confirm it if it reached you, or Deny it if it didn't.",
+      })
+    );
+    expect(mockDelete).not.toHaveBeenCalledWith('token', 47);
+    expect(screen.getByTestId('settlement-confirm-72')).toBeTruthy();
+  });
+
+  it('asks the author to delete one that cannot be questioned, and keeps Not mine', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { SplitApiError } = require('@/lib/splits');
+    mockDispute.mockRejectedValue(new SplitApiError('x', 409, 'split_settlement_not_disputable'));
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 48, type: 'split.settlement.received', action_url: '/split/settlements/93', title: 'Biwi recorded your payment in Flat', body: 'Biwi says you paid them ₹200.' }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('Not mine')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByText('Not mine'));
+    });
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "This one can't be questioned from here. Ask Biwi to delete it if it's wrong." })
+    );
+    expect(screen.getByText('Not mine')).toBeTruthy();
+  });
+
+  it('reads who recorded it with and without the group in the title', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { settlementReceivedDetails } = require('@/lib/notifications');
+    const received = (title: string) =>
+      settlementReceivedDetails({ type: 'split.settlement.received', action_url: '/split/settlements/5', title, body: 'Biwi says you paid them ₹1,250.' });
+    expect(received('Biwi ❤️ recorded your payment')).toEqual({ settlementId: 5, authorName: 'Biwi ❤️', amount: 1250 });
+    expect(received('Biwi ❤️ recorded your payment in Noida Home')).toEqual({ settlementId: 5, authorName: 'Biwi ❤️', amount: 1250 });
+    expect(received('Rahul Sharma recorded your payment in Goa in March')?.authorName).toBe('Rahul Sharma');
   });
 
   it('says why when the server will not take Not mine', async () => {

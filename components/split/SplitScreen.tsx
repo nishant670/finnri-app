@@ -131,6 +131,8 @@ import {
   decideSplitSettlement,
   deleteSplitBill,
   alreadyRecordedQuestion,
+  isNoMatchingRecord,
+  noMatchingRecordMessage,
   DuplicateSettlementError,
   duplicateSettlementQuestion,
   fetchPendingSplitSettlements,
@@ -1729,14 +1731,28 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         // Dismissed: nothing saved, and the sheet stays as it was.
         if (choice === null) return;
         if (choice === 'primary') {
-          haptics.select();
+          const { match } = firstError;
+          const recorder = match.recorded_by_name.trim() || theirName;
+          // Their record is waiting on the reader: the same payment is a yes
+          // to it, so it is confirmed rather than left pending. Null means it
+          // was answered elsewhere meanwhile, which still counts it once.
+          if (match.can_confirm) await decideSplitSettlement(token, match.id, 'confirm');
+          haptics.saved();
           closeModal();
           await loadSplitData();
-          void dialog.alert({
-            title: 'Already counted',
-            message: `${firstError.match.recorded_by_name.trim() || theirName} already recorded it, so it counts in both your balances. Nothing new was saved.`,
-            tone: 'success',
-          });
+          void dialog.alert(
+            match.can_confirm
+              ? {
+                  title: 'Confirmed',
+                  message: `Confirmed ${recorder}'s record. It counts once.`,
+                  tone: 'success',
+                }
+              : {
+                  title: 'Already counted',
+                  message: `${recorder} already recorded it, so it counts in both your balances. Nothing new was saved.`,
+                  tone: 'success',
+                }
+          );
           return;
         }
         // Nothing was saved, so the resend is a new attempt with its own key.
@@ -2504,7 +2520,14 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       // than patched: the figure it changes is computed across every group.
       await loadSplitData();
     } catch (decisionError) {
-      reportSplitError(decisionError, 'Unable to record that decision.');
+      // Already recorded with no record of their own: nothing changed, and the
+      // card stays for a Confirm or Deny.
+      if (isNoMatchingRecord(decisionError)) {
+        haptics.rejected();
+        void dialog.alert(noMatchingRecordMessage(settlement.amount));
+      } else {
+        reportSplitError(decisionError, 'Unable to record that decision.');
+      }
     } finally {
       setDecidingSettlementId(null);
     }

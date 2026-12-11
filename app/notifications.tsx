@@ -31,6 +31,10 @@ import {
   alreadyRecordedQuestion,
   decideSplitSettlement,
   disputeSplitSettlement,
+  isNoMatchingRecord,
+  isNotDisputable,
+  noMatchingRecordMessage,
+  notDisputableMessage,
   type SettlementDecision,
 } from '@/lib/splits';
 import { categoryTile } from '@/lib/categories';
@@ -269,14 +273,7 @@ export default function NotificationsScreen() {
     if (!token || !id || deciding) return;
     // "Already recorded" takes this record off, so it is asked first.
     if (decision === 'already_recorded') {
-      const amount = notificationAmount(notification);
-      const question = alreadyRecordedQuestion(amount ?? 0);
-      const sure = await dialog.confirm(
-        amount === null
-          ? { ...question, message: "Use this when you already recorded this payment yourself. This copy comes off, so it isn't counted twice." }
-          : question
-      );
-      if (!sure) return;
+      if (!(await dialog.confirm(alreadyRecordedQuestion(notificationAmount(notification))))) return;
     }
     setDeciding(id);
     setActionError(null);
@@ -290,7 +287,9 @@ export default function NotificationsScreen() {
       await load(true);
     } catch (decideError) {
       haptics.rejected();
-      setActionError(getFriendlyErrorMessage(decideError, 'Could not answer that settle-up.'));
+      // Already recorded with nothing of their own to match: nothing changed.
+      if (isNoMatchingRecord(decideError)) void dialog.alert(noMatchingRecordMessage(notificationAmount(notification)));
+      else setActionError(getFriendlyErrorMessage(decideError, 'Could not answer that settle-up.'));
     } finally {
       setDeciding(null);
     }
@@ -323,7 +322,9 @@ export default function NotificationsScreen() {
       void load(true);
     } catch (disputeError) {
       haptics.rejected();
-      setActionError(getFriendlyErrorMessage(disputeError, "Couldn't send that. Try again."));
+      // Not questionable from this side: the author is the one who can fix it.
+      if (isNotDisputable(disputeError)) void dialog.alert(notDisputableMessage(details.authorName));
+      else setActionError(getFriendlyErrorMessage(disputeError, "Couldn't send that. Try again."));
     } finally {
       setDeciding(null);
     }
@@ -534,7 +535,7 @@ export default function NotificationsScreen() {
                     <PressableView
                       testID={`settlement-already-${id}`}
                       accessibilityRole="button"
-                      accessibilityHint="Takes this copy off so the payment isn't counted twice"
+                      accessibilityHint="Only if you already saved this same payment yourself"
                       disabled={deciding !== null}
                       onPress={() => void decide(item, 'already_recorded')}
                       style={[styles.chip, styles.alreadyChip, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}

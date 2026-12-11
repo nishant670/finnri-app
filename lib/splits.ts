@@ -490,6 +490,13 @@ export type DuplicateSettlementMatch = {
   created_at: string;
   recorded_by_name: string;
   direction: 'they_paid_you' | 'you_paid_them';
+  /** Absent from servers before it was sent. */
+  status?: 'pending' | 'confirmed';
+  /**
+   * Their record is waiting on the reader, so "Same payment" confirms it
+   * rather than leaving it pending. Absent (false) on older servers.
+   */
+  can_confirm: boolean;
 };
 
 /**
@@ -520,6 +527,8 @@ const readDuplicateSettlementMatch = (payload: unknown): DuplicateSettlementMatc
     created_at: typeof match.created_at === 'string' ? match.created_at : '',
     recorded_by_name: typeof match.recorded_by_name === 'string' ? match.recorded_by_name : '',
     direction: match.direction === 'you_paid_them' ? 'you_paid_them' : 'they_paid_you',
+    ...(match.status === 'pending' || match.status === 'confirmed' ? { status: match.status } : {}),
+    can_confirm: match.can_confirm === true,
   };
 };
 
@@ -540,7 +549,8 @@ const recordedWhen = (match: DuplicateSettlementMatch): string | null => {
 /**
  * The "Same payment?" question for a 409 `possible_duplicate_settlement`,
  * worded from the reader's side: "Biwi already recorded paying you ₹500, today
- * at 3:10 pm. Is this the same payment?"
+ * at 3:10 pm. Is this the same payment?" — with "and it's waiting for you"
+ * when their record is pending on the reader and Same payment confirms it.
  */
 export const duplicateSettlementQuestion = (
   match: DuplicateSettlementMatch,
@@ -553,9 +563,10 @@ export const duplicateSettlementQuestion = (
       ? `${who} already recorded getting ${amount} from you`
       : `${who} already recorded paying you ${amount}`;
   const when = recordedWhen(match);
+  const waiting = match.can_confirm ? ", and it's waiting for you" : '';
   return {
     title: 'Same payment?',
-    message: `${what}${when ? `, ${when}` : ''}. Is this the same payment?`,
+    message: `${what}${when ? `, ${when}` : ''}${waiting}. Is this the same payment?`,
   };
 };
 
@@ -1052,12 +1063,42 @@ export type SettlementDecision = 'confirm' | 'deny' | 'already_recorded';
  * The check before "Already recorded": it takes this record off, so it is only
  * right when the reader has their own record of the same money.
  */
-export const alreadyRecordedQuestion = (amount: number) => ({
+export const alreadyRecordedQuestion = (amount: number | null) => ({
   title: 'Already recorded?',
-  message: `Use this when you already recorded this ${formatMoney(amount, { sign: 'never' })} payment yourself. This copy comes off, so it isn't counted twice.`,
+  message: `Only if you already saved this ${amount === null ? '' : `${formatMoney(amount, { sign: 'never' })} `}payment yourself in Finnri. Your record stays and this one comes off, so it counts once.`,
   confirmLabel: 'Already recorded',
   cancelLabel: 'Back',
 });
+
+/**
+ * 409 `no_matching_record` on Already recorded: the reader has no record of
+ * their own to match it with, so nothing changed.
+ */
+export const isNoMatchingRecord = (error: unknown): boolean =>
+  error instanceof SplitApiError && error.status === 409 && error.code === 'no_matching_record';
+
+export const noMatchingRecordMessage = (amount: number | null) => ({
+  title: 'Nothing to match',
+  message: `You haven't recorded this ${amount === null ? '' : `${formatMoney(amount, { sign: 'never' })} `}payment yourself, so there's nothing to match it with. Confirm it if it reached you, or Deny it if it didn't.`,
+  tone: 'warning' as const,
+});
+
+/** 409 `split_settlement_not_disputable` on Not mine. */
+export const isNotDisputable = (error: unknown): boolean =>
+  error instanceof SplitApiError && error.status === 409 && error.code === 'split_settlement_not_disputable';
+
+export const notDisputableMessage = (author: string | null) => ({
+  title: "Can't question this one",
+  message: `This one can't be questioned from here. Ask ${author ?? 'them'} to delete it if it's wrong.`,
+  tone: 'warning' as const,
+});
+
+/** The `error` code of a JSON error body, read from a copy of the response. */
+const peekErrorCode = async (response: Response): Promise<string | null> => {
+  const payload: unknown = await response.clone().json().catch(() => null);
+  const code = (payload as { error?: unknown } | null)?.error;
+  return typeof code === 'string' ? code : null;
+};
 
 /**
  * Answer a settlement recorded against the reader.
@@ -1085,6 +1126,14 @@ export const decideSplitSettlement = async (
         }
       : { method: 'POST', headers: authHeaders(token) }
   );
+  if (response.status === 409 && alreadyRecorded && (await peekErrorCode(response)) === 'no_matching_record') {
+    // Nothing changed: the reader has no record of their own to match.
+    throw new SplitApiError(
+      "You haven't recorded this payment yourself, so there's nothing to match it with.",
+      409,
+      'no_matching_record'
+    );
+  }
   if (response.status === 409 || response.status === 404) {
     return null;
   }
@@ -1124,10 +1173,13 @@ export const disputeSplitSettlement = async (token: string, settlementId: number
     headers: authHeaders(token),
   });
   if (response.status === 404 || response.status === 409) {
+    const code = response.status === 409 ? await peekErrorCode(response) : null;
     throw new SplitApiError(
-      "Couldn't send that. The payment may already be removed or questioned.",
+      code === 'split_settlement_not_disputable'
+        ? "This one can't be questioned from here."
+        : "Couldn't send that. The payment may already be removed or questioned.",
       response.status,
-      response.status === 404 ? 'not_found' : 'conflict'
+      code ?? (response.status === 404 ? 'not_found' : 'conflict')
     );
   }
   if (!response.ok) {

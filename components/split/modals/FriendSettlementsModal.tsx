@@ -21,6 +21,8 @@ import {
   decideSplitSettlement,
   deleteSplitSettlement,
   fetchFriendSettlementHistory,
+  isNoMatchingRecord,
+  noMatchingRecordMessage,
   type SettlementDecision,
   type SplitActivityItem,
   type SplitFriend,
@@ -95,7 +97,12 @@ export function FriendSettlementsModal({
       onChanged?.();
     } catch (decisionError) {
       haptics.rejected();
-      setError(getFriendlyErrorMessage(decisionError, 'Unable to record that decision.'));
+      if (isNoMatchingRecord(decisionError)) {
+        // Nothing changed; the row keeps Confirm and Deny.
+        void dialog.alert(noMatchingRecordMessage(row.amount));
+      } else {
+        setError(getFriendlyErrorMessage(decisionError, 'Unable to record that decision.'));
+      }
     } finally {
       setDecidingId(null);
     }

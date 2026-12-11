@@ -2,7 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import SplitScreen from '@/components/split/SplitScreen';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
-import { duplicateSettlementQuestion } from '@/lib/splits';
+import { disputeSplitSettlement, duplicateSettlementQuestion, isNotDisputable } from '@/lib/splits';
 
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
@@ -45,6 +45,9 @@ const saved = (id: number) =>
 
 type Answer = (body: Record<string, unknown>, attempt: number) => Response;
 
+/** What `/settlements/:id/deny` answers; the 409 is the new `no_matching_record`. */
+let denyAnswer: () => Response;
+
 /**
  * Splits with Biwi, who is owed ₹250, and a settlements endpoint that answers
  * each POST through `answer`. `pending` is what /settlements/pending lists.
@@ -57,8 +60,9 @@ const serve = (answer: Answer, pending: unknown[] = []) => {
       attempts += 1;
       return answer(JSON.parse(String(init.body)), attempts);
     }
-    if (/^\/v1\/split\/settlements\/\d+\/deny$/.test(url.pathname)) {
-      return json({ id: 31, friend_id: 7, amount: '400.00', direction: 'user_paid_friend', status: 'denied', date: '2026-12-10' });
+    if (/^\/v1\/split\/settlements\/\d+\/deny$/.test(url.pathname)) return denyAnswer();
+    if (/^\/v1\/split\/settlements\/\d+\/confirm$/.test(url.pathname)) {
+      return json({ id: 90, friend_id: 7, amount: '250.00', direction: 'friend_paid_user', status: 'confirmed', date: '2026-12-11' });
     }
     if (url.pathname === '/v1/split/friends') return json([biwi]);
     if (url.pathname === '/v1/split/balances') {
@@ -70,6 +74,14 @@ const serve = (answer: Answer, pending: unknown[] = []) => {
     return json([]);
   }) as unknown as typeof fetch;
 };
+
+beforeEach(() => {
+  denyAnswer = () =>
+    json({ id: 31, friend_id: 7, amount: '400.00', direction: 'user_paid_friend', status: 'denied', date: '2026-12-10' });
+});
+
+const calledPath = (path: string) =>
+  (global.fetch as jest.Mock).mock.calls.filter(([input]) => new URL(String(input)).pathname === path);
 
 const settlementPosts = () =>
   (global.fetch as jest.Mock).mock.calls.filter(
@@ -150,9 +162,40 @@ describe('the same payment recorded from both sides', () => {
     expect(screen.queryByText('Same payment?')).toBeNull();
   });
 
+  it('confirms their waiting record on Same payment, when the server says it can', async () => {
+    serve(() =>
+      json({ ...duplicate, match: { ...duplicate.match, direction: 'they_paid_you', status: 'pending', can_confirm: true } }, 409)
+    );
+    const screen = await renderSplits();
+    await saveYouPaid(screen);
+
+    expect(
+      await screen.findByText(
+        /^Biwi already recorded paying you ₹250, today at .+, and it's waiting for you\. Is this the same payment\?$/
+      )
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByText('Same payment'));
+
+    expect(await screen.findByText("Confirmed Biwi's record. It counts once.")).toBeTruthy();
+    expect(calledPath('/v1/split/settlements/90/confirm')).toHaveLength(1);
+    expect(settlementPosts()).toHaveLength(1);
+    expect(screen.queryByText('Already counted')).toBeNull();
+  });
+
+  it('confirms nothing on an older server that does not say can_confirm', async () => {
+    serve(() => json({ ...duplicate, match: { ...duplicate.match, status: 'pending' } }, 409));
+    const screen = await renderSplits();
+    await saveYouPaid(screen);
+    expect(await screen.findByText(/^Biwi already recorded getting ₹250 from you, today at [^,]+\. Is/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Same payment'));
+
+    expect(await screen.findByText('Already counted')).toBeTruthy();
+    expect(calledPath('/v1/split/settlements/90/confirm')).toHaveLength(0);
+  });
+
   it('words the question for money they say they paid you', () => {
     const { message } = duplicateSettlementQuestion(
-      { ...duplicate.match, amount: 1500, direction: 'they_paid_you', created_at: '' , date: '2026-01-02' },
+      { ...duplicate.match, amount: 1500, direction: 'they_paid_you', created_at: '', date: '2026-01-02', can_confirm: false },
       'Your friend'
     );
     expect(message).toMatch(/^Biwi already recorded paying you ₹1,500, .+\. Is this the same payment\?$/);
@@ -176,7 +219,7 @@ describe('"Did it reach you?" — Already recorded', () => {
     const screen = await renderSplits();
     await fireEvent.press(await screen.findByLabelText('Already recorded this settlement'));
     expect(await screen.findByText('Already recorded?')).toBeTruthy();
-    expect(screen.getByText(/this ₹400 payment yourself\. This copy comes off, so it isn't counted twice\./)).toBeTruthy();
+    expect(screen.getByText(/^Only if you already saved this ₹400 payment yourself in Finnri\./)).toBeTruthy();
 
     const buttons = screen.getAllByText('Already recorded');
     await fireEvent.press(buttons[buttons.length - 1]);
@@ -188,5 +231,38 @@ describe('"Did it reach you?" — Already recorded', () => {
       expect(deny).toBeTruthy();
       expect(JSON.parse(String(deny?.[1]?.body))).toEqual({ reason: 'already_recorded' });
     });
+  });
+
+  it('says there is nothing to match when the reader has no record of their own', async () => {
+    denyAnswer = () => json({ error: 'no_matching_record' }, 409);
+    serve(() => saved(15), [
+      { id: 31, user_id: 44, friend_id: 9, amount: '400.00', direction: 'user_paid_friend', status: 'pending', date: '2026-12-10', recorded_by_name: 'Biwi' },
+    ]);
+    const screen = await renderSplits();
+    await fireEvent.press(await screen.findByLabelText('Already recorded this settlement'));
+    await screen.findByText('Already recorded?');
+    const buttons = screen.getAllByText('Already recorded');
+    await fireEvent.press(buttons[buttons.length - 1]);
+
+    expect(
+      await screen.findByText(
+        "You haven't recorded this ₹400 payment yourself, so there's nothing to match it with. Confirm it if it reached you, or Deny it if it didn't."
+      )
+    ).toBeTruthy();
+    // The request stays for a Confirm or Deny.
+    expect(screen.getByLabelText('Confirm this settlement')).toBeTruthy();
+  });
+});
+
+describe('Not mine on a payment that cannot be questioned', () => {
+  it('reads split_settlement_not_disputable off a 409, and only that', async () => {
+    global.fetch = jest.fn(async () => json({ error: 'split_settlement_not_disputable' }, 409)) as unknown as typeof fetch;
+    const notDisputable = await disputeSplitSettlement('session', 5).catch((error: unknown) => error);
+    expect(isNotDisputable(notDisputable)).toBe(true);
+
+    global.fetch = jest.fn(async () => json({ error: 'not_found' }, 404)) as unknown as typeof fetch;
+    const missing = await disputeSplitSettlement('session', 5).catch((error: unknown) => error);
+    expect(isNotDisputable(missing)).toBe(false);
+    expect((missing as Error).message).toMatch(/^Couldn't send that/);
   });
 });

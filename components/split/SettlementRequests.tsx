@@ -94,8 +94,8 @@ export function SettlementRequests({
               </TText>
             ) : null}
             <TText className="mt-2 text-xs" style={{ color: theme.muted }}>
-              It is already counted in your balance. Deny it and the balance goes back. Recorded it
-              yourself already? Tap Already recorded so it isn&apos;t counted twice.
+              It is already counted in your balance. Deny it and the balance goes back. Already
+              recorded only if you saved this same payment yourself, so it counts once.
             </TText>
 
             <View className="mt-5 flex-row gap-3">
