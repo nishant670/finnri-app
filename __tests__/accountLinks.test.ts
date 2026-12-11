@@ -193,3 +193,17 @@ describe('a linked account has no balance to ask for', () => {
     expect(describeReceiptBalanceUpdate(linkedUpi, 5000, entry)).toBeNull();
   });
 });
+
+describe('describeLinkedMonth', () => {
+  it('explains what a linked card moved, or says nothing', () => {
+    const { describeLinkedMonth } = jest.requireActual('@/lib/account-links');
+    expect(describeLinkedMonth(undefined, ['QA Debit'])).toBeNull();
+    expect(describeLinkedMonth({ spent_this_month: 0, received_this_month: 0 }, ['QA Debit'])).toBeNull();
+    expect(describeLinkedMonth({ spent_this_month: 500, received_this_month: 0 }, ['QA Debit 9911'])).toBe(
+      'Also ₹500 paid with QA Debit 9911 this month. It is in the balance above.'
+    );
+    expect(describeLinkedMonth({ spent_this_month: 500, received_this_month: 1200 }, ['Debit', 'UPI'])).toBe(
+      'Also ₹500 paid and ₹1,200 received with Debit and UPI this month. It is in the balance above.'
+    );
+  });
+});

@@ -349,7 +349,15 @@ export const getAccountSetupItems = (account: Account): AccountSetupItem[] => {
       key: 'provider',
       label: providerLabel,
       complete: Boolean(provider),
-      detail: provider || (accountType === 'upi' ? 'GPay, PhonePe, Paytm' : 'Where the money is held'),
+      // A debit card's bank is the one that issued it; where its money is
+      // held is the linked bank account, so don't ask that again.
+      detail:
+        provider ||
+        (accountType === 'upi'
+          ? 'GPay, PhonePe, Paytm'
+          : accountType === 'debit_card'
+            ? 'The bank that issued it'
+            : 'Where the money is held'),
     },
     {
       key: 'identifier',

@@ -60,7 +60,7 @@ import { isDrawnCard } from '@/lib/card-list';
 import { fetchCardProducts } from '@/lib/card-products';
 import { userDisplayName } from '@/lib/display-name';
 import { formatMoney } from '@/lib/money';
-import { accountShortName, linkedWays, paysFromAccount } from '@/lib/account-links';
+import { accountShortName, describeLinkedMonth, linkedWays, paysFromAccount } from '@/lib/account-links';
 import { entryMonthRange, openFilteredTransactions } from '@/lib/transaction-links';
 import {
   Account,
@@ -372,6 +372,10 @@ export default function AccountDetailsScreen() {
   const lastActivity = account ? getLastActivityLabel(account) : null;
   const paysFrom = account ? paysFromAccount(account, accounts) : null;
   const waysToPay = account ? linkedWays(account, accounts) : [];
+  // What the linked debit card / UPI moved this month is already in the
+  // balance above but not in this account's own figures; say so, or the
+  // balance falls with nothing here to explain it.
+  const linkedMonthLine = describeLinkedMonth(account?.summary?.linked, waysToPay.map((way) => way.name));
   const setupItems = useMemo(() => (account ? getAccountSetupItems(account) : []), [account]);
   const setupComplete = setupItems.every((item) => item.complete);
   // Delete is refused while any transaction uses the account, so the sheet
@@ -902,7 +906,7 @@ export default function AccountDetailsScreen() {
           </>
         ) : null}
 
-        {account.summary && account.summary.entries_total > 0 ? (
+        {account.summary && (account.summary.entries_total > 0 || linkedMonthLine) ? (
           <>
             <SectionTitle title="This month" />
             <View style={[styles.card, styles.strip, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -923,6 +927,11 @@ export default function AccountDetailsScreen() {
                 </View>
               ))}
             </View>
+            {linkedMonthLine ? (
+              <ThemedText testID="account-linked-month" tone="muted" style={[styles.body, styles.linkedMonth]}>
+                {linkedMonthLine}
+              </ThemedText>
+            ) : null}
           </>
         ) : null}
         {/* The figures behind the hero, so the headline can be checked rather
@@ -1288,6 +1297,10 @@ const styles = StyleSheet.create({
   linkedWays: {
     marginTop: 6,
     textAlign: 'center',
+  },
+  linkedMonth: {
+    marginTop: 8,
+    paddingHorizontal: 4,
   },
   // A long bank name shortens inside the pill instead of pushing past the hero.
   paysFrom: {
