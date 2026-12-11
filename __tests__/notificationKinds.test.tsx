@@ -66,6 +66,8 @@ describe('notification kinds (R10-Kinds)', () => {
     expect(notificationKind('account.needs_setup').icon).toBe('bank-outline');
     expect(notificationKind('card_statement.overdue').icon).toBe('calendar-alert');
     expect(notificationKind('split.settlement.recorded').action).toBe('Review in Splits');
+    // Money the other side recorded receiving: news, nothing to answer.
+    expect(notificationKind('split.settlement.received')).toMatchObject({ icon: 'hand-coin-outline', action: 'Open Splits' });
     expect(notificationKind('something.new').icon).toBe('bell-outline');
     expect(notificationKind('billing.pass.gifted')).toMatchObject({ icon: 'gift-outline', action: 'See your pass' });
   });
