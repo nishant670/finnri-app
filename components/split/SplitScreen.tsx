@@ -1666,6 +1666,23 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       setSettlementPaymentModeMissing(true);
       return;
     }
+    const friend = friendById.get(settlementFriendId);
+    const friendName = friend?.name?.trim() || 'your friend';
+    // Money you say you received is final the moment it is saved: lowering what
+    // somebody owes needs nobody's OK. So this is the one chance to catch a
+    // wrong amount or the wrong friend before it closes their balance.
+    if (settlementDirection === 'friend_paid_user') {
+      Keyboard.dismiss();
+      const sure = await dialog.confirm({
+        title: `${formatMoney(amount, { sign: 'never' })} from ${friendName}?`,
+        message: friend?.linked_user_id
+          ? `This records it as paid to you and lowers what ${friendName} owes. They are told, not asked.`
+          : `This records it as paid to you and lowers what ${friendName} owes.`,
+        confirmLabel: 'Save settlement',
+        cancelLabel: 'Check again',
+      });
+      if (!sure) return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -1684,14 +1701,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       await loadSplitData();
       // Say who now has to agree. Without this the settlement looks final from
       // this side, and the denial that may follow arrives out of nowhere — a
-      // balance springing back with nothing to connect it to.
+      // balance springing back with nothing to connect it to. Only a payment
+      // the recorder says they made waits; money received was confirmed above.
       if (recorded.status === 'pending') {
-        const friendName = friendById.get(settlementFriendId)?.name;
         void dialog.alert({
           title: 'Waiting on confirmation',
-          message: friendName
-            ? `${friendName} has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.`
-            : 'Your friend has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.',
+          message: `${friend?.name?.trim() || 'Your friend'} has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.`,
         });
       }
     } catch (saveError) {

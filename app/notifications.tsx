@@ -440,7 +440,7 @@ export default function NotificationsScreen() {
                   <View key={item.id} style={[styles.inlineItem, { borderTopColor: colors.border }]}>
                     <View style={styles.rowText}>
                       <ThemedText numberOfLines={1} style={styles.inlineTitle}>
-                        {job.items.length > 1 ? item.title : 'Did it reach you?'}
+                        {job.items.length > 1 ? item.title : 'Is this right?'}
                       </ThemedText>
                       {/* A lone settle-up has its amount on the row already. */}
                       {itemAmount !== null && job.items.length > 1 ? (
