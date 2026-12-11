@@ -30,9 +30,19 @@ jest.mock('@/lib/notifications', () => ({
 }));
 const mockDelete = jest.fn().mockResolvedValue(undefined);
 const mockDecide = jest.fn().mockResolvedValue(null);
+const mockDispute = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/lib/splits', () => ({
   ...jest.requireActual('@/lib/splits'),
   decideSplitSettlement: (...args: unknown[]) => mockDecide(...args),
+  disputeSplitSettlement: (...args: unknown[]) => mockDispute(...args),
+}));
+
+// "Already recorded" and "Not mine" ask first, through the themed dialog.
+const mockConfirm = jest.fn().mockResolvedValue(true);
+const mockAlert = jest.fn().mockResolvedValue(undefined);
+jest.mock('@/components/ui/AppDialogProvider', () => ({
+  ...jest.requireActual('@/components/ui/AppDialogProvider'),
+  useAppDialog: () => ({ confirm: mockConfirm, alert: mockAlert, choose: jest.fn() }),
 }));
 
 const mockConfirmOccurrence = jest.fn().mockResolvedValue(undefined);
@@ -68,6 +78,9 @@ describe('notification kinds (R10-Kinds)', () => {
     expect(notificationKind('split.settlement.recorded').action).toBe('Review in Splits');
     // Money the other side recorded receiving: news, nothing to answer.
     expect(notificationKind('split.settlement.received')).toMatchObject({ icon: 'hand-coin-outline', action: 'Open Splits' });
+    // The other side deleted their record, or said it was not their payment.
+    expect(notificationKind('split.settlement.removed')).toMatchObject({ icon: 'delete-outline', action: 'Open Splits' });
+    expect(notificationKind('split.settlement.disputed')).toMatchObject({ icon: 'alert-circle-outline', action: 'Open Splits' });
     expect(notificationKind('something.new').icon).toBe('bell-outline');
     expect(notificationKind('billing.pass.gifted')).toMatchObject({ icon: 'gift-outline', action: 'See your pass' });
   });
@@ -452,5 +465,173 @@ describe('a long "Needs you" (2026-11-13)', () => {
     expect(screen.queryByText(/Zee Entertainment/)).toBeNull();
     expect(screen.getByText(/Added Google play for ₹299/)).toBeTruthy();
     expect(screen.getByText('Fix it')).toBeTruthy();
+  });
+});
+
+describe('settle-up follow-ups (2026-12-11)', () => {
+  beforeEach(() => {
+    mockConfirm.mockClear().mockResolvedValue(true);
+    mockAlert.mockClear();
+    mockDecide.mockClear().mockResolvedValue(null);
+    mockDispute.mockClear().mockResolvedValue(undefined);
+    mockPush.mockClear();
+  });
+
+  it('answers "Did it reach you?" with Already recorded, after asking', async () => {
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 41, type: 'split.settlement.recorded', action_url: '/split/settlements/71', title: 'Biwi recorded a settlement', amount: '500.00' }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByTestId('settlement-already-71')).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('settlement-already-71'));
+    });
+    expect(mockConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Already recorded?', confirmLabel: 'Already recorded' })
+    );
+    expect(mockDecide).toHaveBeenCalledWith('token', 71, 'already_recorded');
+  });
+
+  it('offers Not mine on a payment the other side recorded, and disputes it after asking', async () => {
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({
+          id: 42,
+          type: 'split.settlement.received',
+          action_url: '/split/settlements/88',
+          title: 'Biwi recorded your payment',
+          body: 'Biwi says you paid them ₹1,500 by UPI. Your balance is updated.',
+        }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('Not mine')).toBeTruthy());
+    expect(screen.getByText('Open Splits')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(screen.getByText('Not mine'));
+    });
+    expect(mockConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Tell Biwi you didn't make this ₹1,500 payment? It comes off both your balances.",
+        confirmLabel: 'Not mine',
+      })
+    );
+    expect(mockDispute).toHaveBeenCalledWith('token', 88);
+    await waitFor(() => expect(screen.queryByText('Not mine')).toBeNull());
+  });
+
+  it('disputes nothing when the question is backed out of', async () => {
+    mockConfirm.mockResolvedValue(false);
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 43, type: 'split.settlement.received', action_url: '/split/settlements/89', title: 'Biwi recorded your payment in Flat', body: 'Biwi says you paid them ₹200.' }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('Not mine')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByText('Not mine'));
+    });
+    expect(mockDispute).not.toHaveBeenCalled();
+  });
+
+  it('says there is nothing to match when Already recorded has no record of the reader’s own', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { SplitApiError } = require('@/lib/splits');
+    mockDecide.mockRejectedValue(new SplitApiError('x', 409, 'no_matching_record'));
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 47, type: 'split.settlement.recorded', action_url: '/split/settlements/72', title: 'Biwi recorded a settlement', amount: '500.00' }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByTestId('settlement-already-72')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('settlement-already-72'));
+    });
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message:
+          "You haven't recorded this ₹500 payment yourself, so there's nothing to match it with. Confirm it if it reached you, or Deny it if it didn't.",
+      })
+    );
+    expect(mockDelete).not.toHaveBeenCalledWith('token', 47);
+    expect(screen.getByTestId('settlement-confirm-72')).toBeTruthy();
+  });
+
+  it('asks the author to delete one that cannot be questioned, and keeps Not mine', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { SplitApiError } = require('@/lib/splits');
+    mockDispute.mockRejectedValue(new SplitApiError('x', 409, 'split_settlement_not_disputable'));
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 48, type: 'split.settlement.received', action_url: '/split/settlements/93', title: 'Biwi recorded your payment in Flat', body: 'Biwi says you paid them ₹200.' }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('Not mine')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByText('Not mine'));
+    });
+    expect(mockAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "This one can't be questioned from here. Ask Biwi to delete it if it's wrong." })
+    );
+    expect(screen.getByText('Not mine')).toBeTruthy();
+  });
+
+  it('reads who recorded it with and without the group in the title', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { settlementReceivedDetails } = require('@/lib/notifications');
+    const received = (title: string) =>
+      settlementReceivedDetails({ type: 'split.settlement.received', action_url: '/split/settlements/5', title, body: 'Biwi says you paid them ₹1,250.' });
+    expect(received('Biwi ❤️ recorded your payment')).toEqual({ settlementId: 5, authorName: 'Biwi ❤️', amount: 1250 });
+    expect(received('Biwi ❤️ recorded your payment in Noida Home')).toEqual({ settlementId: 5, authorName: 'Biwi ❤️', amount: 1250 });
+    expect(received('Rahul Sharma recorded your payment in Goa in March')?.authorName).toBe('Rahul Sharma');
+  });
+
+  it('says why when the server will not take Not mine', async () => {
+    mockDispute.mockRejectedValue(new Error("Couldn't send that. The payment may already be removed or questioned."));
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 44, type: 'split.settlement.received', action_url: '/split/settlements/90', title: 'Biwi recorded your payment', body: 'Biwi says you paid them ₹200.' }),
+      ],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('Not mine')).toBeTruthy());
+    await act(async () => {
+      fireEvent.press(screen.getByText('Not mine'));
+    });
+    expect(await screen.findByText(/^Couldn't send that/)).toBeTruthy();
+  });
+
+  it('draws the removed and disputed notices, opening Splits', async () => {
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [
+        notification({ id: 45, type: 'split.settlement.removed', action_url: '/split/settlements/91', title: 'Biwi removed a payment' }),
+        notification({ id: 46, type: 'split.settlement.disputed', action_url: '/split/settlements/92', title: "Biwi says this wasn't their payment" }),
+      ],
+      unread_count: 2,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('Biwi removed a payment')).toBeTruthy());
+    expect(screen.getByText("Biwi says this wasn't their payment")).toBeTruthy();
+    expect(screen.queryByText('Not mine')).toBeNull();
+
+    const open = screen.getAllByText('Open Splits');
+    expect(open).toHaveLength(2);
+    await act(async () => {
+      fireEvent.press(open[0]);
+    });
+    expect(mockPush).toHaveBeenCalledWith('/(tabs)/split');
   });
 });

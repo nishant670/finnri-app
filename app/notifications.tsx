@@ -8,6 +8,7 @@ import { MarkPaidSheet, type MarkPaidChoice } from '@/components/money/subscript
 import { PushPermissionCard } from '@/components/notifications/PushPermissionCard';
 import { SwipeActionRow } from '@/components/split/rows/SwipeActionRow';
 import { ThemedText } from '@/components/themed-text';
+import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { PressableView } from '@/components/ui/PressableView';
 import { Segments } from '@/components/ui/Segments';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
@@ -26,7 +27,16 @@ import {
   type NotificationJob,
 } from '@/lib/notification-jobs';
 import { todayISO } from '@/lib/subscription-form';
-import { decideSplitSettlement } from '@/lib/splits';
+import {
+  alreadyRecordedQuestion,
+  decideSplitSettlement,
+  disputeSplitSettlement,
+  isNoMatchingRecord,
+  isNotDisputable,
+  noMatchingRecordMessage,
+  notDisputableMessage,
+  type SettlementDecision,
+} from '@/lib/splits';
 import { categoryTile } from '@/lib/categories';
 import {
   notificationDestination,
@@ -44,6 +54,7 @@ import {
   isIncomeReminder,
   recurringIdFromActionURL,
   settlementIdFromActionURL,
+  settlementReceivedDetails,
 } from '@/lib/notifications';
 import {
   confirmSubscriptionOccurrence,
@@ -74,6 +85,7 @@ const EMPTY_COPY: Record<Filter, { title: string; body: string }> = {
 export default function NotificationsScreen() {
   const router = useRouter();
   const { token } = useAuthStore();
+  const dialog = useAppDialog();
   const { colors, mode } = useThemeTokens();
   const [filter, setFilter] = useState<Filter>('all');
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -120,6 +132,8 @@ export default function NotificationsScreen() {
   /** Settle-ups being answered, so their buttons wait. */
   const [deciding, setDeciding] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** Payments said "Not mine" to on this visit, so the button does not come back. */
+  const [disputed, setDisputed] = useState<ReadonlySet<number>>(() => new Set());
 
   // P47: Mark paid in place, with the same sheet as Recurring.
   const [payingFor, setPayingFor] = useState<Subscription | null>(null);
@@ -254,9 +268,13 @@ export default function NotificationsScreen() {
   };
 
   /** P47: answer a settle-up without leaving the list. */
-  const decide = async (notification: AppNotification, decision: 'confirm' | 'deny') => {
+  const decide = async (notification: AppNotification, decision: SettlementDecision) => {
     const id = settlementIdFromActionURL(notification.action_url);
     if (!token || !id || deciding) return;
+    // "Already recorded" takes this record off, so it is asked first.
+    if (decision === 'already_recorded') {
+      if (!(await dialog.confirm(alreadyRecordedQuestion(notificationAmount(notification))))) return;
+    }
     setDeciding(id);
     setActionError(null);
     try {
@@ -269,7 +287,44 @@ export default function NotificationsScreen() {
       await load(true);
     } catch (decideError) {
       haptics.rejected();
-      setActionError(getFriendlyErrorMessage(decideError, 'Could not answer that settle-up.'));
+      // Already recorded with nothing of their own to match: nothing changed.
+      if (isNoMatchingRecord(decideError)) void dialog.alert(noMatchingRecordMessage(notificationAmount(notification)));
+      else setActionError(getFriendlyErrorMessage(decideError, 'Could not answer that settle-up.'));
+    } finally {
+      setDeciding(null);
+    }
+  };
+
+  /**
+   * "Not mine" on a payment the other side recorded receiving from the reader.
+   * Asked first: it comes off both balances and the recorder is told.
+   */
+  const disputeReceived = async (notification: AppNotification) => {
+    const details = settlementReceivedDetails(notification);
+    if (!token || !details || deciding) return;
+    const who = details.authorName ?? 'them';
+    const amount = details.amount !== null ? `${formatMoney(details.amount, { sign: 'never' })} ` : '';
+    const sure = await dialog.confirm({
+      title: 'Not your payment?',
+      message: `Tell ${who} you didn't make this ${amount}payment? It comes off both your balances.`,
+      confirmLabel: 'Not mine',
+      cancelLabel: 'Back',
+      tone: 'warning',
+    });
+    if (!sure) return;
+    setDeciding(details.settlementId);
+    setActionError(null);
+    try {
+      await disputeSplitSettlement(token, details.settlementId);
+      haptics.saved();
+      setDisputed((current) => new Set(current).add(details.settlementId));
+      resolveLocally([notification]);
+      void load(true);
+    } catch (disputeError) {
+      haptics.rejected();
+      // Not questionable from this side: the author is the one who can fix it.
+      if (isNotDisputable(disputeError)) void dialog.alert(notDisputableMessage(details.authorName));
+      else setActionError(getFriendlyErrorMessage(disputeError, "Couldn't send that. Try again."));
     } finally {
       setDeciding(null);
     }
@@ -343,6 +398,11 @@ export default function NotificationsScreen() {
         });
         return actions;
       }
+    }
+    // The other side recorded money from the reader; the reader can say it never happened.
+    const received = settlementReceivedDetails(notification);
+    if (received && !notification.resolved_at && !disputed.has(received.settlementId)) {
+      actions.push({ label: 'Not mine', onPress: () => void disputeReceived(notification) });
     }
     if (destination && kind.action) {
       actions.push({ label: kind.action, onPress: () => void openNotification(notification) });
@@ -437,37 +497,50 @@ export default function NotificationsScreen() {
                 const id = settlementIdFromActionURL(item.action_url);
                 const itemAmount = notificationAmount(item);
                 return (
-                  <View key={item.id} style={[styles.inlineItem, { borderTopColor: colors.border }]}>
-                    <View style={styles.rowText}>
-                      <ThemedText numberOfLines={1} style={styles.inlineTitle}>
-                        {job.items.length > 1 ? item.title : 'Did it reach you?'}
-                      </ThemedText>
-                      {/* A lone settle-up has its amount on the row already. */}
-                      {itemAmount !== null && job.items.length > 1 ? (
-                        <ThemedText tone="muted" style={styles.meta}>
-                          {formatMoney(itemAmount)}
+                  <View key={item.id} style={[styles.inlineStack, { borderTopColor: colors.border }]}>
+                    <View style={styles.inlineRow}>
+                      <View style={styles.rowText}>
+                        <ThemedText numberOfLines={1} style={styles.inlineTitle}>
+                          {job.items.length > 1 ? item.title : 'Did it reach you?'}
                         </ThemedText>
-                      ) : null}
+                        {/* A lone settle-up has its amount on the row already. */}
+                        {itemAmount !== null && job.items.length > 1 ? (
+                          <ThemedText tone="muted" style={styles.meta}>
+                            {formatMoney(itemAmount)}
+                          </ThemedText>
+                        ) : null}
+                      </View>
+                      <PressableView
+                        testID={`settlement-deny-${id}`}
+                        accessibilityRole="button"
+                        disabled={deciding !== null}
+                        onPress={() => void decide(item, 'deny')}
+                        style={[styles.chip, styles.inlineButton, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
+                        pressedStyle={styles.pressed}>
+                        <ThemedText style={styles.actionLabel}>Deny</ThemedText>
+                      </PressableView>
+                      <PressableView
+                        testID={`settlement-confirm-${id}`}
+                        accessibilityRole="button"
+                        disabled={deciding !== null}
+                        onPress={() => void decide(item, 'confirm')}
+                        style={[styles.chip, styles.inlineButton, { backgroundColor: colors.text, borderColor: colors.text }]}
+                        pressedStyle={styles.pressed}>
+                        <ThemedText style={[styles.actionLabel, { color: colors.background }]}>
+                          {deciding === id ? 'Saving…' : 'Confirm'}
+                        </ThemedText>
+                      </PressableView>
                     </View>
+                    {/* Both sides can record one transfer; this is for the second copy. */}
                     <PressableView
-                      testID={`settlement-deny-${id}`}
+                      testID={`settlement-already-${id}`}
                       accessibilityRole="button"
+                      accessibilityHint="Only if you already saved this same payment yourself"
                       disabled={deciding !== null}
-                      onPress={() => void decide(item, 'deny')}
-                      style={[styles.chip, styles.inlineButton, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
+                      onPress={() => void decide(item, 'already_recorded')}
+                      style={[styles.chip, styles.alreadyChip, { backgroundColor: colors.card, borderColor: colors.borderStrong }]}
                       pressedStyle={styles.pressed}>
-                      <ThemedText style={styles.actionLabel}>Deny</ThemedText>
-                    </PressableView>
-                    <PressableView
-                      testID={`settlement-confirm-${id}`}
-                      accessibilityRole="button"
-                      disabled={deciding !== null}
-                      onPress={() => void decide(item, 'confirm')}
-                      style={[styles.chip, styles.inlineButton, { backgroundColor: colors.text, borderColor: colors.text }]}
-                      pressedStyle={styles.pressed}>
-                      <ThemedText style={[styles.actionLabel, { color: colors.background }]}>
-                        {deciding === id ? 'Saving…' : 'Confirm'}
-                      </ThemedText>
+                      <ThemedText style={styles.actionLabel}>Already recorded</ThemedText>
                     </PressableView>
                   </View>
                 );
@@ -830,6 +903,19 @@ const styles = StyleSheet.create({
   },
   inlineButton: {
     marginTop: 0,
+  },
+  inlineStack: {
+    paddingVertical: 8,
+    borderTopWidth: 1,
+  },
+  inlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  alreadyChip: {
+    marginTop: 8,
+    paddingRight: 14,
   },
   actionError: {
     marginTop: 8,
