@@ -2,6 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { DateField, SheetLabel, SheetInput } from '@/components/statements/StatementFormSheet';
@@ -176,7 +177,9 @@ export default function TransferScreen() {
   const errorText = error ? getFriendlyErrorMessage(error, "Couldn't save this transfer.") : null;
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    // The modal draws edge to edge on Android, so the header needs the status
+    // bar's inset (the footer pads itself with useBottomInset).
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScreenHeader
         title={isEditing ? 'Edit transfer' : 'Transfer'}
         subtitle="Between your own accounts"
@@ -277,7 +280,7 @@ export default function TransferScreen() {
           </View>
         </>
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -301,8 +304,15 @@ function AccountChoices({
   testID?: string;
 }) {
   const theme = useThemeTokens().colors;
+  const scrollRef = useRef<ScrollView>(null);
+  const scrolledFor = useRef<number | null>(null);
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} testID={testID} contentContainerStyle={styles.choices}>
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      testID={testID}
+      contentContainerStyle={styles.choices}>
       {accounts.map((account) => {
         const selected = account.id === selectedId;
         const disabled = account.id === disabledId;
@@ -310,6 +320,16 @@ function AccountChoices({
         return (
           <PressableView
             key={account.id}
+            // Opened from an account's page, that account is chosen already:
+            // bring it into view once, even when it is last in the row.
+            onLayout={
+              selected && scrolledFor.current !== account.id
+                ? (event) => {
+                    scrolledFor.current = account.id;
+                    scrollRef.current?.scrollTo({ x: Math.max(0, event.nativeEvent.layout.x - 16), animated: false });
+                  }
+                : undefined
+            }
             accessibilityRole="radio"
             accessibilityState={{ selected, disabled }}
             accessibilityLabel={account.name}
