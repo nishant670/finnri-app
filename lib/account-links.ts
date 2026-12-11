@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { formatMoney } from '@/lib/money';
+
 import { normalizeAccountType, type Account, type AccountType } from './accounts';
 
 /*
@@ -126,3 +128,20 @@ export const dismissLinkPrompt = async (accountId: number) => {
     // A prompt that cannot remember being dismissed is only asked again.
   }
 };
+
+/** "Also ₹500 paid with QA Debit this month. It is in the balance above." */
+export function describeLinkedMonth(
+  linked: { spent_this_month: number; received_this_month: number } | undefined,
+  names: string[]
+): string | null {
+  if (!linked) return null;
+  const spent = Number(linked.spent_this_month) || 0;
+  const received = Number(linked.received_this_month) || 0;
+  if (spent <= 0 && received <= 0) return null;
+  const via = names.length > 0 ? names.join(' and ') : 'linked ways to pay';
+  const parts = [
+    spent > 0 ? `${formatMoney(spent)} paid` : null,
+    received > 0 ? `${formatMoney(received)} received` : null,
+  ].filter(Boolean);
+  return `Also ${parts.join(' and ')} with ${via} this month. It is in the balance above.`;
+}
