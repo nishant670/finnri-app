@@ -71,6 +71,8 @@ const KINDS: Record<string, NotificationKind> = {
   'first_week.day7': { icon: 'calendar-star', ...HUES.split, action: 'See your week' },
   'split.payment_claim': { icon: 'cash-check', ...HUES.split, action: 'Review in Splits' },
   'split.settlement.confirmed': { icon: 'check', ...HUES.done, action: 'Open Splits' },
+  // The other side recorded money they got from you: news, nothing to answer.
+  'split.settlement.received': { icon: 'hand-coin-outline', ...HUES.done, action: 'Open Splits' },
   'split.settlement.denied': { icon: 'close-circle-outline', ...HUES.late, action: 'Open Splits' },
   // Friend's EMI. The friend's side opens their EMI screen; the owner's side
   // opens the card's plan.
