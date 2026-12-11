@@ -101,6 +101,25 @@ describe('API retry', () => {
     },
   );
 
+  it.each([
+    ['/v1/parse?multi=1', 70000, 200],
+    ['/v1/parse', 70000, 'aborted'],
+  ] as const)('gives %s the server batch deadline only when it is a multi-row read', async (path, takes, expected) => {
+    const baseFetch = jest.fn((_input: unknown, init?: RequestInit) => new Promise<Response>(
+      (resolve, reject) => {
+        setTimeout(() => resolve(ok()), takes);
+        init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+      },
+    ));
+    const request = settle(fetchWithRetry(baseFetch, API_BASE_URL + path, { method: 'POST' }));
+    if (expected === 'aborted') {
+      await expect(request).rejects.toThrow('Aborted');
+    } else {
+      expect((await request).status).toBe(expected);
+    }
+    expect(baseFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves requests to other origins alone, signal included', async () => {
     const baseFetch = jest.fn().mockResolvedValue(ok());
 
