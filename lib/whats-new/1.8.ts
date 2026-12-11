@@ -6,8 +6,9 @@ import type { WhatsNewRelease } from './types';
  * and goal leaks (#208, #209, API finnri-api#157/#159), "Can I afford it?"
  * (#210, API finnri-api#160), account linking, account art, transfers and
  * investment/loan figures (#204, #216, #217, #218, API finnri-api#154/#165/
- * #166, finnri-web#74), invite cold start (#207, finnri-web#72) and the
- * spoken split/date fixes (API finnri-api#156/#158). The audit PRs (#211,
+ * #166, finnri-web#74), invite cold start (#207, finnri-web#72) and
+ * one-on-one splits on both sides (#221, API finnri-api#169). The spoken
+ * split/date fixes (API finnri-api#156/#158) are server-side and need no card. The audit PRs (#211,
  * #212, #213 and their API halves) change nothing people need to read about.
  */
 export const release1_8: WhatsNewRelease = {
@@ -48,9 +49,9 @@ export const release1_8: WhatsNewRelease = {
     },
     {
       kind: 'fix',
-      title: 'Invite links and spoken dates',
-      problem: 'With Finnri closed, tapping a group invite opened Home. Saying “दो दिसंबर” or “कल” saved the entry as today, and “split kar do” could add a second row.',
-      fix: 'The invite opens once Finnri starts. Spoken dates land on the right day, and a split said in the same sentence splits that payment.',
+      title: 'Splits with one friend, and invites',
+      problem: 'An expense or settle-up with a friend outside a group showed only on your side, and “Friend paid me” asked them to confirm money they had sent. With Finnri closed, a group invite opened Home.',
+      fix: 'One-on-one expenses and settle-ups now count for both of you. Money you received is saved straight away and your friend is told. Invites open once Finnri starts.',
     },
   ],
 };
