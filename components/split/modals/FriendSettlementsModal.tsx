@@ -1,11 +1,13 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppHeader } from '@/components/navigation/AppHeader';
 import { SplitFullScreenModal } from '@/components/split/primitives/SplitFullScreenModal';
 import { TText } from '@/components/split/primitives/themed-interop';
 import { formatBalance, formatBillListDate, getFirstName } from '@/components/split/split-utils';
+import { useAppDialog } from '@/components/ui/AppDialogProvider';
+import { PressableView } from '@/components/ui/PressableView';
 import { StateView } from '@/components/ui/StateView';
 import { Fonts } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
@@ -13,9 +15,13 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { buildFriendSettlementHistory, type FriendSettlementRow } from '@/lib/friend-settlements';
 import { haptics } from '@/lib/haptics';
+import { formatMoney } from '@/lib/money';
 import {
+  alreadyRecordedQuestion,
   decideSplitSettlement,
+  deleteSplitSettlement,
   fetchFriendSettlementHistory,
+  type SettlementDecision,
   type SplitActivityItem,
   type SplitFriend,
 } from '@/lib/splits';
@@ -27,7 +33,8 @@ import {
  * in one place: each payment was a line in the whole feed, among every bill,
  * and the feed showed the latest twenty. This lists all of them, both
  * directions and both authors, with whether the other person agreed, and lets
- * the reader answer one that is waiting on them without leaving.
+ * the reader answer one that is waiting on them without leaving, or delete
+ * one they recorded themselves.
  */
 export function FriendSettlementsModal({
   friend,
@@ -38,11 +45,12 @@ export function FriendSettlementsModal({
   friend: SplitFriend;
   onClose: () => void;
   onSettleUp: () => void;
-  /** A confirm or deny moved a balance; the screens behind should re-read. */
+  /** A confirm, deny or delete moved a balance; the screens behind should re-read. */
   onChanged?: () => void;
 }) {
   const theme = useThemeTokens().colors;
   const token = useAuthStore((state) => state.token);
+  const dialog = useAppDialog();
   const [items, setItems] = useState<SplitActivityItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [decidingId, setDecidingId] = useState<number | null>(null);
@@ -71,8 +79,14 @@ export function FriendSettlementsModal({
     [friend.name, items]
   );
 
-  const decide = async (row: FriendSettlementRow, decision: 'confirm' | 'deny') => {
+  const decide = async (row: FriendSettlementRow, decision: SettlementDecision) => {
     if (!token || decidingId) return;
+    if (
+      decision === 'already_recorded' &&
+      !(await dialog.confirm(alreadyRecordedQuestion(row.amount)))
+    ) {
+      return;
+    }
     setDecidingId(row.settlementId);
     try {
       await decideSplitSettlement(token, row.settlementId, decision);
@@ -82,6 +96,36 @@ export function FriendSettlementsModal({
     } catch (decisionError) {
       haptics.rejected();
       setError(getFriendlyErrorMessage(decisionError, 'Unable to record that decision.'));
+    } finally {
+      setDecidingId(null);
+    }
+  };
+
+  /** Only the author's own record: it comes off both balances. */
+  const remove = async (row: FriendSettlementRow) => {
+    if (!token || decidingId || !row.recordedByYou) return;
+    const amount = formatMoney(row.amount, { sign: 'never' });
+    const sure = await dialog.confirm({
+      title: 'Delete this payment?',
+      message:
+        row.standing?.kind === 'denied'
+          ? `Remove this ${amount} payment? It was denied, so no balance changes.`
+          : `Remove this ${amount} payment? It comes off both your balances.`,
+      confirmLabel: 'Delete',
+      cancelLabel: 'Keep it',
+      destructive: true,
+    });
+    if (!sure) return;
+    setDecidingId(row.settlementId);
+    setError(null);
+    try {
+      await deleteSplitSettlement(token, row.settlementId);
+      haptics.saved();
+      await load();
+      onChanged?.();
+    } catch (deleteError) {
+      haptics.rejected();
+      setError(getFriendlyErrorMessage(deleteError, "Couldn't remove it."));
     } finally {
       setDecidingId(null);
     }
@@ -175,6 +219,7 @@ export function FriendSettlementsModal({
                       deciding={decidingId === row.settlementId}
                       disabled={decidingId !== null}
                       onDecide={(decision) => void decide(row, decision)}
+                      onDelete={() => void remove(row)}
                     />
                   ))}
                 </View>
@@ -192,11 +237,13 @@ function SettlementHistoryRow({
   deciding,
   disabled,
   onDecide,
+  onDelete,
 }: {
   row: FriendSettlementRow;
   deciding: boolean;
   disabled: boolean;
-  onDecide: (decision: 'confirm' | 'deny') => void;
+  onDecide: (decision: SettlementDecision) => void;
+  onDelete: () => void;
 }) {
   const theme = useThemeTokens().colors;
   const date = formatBillListDate(row.date);
@@ -299,7 +346,48 @@ function SettlementHistoryRow({
             </Pressable>
           </View>
         ) : null}
+        {row.standing?.yourMove ? (
+          <PressableView
+            testID={`settlement-already-${row.settlementId}`}
+            accessibilityRole="button"
+            accessibilityLabel={`Already recorded: ${row.title}`}
+            disabled={disabled}
+            onPress={() => onDecide('already_recorded')}
+            style={[styles.rowAction, { opacity: disabled && !deciding ? 0.5 : 1 }]}
+            pressedStyle={styles.pressed}>
+            <TText className="text-sm" style={{ color: theme.text, fontFamily: Fonts.title }}>
+              Already recorded
+            </TText>
+          </PressableView>
+        ) : null}
+        {row.recordedByYou ? (
+          <PressableView
+            testID={`settlement-delete-${row.settlementId}`}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete: ${row.title}`}
+            disabled={disabled}
+            onPress={onDelete}
+            style={[styles.rowAction, { opacity: disabled ? 0.5 : 1 }]}
+            pressedStyle={styles.pressed}>
+            <MaterialCommunityIcons name="delete-outline" size={15} color={theme.negative} />
+            <TText className="text-xs" style={{ color: theme.negative, fontFamily: Fonts.title }}>
+              Delete
+            </TText>
+          </PressableView>
+        ) : null}
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  rowAction: {
+    marginTop: 6,
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+  },
+  pressed: { opacity: 0.6 },
+});

@@ -218,3 +218,30 @@ export const settlementIdFromActionURL = (actionURL?: string | null): number | n
   const match = actionURL?.match(/^\/split\/settlements\/(\d+)$/);
   return match ? Number(match[1]) : null;
 };
+
+/**
+ * What "Not mine" needs from a `split.settlement.received` notice: the
+ * settlement (from its `/split/settlements/:id` link), who recorded it (its
+ * title, "Biwi recorded your payment[ in Flat]") and how much (the `amount`
+ * field when the server sends one, else the first ₹ figure in the body).
+ * Null when there is no settlement to point at.
+ */
+export const settlementReceivedDetails = (
+  notification: Pick<AppNotification, 'type' | 'action_url' | 'title' | 'body' | 'amount'>
+): { settlementId: number; authorName: string | null; amount: number | null } | null => {
+  if (notification.type !== 'split.settlement.received') return null;
+  const settlementId = settlementIdFromActionURL(notification.action_url);
+  if (!settlementId) return null;
+  const authorName =
+    notification.title?.trim().match(/^(.+?) recorded your payment(?: in .+)?$/)?.[1]?.trim() || null;
+  let amount = notification.amount == null ? NaN : Number(notification.amount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    const figure = notification.body?.match(/₹\s?([\d,]+(?:\.\d+)?)/)?.[1];
+    amount = figure ? Number(figure.replace(/,/g, '')) : NaN;
+  }
+  return {
+    settlementId,
+    authorName,
+    amount: Number.isFinite(amount) && amount > 0 ? amount : null,
+  };
+};

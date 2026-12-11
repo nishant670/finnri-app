@@ -1,5 +1,7 @@
 import { track } from './analytics';
 import { ApiFieldErrors, readApiError } from './api-error';
+import { formatRelativeDay, formatTime, rowTimeLabel } from './datetime';
+import { formatMoney } from './money';
 import { API_BASE_URL } from './transactions';
 
 export type SplitDirection = 'friend_owes_user' | 'user_owes_friend';
@@ -469,6 +471,92 @@ export type SplitSettlementPayload = {
   date: string;
   notes?: string;
   payment_mode?: SettlementPaymentMode;
+  /**
+   * One-on-one only: ask the server to stop and say so when the other person
+   * already recorded this payment in the last few days. Without it the second
+   * record of one transfer counts twice. A server from before it ignores it.
+   */
+  duplicate_check?: boolean;
+};
+
+/**
+ * The other person's record that looks like the one being saved: same pair,
+ * same amount, within three days. `direction` is from the reader's side.
+ */
+export type DuplicateSettlementMatch = {
+  id: number;
+  amount: number;
+  date: string;
+  created_at: string;
+  recorded_by_name: string;
+  direction: 'they_paid_you' | 'you_paid_them';
+};
+
+/**
+ * A 409 `possible_duplicate_settlement`: nothing was saved, and the person has
+ * to say whether this is the payment the other side already recorded.
+ */
+export class DuplicateSettlementError extends Error {
+  match: DuplicateSettlementMatch;
+
+  constructor(match: DuplicateSettlementMatch) {
+    super('This payment may already be recorded.');
+    this.name = 'DuplicateSettlementError';
+    this.match = match;
+  }
+}
+
+const readDuplicateSettlementMatch = (payload: unknown): DuplicateSettlementMatch | null => {
+  if (!payload || typeof payload !== 'object') return null;
+  const { error, match } = payload as { error?: unknown; match?: Record<string, unknown> };
+  if (error !== 'possible_duplicate_settlement' || !match || typeof match !== 'object') return null;
+  const amount = Number(match.amount);
+  const id = Number(match.id);
+  if (!Number.isFinite(id) || !Number.isFinite(amount)) return null;
+  return {
+    id,
+    amount,
+    date: typeof match.date === 'string' ? match.date : '',
+    created_at: typeof match.created_at === 'string' ? match.created_at : '',
+    recorded_by_name: typeof match.recorded_by_name === 'string' ? match.recorded_by_name : '',
+    direction: match.direction === 'you_paid_them' ? 'you_paid_them' : 'they_paid_you',
+  };
+};
+
+/** "today at 3:10 pm", "yesterday at 9:05 am", "8 Dec": when they recorded it. */
+const recordedWhen = (match: DuplicateSettlementMatch): string | null => {
+  const recordedAt = match.created_at ? new Date(match.created_at) : null;
+  if (recordedAt && !Number.isNaN(recordedAt.getTime())) {
+    const day = formatRelativeDay(recordedAt);
+    const time = formatTime(recordedAt);
+    if (!day) return null;
+    const relative = day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day;
+    return time ? `${relative} at ${rowTimeLabel(time)}` : relative;
+  }
+  const day = formatRelativeDay(match.date);
+  return day ? (day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day) : null;
+};
+
+/**
+ * The "Same payment?" question for a 409 `possible_duplicate_settlement`,
+ * worded from the reader's side: "Biwi already recorded paying you ₹500, today
+ * at 3:10 pm. Is this the same payment?"
+ */
+export const duplicateSettlementQuestion = (
+  match: DuplicateSettlementMatch,
+  fallbackName: string
+): { title: string; message: string } => {
+  const who = match.recorded_by_name.trim() || fallbackName;
+  const amount = formatMoney(match.amount, { sign: 'never' });
+  const what =
+    match.direction === 'you_paid_them'
+      ? `${who} already recorded getting ${amount} from you`
+      : `${who} already recorded paying you ${amount}`;
+  const when = recordedWhen(match);
+  return {
+    title: 'Same payment?',
+    message: `${what}${when ? `, ${when}` : ''}. Is this the same payment?`,
+  };
 };
 
 export class SplitApiError extends Error {
@@ -957,6 +1045,20 @@ export const fetchPendingSplitSettlements = async (
   return Array.isArray(settlements) ? settlements.map(normalizeSettlement) : [];
 };
 
+/** How the reader answers a payment somebody recorded about them. */
+export type SettlementDecision = 'confirm' | 'deny' | 'already_recorded';
+
+/**
+ * The check before "Already recorded": it takes this record off, so it is only
+ * right when the reader has their own record of the same money.
+ */
+export const alreadyRecordedQuestion = (amount: number) => ({
+  title: 'Already recorded?',
+  message: `Use this when you already recorded this ${formatMoney(amount, { sign: 'never' })} payment yourself. This copy comes off, so it isn't counted twice.`,
+  confirmLabel: 'Already recorded',
+  cancelLabel: 'Back',
+});
+
 /**
  * Answer a settlement recorded against the reader.
  *
@@ -967,11 +1069,21 @@ export const fetchPendingSplitSettlements = async (
 export const decideSplitSettlement = async (
   token: string,
   settlementId: number,
-  decision: 'confirm' | 'deny'
+  decision: SettlementDecision
 ): Promise<SplitSettlement | null> => {
+  // "Already recorded" is a deny with a reason: the reader wrote this payment
+  // down themselves, so this copy must not count it a second time. A server
+  // from before the reason reads it as a plain deny, which is the same outcome.
+  const alreadyRecorded = decision === 'already_recorded';
   const response = await fetch(
-    `${API_BASE_URL}/v1/split/settlements/${settlementId}/${decision}`,
-    { method: 'POST', headers: authHeaders(token) }
+    `${API_BASE_URL}/v1/split/settlements/${settlementId}/${alreadyRecorded ? 'deny' : decision}`,
+    alreadyRecorded
+      ? {
+          method: 'POST',
+          headers: authHeaders(token, true),
+          body: JSON.stringify({ reason: 'already_recorded' }),
+        }
+      : { method: 'POST', headers: authHeaders(token) }
   );
   if (response.status === 409 || response.status === 404) {
     return null;
@@ -980,6 +1092,47 @@ export const decideSplitSettlement = async (
     throw await readSplitError(response, 'Unable to record that decision right now.');
   }
   return normalizeSettlement((await response.json()) as SplitSettlement);
+};
+
+/**
+ * Remove a payment the reader recorded. It comes off both balances.
+ *
+ * A 404 means it is not theirs, is already gone, or the server predates
+ * deleting — all of which read the same to the person: it did not go.
+ */
+export const deleteSplitSettlement = async (token: string, settlementId: number): Promise<void> => {
+  const response = await fetch(`${API_BASE_URL}/v1/split/settlements/${settlementId}`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  });
+  if (response.status === 404) {
+    throw new SplitApiError("Couldn't remove it. Try again in a while.", 404, 'not_found');
+  }
+  if (!response.ok) {
+    throw await readSplitError(response, "Couldn't remove it right now.");
+  }
+};
+
+/**
+ * "Not mine": the payer says they never made a payment the other person
+ * recorded receiving. It comes off both balances and the recorder is told.
+ * 404/409 — not theirs to question, already questioned, or an older server.
+ */
+export const disputeSplitSettlement = async (token: string, settlementId: number): Promise<void> => {
+  const response = await fetch(`${API_BASE_URL}/v1/split/settlements/${settlementId}/dispute`, {
+    method: 'POST',
+    headers: authHeaders(token),
+  });
+  if (response.status === 404 || response.status === 409) {
+    throw new SplitApiError(
+      "Couldn't send that. The payment may already be removed or questioned.",
+      response.status,
+      response.status === 404 ? 'not_found' : 'conflict'
+    );
+  }
+  if (!response.ok) {
+    throw await readSplitError(response, "Couldn't send that right now.");
+  }
 };
 
 export const fetchSplitSettlements = async (token: string): Promise<SplitSettlement[]> => {
@@ -1078,6 +1231,12 @@ export const createSplitSettlement = async (
     },
     body: JSON.stringify(payload),
   });
+  if (response.status === 409) {
+    // Read from a copy: any other 409 (a reused attempt key) still goes
+    // through the ordinary error reader below.
+    const match = readDuplicateSettlementMatch(await response.clone().json().catch(() => null));
+    if (match) throw new DuplicateSettlementError(match);
+  }
   if (!response.ok) {
     throw await readSplitError(response, 'Unable to record this settlement right now.');
   }

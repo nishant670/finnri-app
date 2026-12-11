@@ -237,6 +237,13 @@ type ThemedConfirmDialogProps = {
   loading?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  /**
+   * The backdrop and the back button, when they mean something other than the
+   * cancel button: a question whose two buttons are both answers.
+   */
+  onDismiss?: () => void;
+  /** What the backdrop says to a screen reader when `onDismiss` is set. */
+  dismissLabel?: string;
 };
 
 export function ThemedConfirmDialog({
@@ -251,6 +258,8 @@ export function ThemedConfirmDialog({
   loading = false,
   onCancel,
   onConfirm,
+  onDismiss,
+  dismissLabel,
 }: ThemedConfirmDialogProps) {
   const theme = useThemeTokens();
   const colors = theme.colors;
@@ -268,9 +277,9 @@ export function ThemedConfirmDialog({
       iconName={iconName ?? (look === 'info' ? 'help-circle-outline' : lookStyle.icon)}
       title={title}
       message={message}
-      dismissLabel={cancelLabel}
+      dismissLabel={onDismiss ? (dismissLabel ?? 'Close') : cancelLabel}
       dismissDisabled={loading}
-      onDismiss={onCancel}>
+      onDismiss={onDismiss ?? onCancel}>
       <View style={styles.actions}>
         <PressableView
           accessibilityRole="button"

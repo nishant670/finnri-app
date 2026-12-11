@@ -130,6 +130,9 @@ import {
   createSplitSettlement,
   decideSplitSettlement,
   deleteSplitBill,
+  alreadyRecordedQuestion,
+  DuplicateSettlementError,
+  duplicateSettlementQuestion,
   fetchPendingSplitSettlements,
   fetchSplitActivityPage,
   fetchSplitBalances,
@@ -146,6 +149,7 @@ import {
   updateSplitFriend,
   setSplitGroupDefaultSplit,
   updateSplitGroup,
+  type SettlementDecision,
   type SettlementDirection,
   type SettlementPaymentMode,
   type SplitActivityItem,
@@ -1703,8 +1707,46 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         date: settlementDate.trim(),
         notes: settlementNotes.trim(),
         payment_mode: settlementPaymentMode,
+        // One-on-one, both people can record the same transfer. The server
+        // stops and says so rather than counting it twice; it never decides
+        // on its own that two records are one payment.
+        ...(settlementGroupId ? {} : { duplicate_check: true }),
       };
-      const recorded = await createSplitSettlement(token, payload, settlementSaveKey.current);
+      let recorded: SplitSettlement;
+      try {
+        recorded = await createSplitSettlement(token, payload, settlementSaveKey.current);
+      } catch (firstError) {
+        if (!(firstError instanceof DuplicateSettlementError)) throw firstError;
+        Keyboard.dismiss();
+        const theirName = friend?.name?.trim() || 'Your friend';
+        const question = duplicateSettlementQuestion(firstError.match, theirName);
+        const choice = await dialog.choose({
+          ...question,
+          primaryLabel: 'Same payment',
+          secondaryLabel: 'Different payment',
+          iconName: 'content-copy',
+        });
+        // Dismissed: nothing saved, and the sheet stays as it was.
+        if (choice === null) return;
+        if (choice === 'primary') {
+          haptics.select();
+          closeModal();
+          await loadSplitData();
+          void dialog.alert({
+            title: 'Already counted',
+            message: `${firstError.match.recorded_by_name.trim() || theirName} already recorded it, so it counts in both your balances. Nothing new was saved.`,
+            tone: 'success',
+          });
+          return;
+        }
+        // Nothing was saved, so the resend is a new attempt with its own key.
+        settlementSaveKey.current = newIdempotencyKey('split-settlement');
+        recorded = await createSplitSettlement(
+          token,
+          { ...payload, duplicate_check: false },
+          settlementSaveKey.current
+        );
+      }
       haptics.saved();
       closeModal();
       await loadSplitData();
@@ -2448,9 +2490,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
 
   const decideSettlementRequest = async (
     settlement: SplitSettlement,
-    decision: 'confirm' | 'deny'
+    decision: SettlementDecision
   ) => {
     if (!token || decidingSettlementId) return;
+    if (decision === 'already_recorded' && !(await dialog.confirm(alreadyRecordedQuestion(settlement.amount)))) {
+      return;
+    }
     setDecidingSettlementId(settlement.id);
     try {
       await decideSplitSettlement(token, settlement.id, decision);

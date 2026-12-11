@@ -74,6 +74,10 @@ const KINDS: Record<string, NotificationKind> = {
   // The other side recorded money they got from you: news, nothing to answer.
   'split.settlement.received': { icon: 'hand-coin-outline', ...HUES.done, action: 'Open Splits' },
   'split.settlement.denied': { icon: 'close-circle-outline', ...HUES.late, action: 'Open Splits' },
+  // The other side deleted a payment they recorded, or said one recorded about
+  // them was not theirs: news, the balance already moved back.
+  'split.settlement.removed': { icon: 'delete-outline', ...HUES.neutral, action: 'Open Splits' },
+  'split.settlement.disputed': { icon: 'alert-circle-outline', ...HUES.late, action: 'Open Splits' },
   // Friend's EMI. The friend's side opens their EMI screen; the owner's side
   // opens the card's plan.
   'split.emi.request': { icon: 'calendar-account-outline', ...HUES.split, action: 'View the EMI' },
@@ -163,7 +167,8 @@ export function notificationDestination(
   // A settlement has no screen of its own. Both sides of the decision belong on
   // Splits: the prompt to confirm or deny sits at the top of it, and the
   // outcome is a row in its activity feed.
-  if (/^\/split\/(groups|settlements)\/\d+$/.test(url ?? '')) return '/(tabs)/split';
+  // A friend has no route either; their page opens from Splits.
+  if (/^\/split\/(groups|settlements|friends)\/\d+$/.test(url ?? '')) return '/(tabs)/split';
   // A friend's "I've paid" from their private link (B5): the card to record
   // or dismiss it sits at the top of Splits.
   if (url === '/split/payment-claims') return '/(tabs)/split';

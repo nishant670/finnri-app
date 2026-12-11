@@ -5,8 +5,13 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { formatBalance } from '@/components/split/split-utils';
 import { ThemedText } from '@/components/themed-text';
 import { Fonts } from '@/constants/theme';
+import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { settlementPaymentPhrase, type SplitSettlement } from '@/lib/splits';
+import {
+  settlementPaymentPhrase,
+  type SettlementDecision,
+  type SplitSettlement,
+} from '@/lib/splits';
 
 const TText = cssInterop(ThemedText, { className: 'style' });
 
@@ -48,7 +53,7 @@ export function SettlementRequests({
   settlements: SplitSettlement[];
   /** The settlement a decision is in flight for, so both buttons can lock. */
   decidingId: number | null;
-  onDecide: (settlement: SplitSettlement, decision: 'confirm' | 'deny') => void;
+  onDecide: (settlement: SplitSettlement, decision: SettlementDecision) => void;
 }) {
   const theme = useThemeTokens().colors;
   if (settlements.length === 0) return null;
@@ -89,7 +94,8 @@ export function SettlementRequests({
               </TText>
             ) : null}
             <TText className="mt-2 text-xs" style={{ color: theme.muted }}>
-              It is already counted in your balance. Deny it and the balance goes back.
+              It is already counted in your balance. Deny it and the balance goes back. Recorded it
+              yourself already? Tap Already recorded so it isn&apos;t counted twice.
             </TText>
 
             <View className="mt-5 flex-row gap-3">
@@ -133,6 +139,18 @@ export function SettlementRequests({
                 )}
               </Pressable>
             </View>
+            <PressableView
+              accessibilityRole="button"
+              accessibilityLabel="Already recorded this settlement"
+              disabled={busy}
+              onPress={() => onDecide(settlement, 'already_recorded')}
+              style={[styles.already, { opacity: busy ? 0.6 : 1 }]}
+              pressedStyle={styles.pressed}>
+              <MaterialCommunityIcons name="content-copy" size={16} color={theme.text} />
+              <TText className="text-sm" style={{ color: theme.text, fontFamily: Fonts.title }}>
+                Already recorded
+              </TText>
+            </PressableView>
           </View>
         );
       })}
@@ -145,4 +163,13 @@ const styles = StyleSheet.create({
   // scale, so it was dropped and both buttons shrank to the height of their
   // text.
   decision: { minHeight: 48, paddingVertical: 12 },
+  already: {
+    marginTop: 8,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  pressed: { opacity: 0.6 },
 });
