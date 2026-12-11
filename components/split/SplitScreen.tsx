@@ -437,6 +437,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const billSaveKey = useRef('');
   const billAttachment = useRef<{ source: string | null; saved: string | null } | null>(null);
   const settlementSaveKey = useRef('');
+  // Held while the receiver's "₹X from …?" is open: `saving` only flips after
+  // it is answered, and a second tap would queue the same question again.
+  const confirmingSettlement = useRef(false);
   const billSaveProgress = useRef<TransactionSaveProgress>({});
   const billAllocationChanged = useRef(false);
   const billEditorRequest = useRef(0);
@@ -1651,7 +1654,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   };
 
   const handleCreateSettlement = async () => {
-    if (!token || saving) return;
+    if (!token || saving || confirmingSettlement.current) return;
     const amount = parseAmount(settlementAmount);
     if (!settlementFriendId || !Number.isFinite(amount) || amount <= 0) {
       setError('Choose a friend and enter a positive settlement amount.');
@@ -1673,14 +1676,20 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     // wrong amount or the wrong friend before it closes their balance.
     if (settlementDirection === 'friend_paid_user') {
       Keyboard.dismiss();
-      const sure = await dialog.confirm({
-        title: `${formatMoney(amount, { sign: 'never' })} from ${friendName}?`,
-        message: friend?.linked_user_id
-          ? `This records it as paid to you and lowers what ${friendName} owes. They are told, not asked.`
-          : `This records it as paid to you and lowers what ${friendName} owes.`,
-        confirmLabel: 'Save settlement',
-        cancelLabel: 'Check again',
-      });
+      confirmingSettlement.current = true;
+      let sure = false;
+      try {
+        sure = await dialog.confirm({
+          title: `${formatMoney(amount, { sign: 'never' })} from ${friendName}?`,
+          message: friend?.linked_user_id
+            ? `This records it as paid to you and lowers what ${friendName} owes. They are told, not asked.`
+            : `This records it as paid to you and lowers what ${friendName} owes.`,
+          confirmLabel: 'Save settlement',
+          cancelLabel: 'Check again',
+        });
+      } finally {
+        confirmingSettlement.current = false;
+      }
       if (!sure) return;
     }
     setSaving(true);

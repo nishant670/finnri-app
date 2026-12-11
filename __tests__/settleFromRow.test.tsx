@@ -117,4 +117,44 @@ describe('Settle up from a person (P24)', () => {
     expect(JSON.parse(String(posts[0][1]?.body)).direction).toBe('friend_paid_user');
     expect(screen.queryByText('Waiting on confirmation')).toBeNull();
   });
+
+  it('asks nothing twice when Save settlement is tapped twice', async () => {
+    serve(600);
+    const screen = await renderSplits();
+    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await screen.findByDisplayValue(/^600(\.00)?$/);
+    await fireEvent.press(screen.getByText('UPI'));
+    const save = screen.getByText('Save settlement');
+    await fireEvent.press(save);
+    await fireEvent.press(save);
+    await screen.findByText('₹600 from Biwi?');
+    await fireEvent.press(screen.getByText('Check again'));
+    expect(screen.queryByText('₹600 from Biwi?')).toBeNull();
+  });
+
+  // The payer's own claim is the one that waits, so it saves without the
+  // receiver's check and says who now has to agree.
+  it('saves You paid straight away and says it is waiting on them', async () => {
+    serve(-250);
+    const base = global.fetch as jest.Mock;
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname === '/v1/split/settlements' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({ id: 2, friend_id: 7, amount: '250.00', direction: 'user_paid_friend', status: 'pending', date: '2026-12-11' }),
+          { status: 201 }
+        );
+      }
+      return base(input, init);
+    }) as unknown as typeof fetch;
+    const screen = await renderSplits();
+    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await screen.findByDisplayValue(/^250(\.00)?$/);
+    await fireEvent.press(screen.getByText('UPI'));
+    await fireEvent.press(screen.getByText('Save settlement'));
+
+    await waitFor(() => expect(settlementPosts()).toHaveLength(1));
+    expect(JSON.parse(String(settlementPosts()[0][1]?.body)).direction).toBe('user_paid_friend');
+    expect(screen.queryByText(/from Biwi\?$/)).toBeNull();
+    expect(await screen.findByText('Waiting on confirmation')).toBeTruthy();
+  });
 });
