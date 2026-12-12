@@ -144,6 +144,8 @@ describe('the Android share target', () => {
       'android:exported': 'true',
       'android:excludeFromRecents': 'true',
       'android:noHistory': 'true',
+      // Never the root of Finnri's own task (a repeat share was lost on a device).
+      'android:taskAffinity': '',
     });
     expect(share['intent-filter']).toEqual([
       {

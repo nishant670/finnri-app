@@ -32,12 +32,18 @@ const withCaptureManifest = (config) =>
     // "Share → Finnri" for a bank text (B7 route C). Shows nothing: it keeps the
     // text on the phone and opens the review inbox. It takes plain text only,
     // and needs no SMS permission: the messages app hands over the one text.
+    // No task affinity: started with NEW_TASK (some apps share that way), it
+    // must never become the root of Finnri's own task. As the root, a second
+    // identical share only brought that task to the front without running the
+    // activity (the text was lost), and the excluded-from-Recents root hid
+    // Finnri from Recents. Found on a device, 12 Dec.
     application.activity = replaceNamedEntry(application.activity, '.FinnriShareActivity', {
       $: {
         'android:name': '.FinnriShareActivity',
         'android:exported': 'true',
         'android:excludeFromRecents': 'true',
         'android:noHistory': 'true',
+        'android:taskAffinity': '',
         'android:theme': '@android:style/Theme.NoDisplay',
       },
       'intent-filter': [
