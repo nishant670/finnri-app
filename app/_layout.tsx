@@ -13,6 +13,7 @@ import 'react-native-reanimated';
 // compiled darkMode setting from this stylesheet and throws without it.
 import '../global.css';
 
+import { RootCrashBoundary, ScreenCrashBoundary } from '@/components/errors/CrashScreen';
 import { RelockOverlay } from '@/components/security/RelockOverlay';
 import { AppUpdateWatcher } from '@/components/update/AppUpdateWatcher';
 import { FinnriSplashScreen } from '@/components/SplashScreen';
@@ -46,6 +47,13 @@ import {
 export const unstable_settings = {
   anchor: '(tabs)',
 };
+
+/**
+ * APP-2: the last resort, for a crash in this layout or its providers. Screen
+ * crashes stop at the Stack's `unstable_screenErrorBoundary` below, inside the
+ * providers and beside the app lock. See `components/errors/CrashScreen`.
+ */
+export const ErrorBoundary = RootCrashBoundary;
 
 // Before anything else that can throw. A crash during startup is the one this
 // app most needs to hear about and the one a late init would miss.
@@ -327,7 +335,11 @@ export default function RootLayout() {
       {showCustomSplash && (
         <FinnriSplashScreen onFirstFrame={hideNativeSplash} onAnimationComplete={handleCustomSplashComplete} />
       )}
+      {/* Every screen, tab screens included, sits in its own error boundary, so
+          a render error replaces that one screen with a way out and a report,
+          while the tab bar, Back and the RelockOverlay below keep working. */}
       <Stack
+        unstable_screenErrorBoundary={ScreenCrashBoundary}
         screenOptions={{
           headerShown: false,
           animation: 'slide_from_right',
