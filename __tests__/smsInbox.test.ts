@@ -62,6 +62,13 @@ describe('addReadings', () => {
     expect(summary.overflow).toBe(2);
   });
 
+  it('starts the notice with a capital when only skips are reported', () => {
+    const { summary } = addReadings(emptyInbox('u1'), [
+      readSms('482913 is your OTP. Do not share it.', NOW),
+    ]);
+    expect(describeAdded(summary, SKIP_LABELS)).toBe('Skipped 1: a one-time code');
+  });
+
   it('says so when nothing in a paste was a bank text', () => {
     expect(
       describeAdded({ added: 0, already: 0, unreadable: 0, skipped: {}, overflow: 0 }, SKIP_LABELS)

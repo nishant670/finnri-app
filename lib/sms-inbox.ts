@@ -216,5 +216,8 @@ export const describeAdded = (summary: AddSummary, labels: Record<SmsSkipReason,
   for (const [reason, count] of skipped) parts.push(`skipped ${count}: ${labels[reason]}`);
   if (summary.overflow > 0)
     parts.push(`${summary.overflow} left out: the inbox is full, review some first`);
-  return parts.length > 0 ? parts.join(' · ') : 'No bank texts found in that.';
+  if (parts.length === 0) return 'No bank texts found in that.';
+  // "Skipped 1: an offer" when nothing was added: the sentence starts capitalised.
+  const line = parts.join(' · ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
 };
