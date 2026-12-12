@@ -5,7 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
-import { AppState } from 'react-native';
+import { AppState, Linking } from 'react-native';
 
 import SmsInboxScreen from '@/app/sms-inbox';
 import { countWaiting, loadInbox } from '@/lib/sms-inbox';
@@ -55,6 +55,9 @@ jest.mock('@/components/transactions/TransactionFormModal', () => {
 /** A text shared to Finnri, waiting on the native side (`lib/shared-text`). */
 let mockShared: string | null = null;
 jest.mock('@/lib/shared-text', () => ({
+  dropSharedText: () => {
+    mockShared = null;
+  },
   takeSharedText: () => {
     const text = mockShared;
     mockShared = null;
@@ -72,6 +75,20 @@ jest.spyOn(AppState, 'addEventListener').mockImplementation(((
   return {
     remove: () => {
       appStateListeners = appStateListeners.filter((l) => l !== listener);
+    },
+  };
+}) as never);
+
+/** Links delivered to the running app (a share's `<package>://sms-inbox`). */
+let linkListeners: ((event: { url: string }) => void)[] = [];
+jest.spyOn(Linking, 'addEventListener').mockImplementation(((
+  _type: string,
+  listener: (event: { url: string }) => void
+) => {
+  linkListeners.push(listener);
+  return {
+    remove: () => {
+      linkListeners = linkListeners.filter((l) => l !== listener);
     },
   };
 }) as never);
@@ -114,6 +131,7 @@ beforeEach(async () => {
   mockDialog.alert.mockClear();
   mockShared = null;
   appStateListeners = [];
+  linkListeners = [];
 });
 
 afterEach(() => {
@@ -242,5 +260,20 @@ describe('bank text inbox', () => {
     expect(ui.getByText('Added 1 to review')).toBeTruthy();
     expect((await loadInbox('u1')).items).toHaveLength(1);
     expect(ledger.posts).toHaveLength(0);
+  });
+
+  it('in split screen (never leaving the front), the share link alone brings the text in', async () => {
+    const ui = await open();
+    mockShared = RAPIDO;
+    await act(async () => {
+      linkListeners.forEach((listener) => listener({ url: 'com.finnri.app://invites' }));
+    });
+    expect(ui.queryByText('Rapido')).toBeNull();
+    await act(async () => {
+      linkListeners.forEach((listener) => listener({ url: 'com.finnri.app.preview://sms-inbox' }));
+    });
+    await settle();
+    expect(ui.getByText('Rapido')).toBeTruthy();
+    expect((await loadInbox('u1')).items).toHaveLength(1);
   });
 });

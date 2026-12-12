@@ -19,7 +19,7 @@ import * as nativeIntent from '@/app/+native-intent';
 import LockScreen from '@/app/lock';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { beginLaunch, settleLaunchFor, useLaunchHandoff } from '@/lib/launch-handoff';
-import { markAppLaunching, markAppOpen } from '@/lib/push-tap';
+import { markAppLaunching, markAppOpen, openAfterLaunch } from '@/lib/push-tap';
 import { takeSharedText } from '@/lib/shared-text';
 
 jest.mock('@/components/auth/AuthPinLoginScreen', () => {
@@ -46,11 +46,18 @@ jest.mock('@/components/auth/AuthPinLoginScreen', () => {
 jest.mock('@/lib/push-device', () => ({ unregisterPushDevice: jest.fn(() => Promise.resolve()) }));
 
 /** The native side: `FinnriShareActivity` writes, `takeSharedText` reads once. */
-let waiting: { text: string; at: number } | null = null;
+let mockWaiting: { text: string; at: number } | null = null;
+// Sign-out and a signed-out launch drop the waiting text through here.
+jest.mock('@/lib/shared-text', () => ({
+  ...jest.requireActual('@/lib/shared-text'),
+  dropSharedText: () => {
+    mockWaiting = null;
+  },
+}));
 const fakeNative = {
   takeSharedText: () => {
-    const shared = waiting;
-    waiting = null;
+    const shared = mockWaiting;
+    mockWaiting = null;
     return shared;
   },
 };
@@ -121,7 +128,7 @@ const settle = async () => {
 
 /** The messages app shares a text: the activity keeps it and opens the link. */
 const share = (text: string) => {
-  waiting = { text: waiting ? `${waiting.text}\n\n${text}` : text, at: Date.now() };
+  mockWaiting = { text: mockWaiting ? `${mockWaiting.text}\n\n${text}` : text, at: Date.now() };
 };
 
 /** A share into the running app: a new intent to the live activity. */
@@ -137,12 +144,16 @@ const shareWarm = async (text: string) => {
  * A share that starts the app. The router puts the link that starts it through
  * `redirectSystemPath` with `initial`, and mounts what that returns.
  */
-const coldShare = async (text: string, { pin }: { pin: boolean }) => {
+const coldShare = async (
+  text: string,
+  { pin, signedIn = true }: { pin: boolean; signedIn?: boolean }
+) => {
   share(text);
-  useAuthStore.setState({
-    user: { uuid: 'me', is_guest: false, username: 'A', has_pin: pin },
-    token: 'token-a',
-  });
+  useAuthStore.setState(
+    signedIn
+      ? { user: { uuid: 'me', is_guest: false, username: 'A', has_pin: pin }, token: 'token-a' }
+      : { user: null, token: null }
+  );
   beginLaunch();
   // The testing library takes only a path as the starting URL; `inAppPath`
   // reads `com.finnri.app://sms-inbox` as this same path.
@@ -150,12 +161,19 @@ const coldShare = async (text: string, { pin }: { pin: boolean }) => {
   await renderRouter(routes, { initialUrl: '/sms-inbox' });
 };
 
-/** What `app/_layout.tsx` does when the splash finishes, for somebody signed in. */
-const finishSplash = async (initialRoute: '/(tabs)' | '/lock') => {
+/** What `app/_layout.tsx` does when the splash finishes. */
+const finishSplash = async (initialRoute: '/(tabs)' | '/lock' | '/auth') => {
   await act(async () => {
     settleLaunchFor(initialRoute);
     router.replace(initialRoute);
-    if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));
+    if (initialRoute !== '/lock')
+      markAppOpen(
+        openAfterLaunch({
+          signedIn: Boolean(useAuthStore.getState().user),
+          push: (destination) => router.push(destination),
+          replace: (destination) => router.replace(destination),
+        })
+      );
   });
   await settle();
 };
@@ -165,7 +183,7 @@ const adds = () => events.filter((e) => e.includes(' adds '));
 beforeEach(() => {
   events = [];
   inboxCount = 0;
-  waiting = null;
+  mockWaiting = null;
   markAppLaunching();
   useLaunchHandoff.setState({
     settled: false,
@@ -184,7 +202,7 @@ describe('a bank text shared to Finnri', () => {
     await finishSplash('/(tabs)');
     expect(screen.getByText('inbox')).toBeTruthy();
     expect(adds()).toEqual([`Inbox#1 adds ${SWIGGY}`]);
-    expect(waiting).toBeNull();
+    expect(mockWaiting).toBeNull();
   });
 
   it('PIN, cold start: the inbox waits behind the PIN screen, then adds once', async () => {
@@ -232,6 +250,20 @@ describe('a bank text shared to Finnri', () => {
 
     await fireEvent.press(screen.getByText('Switch account'));
     await settle();
+    await fireEvent.press(screen.getByText('Sign in'));
+    await settle();
+    expect(events).toEqual([]);
+    // Signing out dropped the text itself, not just its link.
+    expect(mockWaiting).toBeNull();
+  });
+
+  it('signed out, cold start: nothing opens, and the text is dropped before anyone signs in', async () => {
+    await coldShare(SWIGGY, { pin: false, signedIn: false });
+    await finishSplash('/auth');
+    expect(screen.getByText('Sign in')).toBeTruthy();
+    expect(events).toEqual([]);
+    expect(mockWaiting).toBeNull();
+
     await fireEvent.press(screen.getByText('Sign in'));
     await settle();
     expect(events).toEqual([]);

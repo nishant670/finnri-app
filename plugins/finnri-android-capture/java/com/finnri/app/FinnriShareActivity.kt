@@ -27,7 +27,14 @@ class FinnriShareActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // A recreated share (rotation, process restore) was already handled.
-    if (savedInstanceState == null) receive(intent)
+    // Any app can send to this activity: a malformed extras bundle must end
+    // the share, not crash Finnri.
+    if (savedInstanceState == null) {
+      try {
+        receive(intent)
+      } catch (_: RuntimeException) {
+      }
+    }
     finish()
   }
 

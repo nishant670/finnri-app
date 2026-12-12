@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -48,7 +48,7 @@ import {
   type StoredInbox,
 } from '@/lib/sms-inbox';
 import { SKIP_LABELS, SMS_ENTRY_NOTE, readPastedTexts, smsDraft } from '@/lib/sms-parse';
-import { takeSharedText } from '@/lib/shared-text';
+import { dropSharedText, takeSharedText } from '@/lib/shared-text';
 import { resolveSplitDraft } from '@/lib/split-draft';
 import {
   DuplicateSaveCancelled,
@@ -183,8 +183,21 @@ export default function SmsInboxScreen() {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') takeShared();
     });
-    return () => subscription.remove();
+    // In split screen Finnri never leaves the front, so the share's own link
+    // (`<package>://sms-inbox`) is the only sign that a text is waiting.
+    const links = Linking.addEventListener('url', ({ url }) => {
+      if (/:\/\/sms-inbox(?:[/?#]|$)/.test(url)) takeShared();
+    });
+    return () => {
+      subscription.remove();
+      links.remove();
+    };
   }, [takeShared]);
+
+  // Reached signed out (a share after sign-out): the text is nobody's inbox's.
+  useEffect(() => {
+    if (!owner) dropSharedText();
+  }, [owner]);
 
   useEffect(() => {
     if (!token) return;
