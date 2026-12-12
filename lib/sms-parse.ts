@@ -14,7 +14,14 @@ import type { PaymentMode } from '@/lib/payment-modes';
  */
 
 export type SmsSkipReason =
-  'otp' | 'promo' | 'card_due' | 'card_bill' | 'failed' | 'atm' | 'not_payment';
+  | 'otp'
+  | 'promo'
+  | 'card_due'
+  | 'card_bill'
+  | 'failed'
+  | 'atm'
+  | 'upcoming'
+  | 'not_payment';
 
 export type SmsTransaction = {
   kind: 'transaction';
@@ -62,9 +69,11 @@ export const smsHash = (text: string) => {
 
 /* ---- Splitting a paste ---------------------------------------------------- */
 
-const AMOUNT_RE = /(?:₹|\brs\.?|\binr)\s*[0-9][0-9,]*(?:\.\d{1,2})?/i;
+/** "Rs.", "Rs:", "Rs", "INR", "INR:" and "₹", each with or without a space. */
+const CURRENCY = String.raw`(?:₹|\brs[.:]?|\binr[.:]?)`;
+const AMOUNT_RE = new RegExp(`${CURRENCY}\\s*[0-9][0-9,]*(?:\\.\\d{1,2})?`, 'i');
 const DEBIT_RE =
-  /\b(debited|spent|paid|sent|withdrawn|withdrawal|purchase|deducted|charged|txn of|transaction of)\b/i;
+  /\b(debited|spent|paid|sent|withdrawn|withdrawal|purchase|deducted|charged|txn of|transaction of|thank you for using)\b/i;
 const CREDIT_RE = /\b(credited|received|deposited|refunded|refund|reversed|reversal)\b/i;
 
 /** A line that reads as a whole alert on its own. */
@@ -120,6 +129,9 @@ const MONTHS: Record<string, number> = {
   dec: 12,
 };
 
+const MONTH_NAME =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
+
 const pad = (value: number) => String(value).padStart(2, '0');
 
 const isoDate = (year: number, month: number, day: number) => {
@@ -162,6 +174,12 @@ export const readSmsDate = (text: string, now = new Date()): string | null => {
     candidates.push(date);
     break;
   }
+  // "Dec 10, 2026", "December 10 2026".
+  const monthFirst = text.match(/\b([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d{2})\b/i);
+  if (monthFirst && MONTH_NAME.test(monthFirst[1])) {
+    const month = MONTHS[monthFirst[1].slice(0, 3).toLowerCase()];
+    candidates.push(isoDate(Number(monthFirst[3]), month, Number(monthFirst[2])));
+  }
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
   const latest = isoDate(tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate())!;
@@ -179,7 +197,7 @@ export const readSmsTime = (text: string): string | null => {
 /** Balances and limits are amounts too; take them out before reading the amount. */
 const withoutBalances = (text: string) =>
   text.replace(
-    /\b(?:avl|avail|available|aval|total|current|clear|closing|a\/c|ac)?\.?\s*(?:bal(?:ance)?|lmt|limit)\b\.?\s*(?:is|of|was|now)?\s*[:-]?\s*(?:₹|rs\.?|inr)?\s*[0-9][0-9,]*(?:\.\d{1,2})?/gi,
+    /\b(?:avl|avail|available|aval|total|current|clear|closing|a\/c|ac)?\.?\s*(?:bal(?:ance)?|lmt|limit)\b\.?\s*(?:is|of|was|now)?\s*[:-]?\s*(?:₹|rs[.:]?|inr[.:]?)?\s*[0-9][0-9,]*(?:\.\d{1,2})?/gi,
     ' '
   );
 
@@ -190,7 +208,7 @@ const toAmount = (raw: string) => {
 
 export const readSmsAmount = (text: string): number | null => {
   const clean = withoutBalances(text);
-  const money = clean.match(/(?:₹|\brs\.?|\binr)\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+  const money = clean.match(new RegExp(`${CURRENCY}\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)`, 'i'));
   if (money) return toAmount(money[1]);
   // SBI: "A/C X1234 debited by 250.0 on …".
   const bare = clean.match(
@@ -238,9 +256,11 @@ const BANKS: [string, RegExp][] = [
 ];
 
 export const readSmsBank = (text: string): string | null => {
+  // "to VPA swiggy@icici" names the payee's bank, not the person's.
+  const own = text.replace(/[a-z0-9._-]+@[a-z][a-z0-9.]*/gi, ' ');
   let best: { name: string; at: number } | null = null;
   for (const [name, pattern] of BANKS) {
-    const at = text.search(pattern);
+    const at = own.search(pattern);
     if (at >= 0 && (!best || at < best.at)) best = { name, at };
   }
   return best?.name ?? null;
@@ -384,6 +404,37 @@ const guessCategory = (
 const COMPLETED_RE =
   /\b(debited|credited|spent|sent|received|withdrawn|deposited|paid|refunded|reversed|purchase)\b/i;
 
+/**
+ * A notice before a charge (an autopay mandate, a standing instruction, a
+ * pre-debit alert). Banks must send one before each autopay charge; the charge
+ * itself comes later in its own text, so drafting this one would log it twice.
+ */
+const UPCOMING_RE =
+  /\b(?:will|shall|would|to) be (?:auto[\s-]?)?(?:debited|deducted|charged|credited|paid|processed)\b|\bpre-?debit\b|\bis scheduled\b|\bscheduled (?:for|on)\b|\bupcoming (?:payment|debit|charge|mandate)\b|\bdue for (?:debit|payment)\b/i;
+
+/**
+ * "received" that is not money in: a biller confirming a payment the person
+ * made, a transfer "received by the beneficiary", a request "received".
+ */
+const NOT_MONEY_IN: [RegExp, string][] = [
+  // The person paid; the biller says it received it.
+  [/\b(?:we have |we've )?received (?:your )?payment\b/gi, ' paid '],
+  [/\b(payment of .{0,40}?)\breceived\b(?=\s+(?:for|towards|against|on|by)\b)/gi, '$1 paid '],
+  // The other side received it; the person's side is the debit.
+  [/\breceived by (?:the )?(?:beneficiary|payee|recipient|receiver)\b/gi, '. '],
+  // A request, not money.
+  [/\b(request\b.{0,40}?)\b(?:has been |is |was )?received\b/gi, '$1'],
+];
+
+/**
+ * An offer, even when it says "credited": "Rs 5,00,000 can be credited in 10
+ * mins", "get up to Rs 2 lakh". Pre-approved / apply-now wording without an
+ * account number is an offer too; a real credit names the account.
+ */
+const OFFER_RE =
+  /\b(?:can|could|may|might) be (?:credited|disbursed)\b|\bget (?:up ?to|upto)\b|\bup ?to (?:₹|rs|inr)|\binstant (?:loan|cash)\b/i;
+const OFFER_WORDS_RE = /\bpre-?approved\b|\bapply now\b|\bloan offer\b|\bcheck eligibility\b/i;
+
 const firstIndex = (text: string, pattern: RegExp) => {
   const at = text.search(pattern);
   return at < 0 ? Number.POSITIVE_INFINITY : at;
@@ -424,16 +475,25 @@ export const readSms = (text: string, now = new Date()): SmsReading => {
     return skip('card_bill');
   }
   if (/\batm\b|cash withdrawal|withdrawn at/i.test(body) && !creditFirst) return skip('atm');
+  if (UPCOMING_RE.test(body)) return skip('upcoming');
 
-  const amount = readSmsAmount(body);
-  const hasDebit = DEBIT_RE.test(body);
-  const hasCredit = CREDIT_RE.test(body);
-  const bankish = /\b(a\/?c|acct|account|card|upi|bank|ref|vpa|neft|imps)\b/i.test(body);
+  const reading = NOT_MONEY_IN.reduce(
+    (current, [pattern, replacement]) => current.replace(pattern, replacement),
+    body
+  );
+  if (OFFER_RE.test(reading) || (OFFER_WORDS_RE.test(reading) && !readSmsLast4(reading))) {
+    return skip('promo');
+  }
+
+  const amount = readSmsAmount(reading);
+  const hasDebit = DEBIT_RE.test(reading);
+  const hasCredit = CREDIT_RE.test(reading);
+  const bankish = /\b(a\/?c|acct|account|card|upi|bank|ref|vpa|neft|imps)\b/i.test(reading);
 
   if (!amount || (!hasDebit && !hasCredit)) {
     if (
       /\b(offer|pre-?approved|eligible|apply now|loan|cashback of up to|voucher|click|limited period|upgrade|win)\b/i.test(
-        body
+        reading
       )
     ) {
       return skip('promo');
@@ -441,11 +501,12 @@ export const readSms = (text: string, now = new Date()): SmsReading => {
     return amount && bankish ? { kind: 'unreadable', text, hash } : skip('not_payment');
   }
 
+  const readCreditFirst = firstIndex(reading, CREDIT_RE) < firstIndex(reading, DEBIT_RE);
   const direction: 'debit' | 'credit' =
-    hasDebit && hasCredit ? (creditFirst ? 'credit' : 'debit') : hasDebit ? 'debit' : 'credit';
+    hasDebit && hasCredit ? (readCreditFirst ? 'credit' : 'debit') : hasDebit ? 'debit' : 'credit';
   const refund =
-    direction === 'credit' && /\b(refund|refunded|reversed|reversal|cashback)\b/i.test(body);
-  const merchant = readSmsMerchant(body, direction);
+    direction === 'credit' && /\b(refund|refunded|reversed|reversal|cashback)\b/i.test(reading);
+  const merchant = readSmsMerchant(reading, direction);
   return {
     kind: 'transaction',
     text,
@@ -510,5 +571,6 @@ export const SKIP_LABELS: Record<SmsSkipReason, string> = {
   card_bill: 'a card bill payment',
   failed: 'a failed payment',
   atm: 'a cash withdrawal',
+  upcoming: 'a charge still to come',
   not_payment: 'not a payment',
 };

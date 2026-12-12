@@ -4,6 +4,7 @@ import {
   MAX_INBOX_ITEMS,
   addReadings,
   clearInbox,
+  inboxBatchId,
   countWaiting,
   describeAdded,
   emptyInbox,
@@ -80,6 +81,19 @@ describe('storage', () => {
     await clearInbox('u1');
     expect(await countWaiting('u1')).toBe(0);
     unsubscribe();
+  });
+
+  it('a clear starts a new save generation, so a text kept again is a new save', async () => {
+    const { inbox } = addReadings(emptyInbox('u1'), [readSms(SWIGGY, NOW)]);
+    await saveInbox(settleItems(inbox, [inbox.items[0].hash], 'kept'));
+    expect(inboxBatchId(await loadInbox('u1'))).toBe('smsinbox');
+
+    const cleared = await clearInbox('u1');
+    expect(cleared).toMatchObject({ items: [], done: {}, generation: 1 });
+    expect(inboxBatchId(await loadInbox('u1'))).toBe('smsinbox-g1');
+    // Forgotten: the same text can be added again.
+    expect(addReadings(await loadInbox('u1'), [readSms(SWIGGY, NOW)]).inbox.items).toHaveLength(1);
+    expect((await clearInbox('u1')).generation).toBe(2);
   });
 
   it('forgets kept texts after six months', async () => {

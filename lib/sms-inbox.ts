@@ -40,7 +40,18 @@ export type StoredInbox = {
   done: Record<string, InboxDone>;
   /** Saves sent and not seen to finish; see `lib/tray-save.ts`. */
   unconfirmed: UnconfirmedSave[];
+  /**
+   * Bumped by every clear. Save keys include it (`inboxBatchId`), so a text
+   * kept again after a clear is a new save, not the first one replayed: the
+   * server would otherwise answer with the old entry (or none, if it was
+   * deleted) and the row would vanish with nothing saved.
+   */
+  generation?: number;
 };
+
+/** The idempotency prefix for this inbox's saves; the row's hash completes the key. */
+export const inboxBatchId = (inbox: Pick<StoredInbox, 'generation'> | null) =>
+  inbox?.generation ? `smsinbox-g${inbox.generation}` : 'smsinbox';
 
 /** More waiting than this and the inbox asks for a review first. */
 export const MAX_INBOX_ITEMS = 200;
@@ -79,7 +90,13 @@ export const loadInbox = async (owner: string, now = Date.now()): Promise<Stored
     const done = Object.fromEntries(
       Object.entries(stored.done ?? {}).filter(([, value]) => now - value.at < REMEMBER_DONE_MS)
     );
-    return { owner, items: stored.items, done, unconfirmed: stored.unconfirmed ?? [] };
+    return {
+      owner,
+      items: stored.items,
+      done,
+      unconfirmed: stored.unconfirmed ?? [],
+      generation: Number.isInteger(stored.generation) ? stored.generation : 0,
+    };
   } catch {
     return emptyInbox(owner);
   }
@@ -96,14 +113,21 @@ export const saveInbox = async (inbox: StoredInbox) => {
   }
 };
 
-/** Deletes every text and memory of them for this person. */
-export const clearInbox = async (owner: string) => {
+/**
+ * Deletes every text and memory of them for this person. Only the next
+ * generation number is kept (no text, no hash), so later saves get new keys.
+ * Returns the cleared inbox.
+ */
+export const clearInbox = async (owner: string): Promise<StoredInbox> => {
+  const previous = await loadInbox(owner);
+  const cleared = { ...emptyInbox(owner), generation: (previous.generation ?? 0) + 1 };
   try {
-    await AsyncStorage.removeItem(storageKey(owner));
+    await AsyncStorage.setItem(storageKey(owner), JSON.stringify(cleared));
   } catch {
     // Nothing else depends on it.
   }
   notify();
+  return cleared;
 };
 
 export const countWaiting = async (owner: string) => (await loadInbox(owner)).items.length;

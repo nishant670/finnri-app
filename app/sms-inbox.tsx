@@ -39,6 +39,7 @@ import {
   addReadings,
   clearInbox,
   describeAdded,
+  inboxBatchId,
   loadInbox,
   saveInbox,
   settleItems,
@@ -62,8 +63,15 @@ import {
 } from '@/lib/tray-save';
 import { formatDateLabel, parseDateLabel } from '@/lib/transactions';
 
-/** Idempotency keys for inbox saves start with this; the rest is the text's hash. */
-const BATCH_ID = 'smsinbox';
+/**
+ * A row whose text gave no date is never kept in bulk: the form would date it
+ * today. Opening it (and setting the date) is the only way it is kept.
+ */
+const needsDate = (item: InboxItem): boolean => !item.form && !draftFor(item)?.date;
+
+/** What "Keep all" saves: readable, not a look-alike, and dated. */
+const keepableInBulk = (item: InboxItem): boolean =>
+  !!draftFor(item) && !item.duplicate && !needsDate(item);
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -229,7 +237,7 @@ export default function SmsInboxScreen() {
       if (!token) throw new Error('Please sign in again before saving.');
       await sendTraySave({
         token,
-        batchId: BATCH_ID,
+        batchId: inboxBatchId(inboxRef.current),
         request,
         unconfirmed,
         persist,
@@ -248,7 +256,7 @@ export default function SmsInboxScreen() {
         planned,
         dialog,
         token,
-        batchId: BATCH_ID,
+        batchId: inboxBatchId(inboxRef.current),
         unconfirmed,
         persist,
         onSaved,
@@ -315,7 +323,8 @@ export default function SmsInboxScreen() {
   const ignore = useCallback(
     async (item: InboxItem) => {
       const current = inboxRef.current;
-      if (!current) return;
+      // Keep all may be about to save this row: ignoring it now would still save it.
+      if (!current || saving.current) return;
       if (mayBeSaved(item.hash)) {
         await dialog.alert({
           title: 'This one may be saved',
@@ -376,7 +385,7 @@ export default function SmsInboxScreen() {
   const keepAll = useCallback(async () => {
     const current = inboxRef.current;
     if (!current || !token || saving.current) return;
-    const rows = current.items.filter((item) => draftFor(item) && !item.duplicate);
+    const rows = current.items.filter(keepableInBulk);
     if (rows.length === 0) return;
     const go = await dialog.confirm({
       title: `Keep ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}?`,
@@ -403,7 +412,8 @@ export default function SmsInboxScreen() {
       if (first === 'declined') return;
       for (const { item, request } of planned) {
         if (!mounted.current) break;
-        if (!inboxRef.current?.items.some((row) => row.hash === item.hash)) continue;
+        const stillHere = () => inboxRef.current?.items.some((row) => row.hash === item.hash);
+        if (!stillHere()) continue;
         if (!mayBeSaved(item.hash)) {
           const match = await findLikelyDuplicate(
             token,
@@ -425,6 +435,8 @@ export default function SmsInboxScreen() {
             continue;
           }
         }
+        // Checked again after the look-alike wait, right before sending.
+        if (!stillHere()) continue;
         try {
           await send(request, false);
           kept += 1;
@@ -477,16 +489,16 @@ export default function SmsInboxScreen() {
       destructive: true,
     });
     if (!go) return;
-    await clearInbox(owner);
+    const cleared = await clearInbox(owner);
     unconfirmed.current = [];
-    show({ owner, items: [], done: {}, unconfirmed: [] });
+    show(cleared);
     setNotice(null);
   }, [dialog, owner, show]);
 
   /* ---- Layout ------------------------------------------------------------- */
 
   const items = inbox?.items ?? [];
-  const readable = items.filter((item) => draftFor(item) && !item.duplicate).length;
+  const readable = items.filter(keepableInBulk).length;
   const openRow = items.find((item) => item.hash === openHash) ?? null;
 
   if (!owner) {
@@ -562,6 +574,7 @@ export default function SmsInboxScreen() {
                 item={item}
                 form={item.form ?? null}
                 busy={busyHash === item.hash}
+                locked={keepingAll}
                 maybeSaved={mayBeSaved(item.hash)}
                 textPrice={textPrice}
                 onOpen={() => void openItem(item)}
@@ -631,6 +644,7 @@ function InboxRow({
   item,
   form,
   busy,
+  locked,
   maybeSaved,
   textPrice,
   onOpen,
@@ -641,6 +655,8 @@ function InboxRow({
   item: InboxItem;
   form: EntryForm | null;
   busy: boolean;
+  /** Keep all is running: no row can be opened or ignored until it ends. */
+  locked: boolean;
   maybeSaved: boolean;
   textPrice: number;
   onOpen: () => void;
@@ -652,7 +668,7 @@ function InboxRow({
 
   if (!draft) {
     return (
-      <TrayRowShell index={index} canDrop={!busy} onRemove={onIgnore} attention>
+      <TrayRowShell index={index} canDrop={!busy && !locked} onRemove={onIgnore} attention>
         <View style={styles.rowBody}>
           <ThemedText variant="bodyStrong">{"Couldn't read this one"}</ThemedText>
           <ThemedText variant="caption" numberOfLines={3} style={{ color: colors.muted }}>
@@ -665,13 +681,14 @@ function InboxRow({
               icon="creation"
               height={36}
               loading={busy}
+              disabled={locked}
               onPress={onReadWithAi}
             />
             <Button
               label="Ignore"
               variant="outline"
               height={36}
-              disabled={busy}
+              disabled={busy || locked}
               onPress={onIgnore}
             />
           </View>
@@ -691,7 +708,7 @@ function InboxRow({
   return (
     <TrayRowShell
       index={index}
-      canDrop={!busy && !maybeSaved}
+      canDrop={!busy && !locked && !maybeSaved}
       onRemove={onIgnore}
       attention={!!item.duplicate}>
       <View style={styles.rowBody}>
@@ -720,18 +737,30 @@ function InboxRow({
             {item.duplicate}
           </ThemedText>
         ) : null}
+        {needsDate(item) && !item.duplicate ? (
+          <ThemedText variant="caption" style={{ color: colors.muted }}>
+            The text has no date: open it to set one.
+          </ThemedText>
+        ) : null}
         {maybeSaved ? (
           <ThemedText variant="caption">
             May be saved already: open it and save to settle it.
           </ThemedText>
         ) : null}
         <View style={styles.actions}>
-          <Button label="Keep" icon="check" height={36} loading={busy} onPress={onOpen} />
+          <Button
+            label="Keep"
+            icon="check"
+            height={36}
+            loading={busy}
+            disabled={locked}
+            onPress={onOpen}
+          />
           <Button
             label="Ignore"
             variant="outline"
             height={36}
-            disabled={busy || maybeSaved}
+            disabled={busy || locked || maybeSaved}
             onPress={onIgnore}
           />
         </View>

@@ -271,3 +271,91 @@ describe('smsDraft', () => {
     expect(draft.missing_fields).toEqual(['date']);
   });
 });
+
+describe('review fixes (12 Dec): texts that read as the wrong money', () => {
+  it('a biller receiving your payment is money out, not income', () => {
+    expect(
+      txn('We have received your payment of Rs.799.00 towards Airtel bill for 98XXXXXX12. Thank you.')
+    ).toMatchObject({ direction: 'debit', amount: 799, category: 'Bills' });
+    expect(
+      txn('Payment of Rs 1,200.00 received for your BESCOM electricity bill on 10-12-2026.')
+    ).toMatchObject({ direction: 'debit', amount: 1200, date: '2026-12-10' });
+  });
+
+  it('a transfer "received by the beneficiary" is your debit', () => {
+    expect(
+      txn(
+        'IMPS of Rs 3,000.00 to Priya received by the beneficiary. Debited from A/c XX1234 on 09-12-26. -Kotak'
+      )
+    ).toMatchObject({ direction: 'debit', amount: 3000, merchant: 'Priya', last4: '1234' });
+  });
+
+  it('a request "received" is not money', () => {
+    expect(kindOf(readSms('Your request for Rs 10,000 has been received.', NOW))).toBe(
+      'skipped:not_payment'
+    );
+  });
+
+  it('a real credit still reads as one', () => {
+    expect(
+      txn('Rs.5,000.00 received in your A/c XX1234 from RAHUL via UPI on 09-12-26. -SBI')
+    ).toMatchObject({ direction: 'credit', amount: 5000 });
+  });
+
+  it('a notice before an autopay or mandate charge is not drafted', () => {
+    for (const text of [
+      'Your UPI-Mandate for Rs 199.00 towards NETFLIX will be debited on 15-12-2026. -HDFC Bank',
+      'Rs.649 will be debited from your HDFC Bank Card XX1234 towards Spotify as per standing instruction on 14/12/26',
+      'Pre-debit alert: Rs 1,499 for Amazon Prime is scheduled on 16-Dec-26 from A/c XX1234.',
+    ]) {
+      expect(kindOf(readSms(text, NOW))).toBe('skipped:upcoming');
+    }
+  });
+
+  it('a loan offer that says "credited" is an offer', () => {
+    expect(
+      kindOf(
+        readSms(
+          'Rs 5,00,000 can be credited to your account in 10 mins! Pre-approved personal loan. Apply now: bit.ly/x',
+          NOW
+        )
+      )
+    ).toBe('skipped:promo');
+    expect(
+      kindOf(readSms('Congrats! Rs.5,000 credited instantly. Get a pre-approved loan. Apply now', NOW))
+    ).toBe('skipped:promo');
+    // A real credit with an ad tacked on keeps its account number, and stays a credit.
+    expect(
+      txn(
+        'Rs.5,000.00 credited to A/c XX1234 on 09-12-26 by NEFT from ACME PVT LTD. Get a pre-approved loan, apply now'
+      )
+    ).toMatchObject({ direction: 'credit', amount: 5000 });
+  });
+
+  it('reads "Rs:" and "INR:" amounts', () => {
+    expect(
+      txn('A/c *1234 Debited for Rs:150.00 on 10-12-2026 by UPI ref 634512345679 -Canara Bank')
+    ).toMatchObject({ amount: 150, direction: 'debit', bank: 'Canara' });
+    expect(txn('INR:2,450.50 spent on card XX9876 at CROMA on 09-12-26')).toMatchObject({
+      amount: 2450.5,
+    });
+  });
+
+  it("takes the person's bank, not the payee's UPI handle", () => {
+    expect(
+      txn('Rs.500.00 debited from A/c XX1234 on 09-12-26 to VPA swiggy@icici UPI Ref 634512345680. -Federal Bank')
+    ).toMatchObject({ bank: 'Federal', merchant: 'Swiggy' });
+    expect(
+      txn('Rs.500.00 debited from A/c XX1234 on 09-12-26 to VPA swiggy@icici UPI Ref 634512345680')
+        .bank
+    ).toBeNull();
+  });
+
+  it('reads month-first dates and the HDFC "Thank you for using" card alert', () => {
+    expect(readSmsDate('Spent at DMART on Dec 10, 2026.', NOW)).toBe('2026-12-10');
+    expect(readSmsDate('on December 9 2026', NOW)).toBe('2026-12-09');
+    expect(
+      txn('Thank you for using HDFC Bank Card XX1234 for Rs. 1500.00 at AMAZON on 2026-12-09:13:45:12')
+    ).toMatchObject({ direction: 'debit', amount: 1500, merchant: 'Amazon', date: '2026-12-09' });
+  });
+});

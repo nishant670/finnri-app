@@ -155,4 +155,33 @@ describe('bank text inbox', () => {
     expect((await loadInbox('u1')).items).toHaveLength(0);
     expect(postedText()).not.toContain('Refno');
   });
+
+  it('Keep all leaves a text with no date for the person to open', async () => {
+    const ui = await open();
+    const UNDATED = 'Rs.300.00 debited from A/c XX1234 to ZOMATO UPI Ref 634512345681 -HDFC Bank';
+    await paste(ui, `${SWIGGY}\n\n${UNDATED}`);
+    expect(ui.getByText('The text has no date: open it to set one.')).toBeTruthy();
+    await fireEvent.press(ui.getByText('Keep all 1'));
+    await settle(500);
+    expect(ledger.amounts('expense')).toEqual([250]);
+    expect(ui.getByText('Zomato')).toBeTruthy();
+  });
+
+  it('after a clear, keeping the same text again saves it again', async () => {
+    const ui = await open();
+    const keepSwiggy = async () => {
+      await paste(ui, `${SWIGGY}\n\n${RAPIDO}`);
+      await fireEvent.press(ui.getAllByText('Keep')[0]);
+      await settle();
+      await fireEvent.press(ui.getByTestId('form-save'));
+      await settle();
+    };
+    await keepSwiggy();
+    await fireEvent.press(ui.getByText('Clear the inbox from this phone'));
+    await settle();
+    await keepSwiggy();
+    expect(ledger.amounts('expense')).toEqual([250, 250]);
+    const keys = ledger.posts.map((post) => post.key);
+    expect(new Set(keys).size).toBe(2);
+  });
 });
