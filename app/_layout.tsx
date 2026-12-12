@@ -13,6 +13,7 @@ import 'react-native-reanimated';
 // compiled darkMode setting from this stylesheet and throws without it.
 import '../global.css';
 
+import { RelockOverlay } from '@/components/security/RelockOverlay';
 import { AppUpdateWatcher } from '@/components/update/AppUpdateWatcher';
 import { FinnriSplashScreen } from '@/components/SplashScreen';
 import { TransactionDeleteProvider } from '@/components/transactions/TransactionDeleteProvider';
@@ -428,6 +429,7 @@ export default function RootLayout() {
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <AppUpdateWatcher />
+      <RelockOverlay />
       </TransactionDeleteProvider>
       </DatePickerProvider>
       </AppDialogProvider>

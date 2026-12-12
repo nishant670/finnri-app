@@ -1,5 +1,6 @@
 import type { Href } from 'expo-router';
 
+import { relockIfDue } from '@/lib/app-relock';
 import { isLaunchSettled, takeWidgetLink } from '@/lib/launch-handoff';
 import { holdDestination, holdLaunchLink } from '@/lib/push-tap';
 
@@ -69,6 +70,9 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     holdLaunchLink(held ? (inApp as Href) : null);
     return held ? '/' : target;
   }
+  // Away long enough for the app lock to come back (SEC-9): the link waits
+  // behind it like any other that arrives while the PIN is up.
+  relockIfDue();
   if (!isLaunchSettled()) {
     const inApp = inAppPath(target);
     if (!takeWidgetLink(inApp)) holdDestination(inApp as Href);
