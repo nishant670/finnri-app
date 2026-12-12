@@ -38,6 +38,17 @@ type Variant = 'screen' | 'root';
 /** Routes where "Home" would walk past the PIN screen or a sign-in. */
 const NO_HOME_ROUTES = new Set(['/lock', '/auth', '/onboarding']);
 
+/**
+ * The same crash, on the same route, is reported once per this long. A screen
+ * that throws on every render throws a new Error each time Try again is
+ * tapped, and each would otherwise be one more report of the same thing.
+ */
+const REPORT_AGAIN_AFTER_MS = 10 * 60 * 1000;
+const lastReported = new Map<string, number>();
+
+/** For tests: forget which crashes have been reported. */
+export const forgetReportedCrashes = () => lastReported.clear();
+
 function useReportOnce(error: Error, boundary: Variant) {
   const segments = useSegments();
   const route = segments.join('/') || 'index';
@@ -45,6 +56,11 @@ function useReportOnce(error: Error, boundary: Variant) {
   useEffect(() => {
     if (reported.current === error) return;
     reported.current = error;
+    const key = `${boundary}|${route}|${error.name}|${error.message}`;
+    const now = Date.now();
+    const last = lastReported.get(key);
+    if (last !== undefined && now - last < REPORT_AGAIN_AFTER_MS) return;
+    lastReported.set(key, now);
     reportHandledError(error, { where: 'ErrorBoundary', boundary, route });
   }, [boundary, error, route]);
 }

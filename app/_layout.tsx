@@ -337,7 +337,10 @@ export default function RootLayout() {
       )}
       {/* Every screen, tab screens included, sits in its own error boundary, so
           a render error replaces that one screen with a way out and a report,
-          while the tab bar, Back and the RelockOverlay below keep working. */}
+          while the tab bar, Back and the RelockOverlay below keep working.
+          Layouts are not screens: a crash in a nested `_layout` (the tab bar's
+          own, say) goes to the root `ErrorBoundary` above, whose Try again
+          replays the launch, PIN screen included. */}
       <Stack
         unstable_screenErrorBoundary={ScreenCrashBoundary}
         screenOptions={{

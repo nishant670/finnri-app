@@ -9,7 +9,11 @@ import { Text } from 'react-native';
 import { Stack, Tabs, router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 
-import { RootCrashBoundary, ScreenCrashBoundary } from '@/components/errors/CrashScreen';
+import {
+  RootCrashBoundary,
+  ScreenCrashBoundary,
+  forgetReportedCrashes,
+} from '@/components/errors/CrashScreen';
 import { RelockOverlay } from '@/components/security/RelockOverlay';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useAppRelock } from '@/lib/app-relock';
@@ -53,6 +57,7 @@ let consoleError: jest.SpyInstance;
 beforeEach(() => {
   broken = new Set();
   jest.mocked(reportHandledError).mockClear();
+  forgetReportedCrashes();
   useAppRelock.setState({ locked: false, backgroundedAt: null });
   useAuthStore.setState({
     user: { uuid: 'me', is_guest: false, username: 'A', has_pin: true },
@@ -70,7 +75,7 @@ const openEntry = async () => {
 };
 
 describe('a screen that throws', () => {
-  it('shows the crash screen, reported by route pattern and without its data', async () => {
+  it('shows the crash screen, reported by route pattern with no ids or extras', async () => {
     broken.add('entry');
     await openEntry();
 
@@ -81,6 +86,15 @@ describe('a screen that throws', () => {
     expect(error).toBeInstanceOf(Error);
     expect(context).toEqual({ where: 'ErrorBoundary', boundary: 'screen', route: 'entry/[id]' });
     expect(JSON.stringify(context)).not.toContain('42');
+  });
+
+  it('a screen that keeps throwing is reported once, not once per Try again', async () => {
+    broken.add('entry');
+    await openEntry();
+    await fireEvent.press(screen.getByText('Try again'));
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(crashed()).toBe(true);
+    expect(reportHandledError).toHaveBeenCalledTimes(1);
   });
 
   it('Try again recovers once the screen renders', async () => {
