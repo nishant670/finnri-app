@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 describe('app-relock', () => {
-  it('locks once a minute has passed, and holds what arrives from then on', () => {
+  it('locks once the hour has passed, and holds what arrives from then on', () => {
     noteBackgrounded(T0);
     expect(noteForegrounded(T0 + RELOCK_AFTER_MS)).toBe(true);
     expect(isAppRelocked()).toBe(true);
@@ -36,12 +36,12 @@ describe('app-relock', () => {
 
   it('the clock starts at the first trip out and resets on return', () => {
     noteBackgrounded(T0);
-    noteBackgrounded(T0 + 50_000); // a second report keeps the first time
+    noteBackgrounded(T0 + RELOCK_AFTER_MS / 2); // a second report keeps the first time
     expect(relockIfDue(T0 + RELOCK_AFTER_MS)).toBe(true);
     unlockApp();
 
     noteBackgrounded(T0);
-    expect(noteForegrounded(T0 + 30_000)).toBe(false);
+    expect(noteForegrounded(T0 + RELOCK_AFTER_MS - 1)).toBe(false);
     // Back in front: the earlier trip no longer counts.
     expect(relockIfDue(T0 + 10 * RELOCK_AFTER_MS)).toBe(false);
   });

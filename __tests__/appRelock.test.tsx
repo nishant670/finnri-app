@@ -168,14 +168,14 @@ beforeEach(() => {
 });
 
 describe('re-lock after time in the background', () => {
-  it('a quick trip out does not lock', async () => {
+  it('coming back within the hour does not lock', async () => {
     await openOnDetails();
     await away(RELOCK_AFTER_MS - 1000);
     await appGoes('active');
     expect(locked()).toBe(false);
   });
 
-  it('a minute away locks over the same screen, and unlocking returns to it', async () => {
+  it('an hour away locks over the same screen, and unlocking returns to it', async () => {
     await openOnDetails();
     await away(RELOCK_AFTER_MS);
     await appGoes('active');

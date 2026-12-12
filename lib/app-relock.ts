@@ -19,10 +19,11 @@ import { markAppLaunching } from './push-tap';
  * push taps (`lib/push-tap`, `app/+native-intent.ts`) and the widget's hand-off
  * (`lib/launch-handoff`). Unlocking opens them; Switch account drops them.
  *
- * A quick trip out (a permission dialog, the camera, copying an OTP) is shorter
- * than the grace period and does not lock.
+ * An hour, the owner's call (12 Dec): Finnri shows what people logged and moves
+ * no money, so coming back within the hour never asks again. The lock is for
+ * a phone left or handed over, not for every trip to another app.
  */
-export const RELOCK_AFTER_MS = 60 * 1000;
+export const RELOCK_AFTER_MS = 60 * 60 * 1000;
 
 type RelockState = {
   /** The PIN is showing over the app. */
