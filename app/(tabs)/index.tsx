@@ -33,6 +33,7 @@ import { HomeHeader } from '@/components/home/HomeHeader';
 import { MonthStrip } from '@/components/home/MonthStrip';
 import { GoalStrip } from '@/components/home/GoalStrip';
 import { OwedToYouRow } from '@/components/home/OwedToYouRow';
+import { SmsInboxCard } from '@/components/home/SmsInboxCard';
 import { QuickPrompts } from '@/components/home/QuickPrompts';
 import { ParseErrorCard } from '@/components/home/ParseErrorCard';
 import {
@@ -2205,6 +2206,8 @@ export default function HomeScreen() {
             onSendNow={() => void flushOfflineQueue()}
             onDiscard={(item) => void handleDiscardOfflineSave(item.idempotencyKey)}
           />
+
+          <SmsInboxCard />
 
           {answer ? (
             <AnswerCard

@@ -13,6 +13,7 @@ import 'react-native-reanimated';
 // compiled darkMode setting from this stylesheet and throws without it.
 import '../global.css';
 
+import { RelockOverlay } from '@/components/security/RelockOverlay';
 import { AppUpdateWatcher } from '@/components/update/AppUpdateWatcher';
 import { FinnriSplashScreen } from '@/components/SplashScreen';
 import { TransactionDeleteProvider } from '@/components/transactions/TransactionDeleteProvider';
@@ -34,7 +35,7 @@ import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
   isNewPushTap,
-  isSplitInviteLink,
+  openAfterLaunch,
   markAppLaunching,
   markAppOpen,
   markPushTapRead,
@@ -180,17 +181,17 @@ export default function RootLayout() {
     settleLaunchFor(initialRoute);
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
-    // A link that started the app opens now, over Home. For somebody signed out
-    // only an invite does, and it replaces Welcome or sign-in rather than sitting
-    // on top of it: the invite sends them through sign-in and on into the group,
-    // and Back from there must not land on a sign-in screen. Any other screen
-    // would just fail to load without an account.
+    // A link that started the app opens now, over Home; signed out, only an
+    // invite does (`openAfterLaunch`).
     const signedIn = Boolean(useAuthStore.getState().user);
     if (initialRoute !== '/lock') {
-      markAppOpen((destination) => {
-        if (signedIn) router.push(destination);
-        else if (isSplitInviteLink(destination)) router.replace(destination);
-      });
+      markAppOpen(
+        openAfterLaunch({
+          signedIn,
+          push: (destination) => router.push(destination),
+          replace: (destination) => router.replace(destination),
+        })
+      );
     }
 
     // `replace` commits on the next frame and the screen's own animation runs
@@ -428,6 +429,7 @@ export default function RootLayout() {
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <AppUpdateWatcher />
+      <RelockOverlay />
       </TransactionDeleteProvider>
       </DatePickerProvider>
       </AppDialogProvider>

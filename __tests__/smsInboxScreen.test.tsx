@@ -1,0 +1,279 @@
+/**
+ * B7 route C: bank texts pasted into the inbox are kept or ignored one by one,
+ * each reaches the ledger once, and the text itself never leaves the phone.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import React from 'react';
+import { AppState, Linking } from 'react-native';
+
+import SmsInboxScreen from '@/app/sms-inbox';
+import { countWaiting, loadInbox } from '@/lib/sms-inbox';
+
+import { createFakeLedger } from '../test-support/fakeLedger';
+
+const mockRouter = { back: jest.fn(), push: jest.fn() };
+jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+jest.mock('@/hooks/use-auth-store', () => ({
+  useAuthStore: () => ({ token: 'test-token', user: { uuid: 'u1' } }),
+}));
+
+const mockDialog = {
+  confirm: jest.fn(async (_options: unknown) => true),
+  alert: jest.fn(async (_options: unknown) => undefined),
+};
+jest.mock('@/components/ui/AppDialogProvider', () => ({ useAppDialog: () => mockDialog }));
+
+jest.mock('@/hooks/use-motion', () => ({
+  useMotion: () => ({
+    reduced: true,
+    duration: () => 0,
+    exitDuration: () => 0,
+    stagger: () => 0,
+    reflow: () => undefined,
+    rowEntering: () => undefined,
+    springTo: (value: number) => value,
+  }),
+}));
+
+/** The review sheet, reduced to "Save what it was opened with". */
+jest.mock('@/components/transactions/TransactionFormModal', () => {
+  const rn = jest.requireActual('react-native');
+  const react = jest.requireActual('react');
+  return {
+    TransactionFormModal: ({ visible, initialData, onSave }: any) =>
+      visible
+        ? react.createElement(
+            rn.Pressable,
+            { testID: 'form-save', onPress: () => onSave(initialData).catch(() => undefined) },
+            react.createElement(rn.Text, null, `form ${initialData.title} ${initialData.amount}`)
+          )
+        : null,
+  };
+});
+
+/** A text shared to Finnri, waiting on the native side (`lib/shared-text`). */
+let mockShared: string | null = null;
+jest.mock('@/lib/shared-text', () => ({
+  dropSharedText: () => {
+    mockShared = null;
+  },
+  takeSharedText: () => {
+    const text = mockShared;
+    mockShared = null;
+    return text;
+  },
+}));
+
+/** What the screen listens to for "back to the front". */
+let appStateListeners: ((state: string) => void)[] = [];
+jest.spyOn(AppState, 'addEventListener').mockImplementation(((
+  _type: string,
+  listener: (state: string) => void
+) => {
+  appStateListeners.push(listener);
+  return {
+    remove: () => {
+      appStateListeners = appStateListeners.filter((l) => l !== listener);
+    },
+  };
+}) as never);
+
+/** Links delivered to the running app (a share's `<package>://sms-inbox`). */
+let linkListeners: ((event: { url: string }) => void)[] = [];
+jest.spyOn(Linking, 'addEventListener').mockImplementation(((
+  _type: string,
+  listener: (event: { url: string }) => void
+) => {
+  linkListeners.push(listener);
+  return {
+    remove: () => {
+      linkListeners = linkListeners.filter((l) => l !== listener);
+    },
+  };
+}) as never);
+
+const ledger = createFakeLedger();
+
+const SWIGGY =
+  'Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 10/12/26 Ref 634512345678 Not You? Call 18002586161';
+const RAPIDO =
+  'Dear UPI user A/C X4321 debited by 120.0 on date 09Dec26 trf to RAPIDO Refno 634500011122. If not u? call 1800111109. -SBI';
+
+const settle = async (ms = 200) => {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+};
+
+type UI = Awaited<ReturnType<typeof render>>;
+
+const open = async (): Promise<UI> => {
+  const ui = await render(<SmsInboxScreen />);
+  await settle();
+  return ui;
+};
+
+const paste = async (ui: UI, text: string) => {
+  await fireEvent.changeText(ui.getByLabelText('Bank texts'), text);
+  await fireEvent.press(ui.getByText('Read texts'));
+  await settle();
+};
+
+const postedText = () => JSON.stringify(ledger.posts);
+
+beforeEach(async () => {
+  jest.useFakeTimers({ doNotFake: ['Date', 'performance'] });
+  await AsyncStorage.clear();
+  ledger.reset();
+  global.fetch = ledger.fetch as unknown as typeof fetch;
+  mockDialog.confirm.mockReset().mockResolvedValue(true);
+  mockDialog.alert.mockClear();
+  mockShared = null;
+  appStateListeners = [];
+  linkListeners = [];
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+jest.setTimeout(30000);
+
+describe('bank text inbox', () => {
+  it('reads a paste on the phone, says what it skipped, and keeps rows across a restart', async () => {
+    const ui = await open();
+    await paste(ui, `${SWIGGY}\n\n${RAPIDO}\n\n482913 is your OTP. Do not share it.`);
+    expect(ui.getByText('Swiggy')).toBeTruthy();
+    expect(ui.getByText('Rapido')).toBeTruthy();
+    expect(ui.getByText('Added 2 to review · skipped 1: a one-time code')).toBeTruthy();
+    // Reading costs nothing and sends nothing.
+    expect(ledger.posts).toHaveLength(0);
+
+    await ui.unmount();
+    const again = await open();
+    expect(again.getByText('Swiggy')).toBeTruthy();
+    await paste(again, SWIGGY);
+    expect(again.getByText('1 already here')).toBeTruthy();
+  });
+
+  it('ignores a row for good', async () => {
+    const ui = await open();
+    await paste(ui, `${SWIGGY}\n\n${RAPIDO}`);
+    await fireEvent.press(ui.getAllByText('Ignore')[0]);
+    await settle();
+    expect(ui.queryByText('Swiggy')).toBeNull();
+    await paste(ui, SWIGGY);
+    expect(ui.queryByText('Swiggy')).toBeNull();
+    expect(ledger.posts).toHaveLength(0);
+  });
+
+  it('keeps one through the shared form, without the text', async () => {
+    const ui = await open();
+    await paste(ui, SWIGGY);
+    await fireEvent.press(ui.getByText('Keep'));
+    await settle();
+    expect(ui.getByText('form Swiggy 250.00')).toBeTruthy();
+    await fireEvent.press(ui.getByTestId('form-save'));
+    await settle();
+
+    expect(ledger.amounts('expense')).toEqual([250]);
+    expect(ui.queryByText('Swiggy')).toBeNull();
+    expect(await countWaiting('u1')).toBe(0);
+    expect(postedText()).not.toContain('634512345678');
+    expect(postedText()).not.toContain('Not You');
+    expect(ledger.posts[0].payload).toMatchObject({ notes: 'From a bank text' });
+  });
+
+  it('keeps all, once each, even when an answer is lost', async () => {
+    const ui = await open();
+    await paste(ui, `${SWIGGY}\n\n${RAPIDO}`);
+    ledger.next('ok', 'lost-response');
+    await fireEvent.press(ui.getByText('Keep all 2'));
+    await settle(500);
+    // The lost one stays, marked, and can't be ignored away.
+    expect(ui.getByText(/May be saved already/)).toBeTruthy();
+
+    await fireEvent.press(ui.getByText('Keep all 1'));
+    await settle(500);
+    expect(ledger.amounts('expense').sort()).toEqual([120, 250]);
+    expect((await loadInbox('u1')).items).toHaveLength(0);
+    expect(postedText()).not.toContain('Refno');
+  });
+
+  it('Keep all leaves a text with no date for the person to open', async () => {
+    const ui = await open();
+    const UNDATED = 'Rs.300.00 debited from A/c XX1234 to ZOMATO UPI Ref 634512345681 -HDFC Bank';
+    await paste(ui, `${SWIGGY}\n\n${UNDATED}`);
+    expect(ui.getByText('The text has no date: open it to set one.')).toBeTruthy();
+    await fireEvent.press(ui.getByText('Keep all 1'));
+    await settle(500);
+    expect(ledger.amounts('expense')).toEqual([250]);
+    expect(ui.getByText('Zomato')).toBeTruthy();
+  });
+
+  it('after a clear, keeping the same text again saves it again', async () => {
+    const ui = await open();
+    const keepSwiggy = async () => {
+      await paste(ui, `${SWIGGY}\n\n${RAPIDO}`);
+      await fireEvent.press(ui.getAllByText('Keep')[0]);
+      await settle();
+      await fireEvent.press(ui.getByTestId('form-save'));
+      await settle();
+    };
+    await keepSwiggy();
+    await fireEvent.press(ui.getByText('Clear the inbox from this phone'));
+    await settle();
+    await keepSwiggy();
+    expect(ledger.amounts('expense')).toEqual([250, 250]);
+    const keys = ledger.posts.map((post) => post.key);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('a text shared to Finnri lands on open exactly as if pasted, once', async () => {
+    mockShared = `${SWIGGY}\n\n482913 is your OTP. Do not share it.`;
+    const ui = await open();
+    expect(ui.getByText('Swiggy')).toBeTruthy();
+    expect(ui.getByText('Added 1 to review · skipped 1: a one-time code')).toBeTruthy();
+    expect(ledger.posts).toHaveLength(0);
+
+    await ui.unmount();
+    const again = await open();
+    expect(again.getAllByText('Swiggy')).toHaveLength(1);
+    expect(again.queryByText(/Added/)).toBeNull();
+  });
+
+  it('a share while the inbox is open is added when the app comes back to the front', async () => {
+    const ui = await open();
+    expect(ui.queryByText('Rapido')).toBeNull();
+
+    mockShared = RAPIDO;
+    await act(async () => {
+      appStateListeners.forEach((listener) => listener('background'));
+    });
+    expect(ui.queryByText('Rapido')).toBeNull();
+    await act(async () => {
+      appStateListeners.forEach((listener) => listener('active'));
+    });
+    await settle();
+    expect(ui.getByText('Rapido')).toBeTruthy();
+    expect(ui.getByText('Added 1 to review')).toBeTruthy();
+    expect((await loadInbox('u1')).items).toHaveLength(1);
+    expect(ledger.posts).toHaveLength(0);
+  });
+
+  it('in split screen (never leaving the front), the share link alone brings the text in', async () => {
+    const ui = await open();
+    mockShared = RAPIDO;
+    await act(async () => {
+      linkListeners.forEach((listener) => listener({ url: 'com.finnri.app://invites' }));
+    });
+    expect(ui.queryByText('Rapido')).toBeNull();
+    await act(async () => {
+      linkListeners.forEach((listener) => listener({ url: 'com.finnri.app.preview://sms-inbox' }));
+    });
+    await settle();
+    expect(ui.getByText('Rapido')).toBeTruthy();
+    expect((await loadInbox('u1')).items).toHaveLength(1);
+  });
+});
