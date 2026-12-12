@@ -341,13 +341,13 @@ export function PlansOfferSheet({
             justifyContent: 'center',
             flexDirection: 'row',
             gap: 8,
-            backgroundColor: ACCENTS[chosen.billing_interval] ?? colors.accent,
+            backgroundColor: colors.accent,
           }}>
           <ThemedText
-            style={{ color: '#FFFFFF', fontFamily: Fonts.title, fontSize: 16, fontWeight: '900' }}>
+            style={{ color: colors.onAccent, fontFamily: Fonts.title, fontSize: 16, fontWeight: '900' }}>
             Get {chosen.name} for {chosenPrice}
           </ThemedText>
-          <MaterialCommunityIcons name="arrow-right" size={18} color="#FFFFFF" />
+          <MaterialCommunityIcons name="arrow-right" size={18} color={colors.onAccent} />
         </Pressable>
         <Pressable
           accessibilityRole="button"

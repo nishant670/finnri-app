@@ -86,6 +86,40 @@ describe('API retry', () => {
     expect(baseFetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['/v1/parse', '/v1/parse/receipt', '/v1/accounts/1/statements/read', '/v1/statements/1/screenshots'])(
+    'allows %s to finish after the normal request timeout without retrying',
+    async (path) => {
+      const baseFetch = jest.fn((_input: unknown, init?: RequestInit) => new Promise<Response>(
+        (resolve, reject) => {
+          setTimeout(() => resolve(ok()), 28000);
+          init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+        },
+      ));
+      const response = await settle(fetchWithRetry(baseFetch, API_BASE_URL + path, { method: 'POST' }));
+      expect(response.status).toBe(200);
+      expect(baseFetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ['/v1/parse?multi=1', 70000, 200],
+    ['/v1/parse', 70000, 'aborted'],
+  ] as const)('gives %s the server batch deadline only when it is a multi-row read', async (path, takes, expected) => {
+    const baseFetch = jest.fn((_input: unknown, init?: RequestInit) => new Promise<Response>(
+      (resolve, reject) => {
+        setTimeout(() => resolve(ok()), takes);
+        init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+      },
+    ));
+    const request = settle(fetchWithRetry(baseFetch, API_BASE_URL + path, { method: 'POST' }));
+    if (expected === 'aborted') {
+      await expect(request).rejects.toThrow('Aborted');
+    } else {
+      expect((await request).status).toBe(expected);
+    }
+    expect(baseFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves requests to other origins alone, signal included', async () => {
     const baseFetch = jest.fn().mockResolvedValue(ok());
 
@@ -111,7 +145,7 @@ describe('API retry', () => {
 
   it('gives each attempt a deadline so a hung connection cannot stall the screen', async () => {
     const baseFetch = jest.fn().mockImplementation(
-      (_input: unknown, init?: { signal?: AbortSignal }) =>
+      (_input: unknown, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
         }),

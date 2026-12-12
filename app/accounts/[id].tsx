@@ -11,6 +11,7 @@ import { TransactionItem } from '@/components/home/TransactionItem';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { SettingsRow } from '@/components/profile/SettingsRow';
 import { CardLimitRing } from '@/components/accounts/CardLimitRing';
+import { AccountSketch } from '@/components/accounts/AccountSketch';
 import { SketchCard } from '@/components/cards/SketchCard';
 import { CreditUsageBar } from '@/components/accounts/CreditUsageBar';
 import { AnnualFeeCard } from '@/components/accounts/AnnualFeeCard';
@@ -36,7 +37,9 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import {
   getAccountTypeLabel,
+  accountSketchLines,
   accountVisuals,
+  artForAccount,
   formatAccountIdentifier,
   getAccountSetupItems,
   getAccountHeadline,
@@ -57,6 +60,7 @@ import { isDrawnCard } from '@/lib/card-list';
 import { fetchCardProducts } from '@/lib/card-products';
 import { userDisplayName } from '@/lib/display-name';
 import { formatMoney } from '@/lib/money';
+import { accountShortName, describeLinkedMonth, linkedWays, paysFromAccount } from '@/lib/account-links';
 import { entryMonthRange, openFilteredTransactions } from '@/lib/transaction-links';
 import {
   Account,
@@ -72,6 +76,7 @@ import {
   updateAccount,
 } from '@/lib/accounts';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { fetchBillingStatus } from '@/lib/billing';
 import { isStatementDaySuggestion } from '@/lib/statement-day-drift';
 import { intakeFromRead, putStatementIntake } from '@/lib/statement-intake';
@@ -92,6 +97,14 @@ import {
 import { loadTransactions } from '@/lib/transactions';
 import { calendarDay } from '@/lib/statement-dates';
 import { formatRelativeDay } from '@/lib/datetime';
+import {
+  canMakeTransfer,
+  canTransferWith,
+  fetchTransfers,
+  transferRowFor,
+  type Transfer,
+} from '@/lib/transfers';
+import { ListRow } from '@/components/ui/ListRow';
 import { Transaction } from '@/types/transaction';
 
 /**
@@ -186,6 +199,8 @@ export default function AccountDetailsScreen() {
   // An unlinked card whose bank has catalogued cards: ask which one it is.
   const [canPickProduct, setCanPickProduct] = useState(false);
   const [activity, setActivity] = useState<Transaction[]>([]);
+  // Transfers into and out of this account; null against an API without them.
+  const [transfers, setTransfers] = useState<Transfer[] | null>(null);
   /** P63: this month by category, beside last month; null until loaded or unavailable. */
   const [categories, setCategories] = useState<AccountCategories | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -260,6 +275,10 @@ export default function AccountDetailsScreen() {
       setAccount(matchedAccount);
       setAccounts(accounts);
       setActivity(transactions.slice(0, 5));
+      // A failure (or an API without transfers) costs the section, not the screen.
+      fetchTransfers(token, { accountId, limit: 10 })
+        .then(setTransfers)
+        .catch(() => setTransfers(null));
       // P63: a failure costs the card, not the screen.
       fetchAccountCategories(token, accountId)
         .then(setCategories)
@@ -304,6 +323,11 @@ export default function AccountDetailsScreen() {
   }, [account]);
 
   const accountType = account ? normalizeAccountType(account.type) : 'other';
+  const canTransferFromHere = Boolean(account && canTransferWith(account) && canMakeTransfer(accounts));
+  const startTransfer = () => {
+    if (!account) return;
+    router.push({ pathname: '/transfers/manage', params: { from: String(account.id) } });
+  };
   const isCreditCard = accountType === 'credit_card';
   const drawnCard = account && isDrawnCard(account) ? account : null;
   const unlinkedIssuer = drawnCard && !drawnCard.card_product_id ? drawnCard.provider_id ?? '' : '';
@@ -346,6 +370,12 @@ export default function AccountDetailsScreen() {
     cardLimit.outstanding > 0
   );
   const lastActivity = account ? getLastActivityLabel(account) : null;
+  const paysFrom = account ? paysFromAccount(account, accounts) : null;
+  const waysToPay = account ? linkedWays(account, accounts) : [];
+  // What the linked debit card / UPI moved this month is already in the
+  // balance above but not in this account's own figures; say so, or the
+  // balance falls with nothing here to explain it.
+  const linkedMonthLine = describeLinkedMonth(account?.summary?.linked, waysToPay.map((way) => way.name));
   const setupItems = useMemo(() => (account ? getAccountSetupItems(account) : []), [account]);
   const setupComplete = setupItems.every((item) => item.complete);
   // Delete is refused while any transaction uses the account, so the sheet
@@ -465,17 +495,18 @@ export default function AccountDetailsScreen() {
     }
   };
 
-  const handleRecordPayment = async (payload: StatementPaymentPayload) => {
+  const handleRecordPayment = async (payload: StatementPaymentPayload, idempotencyKey?: string) => {
     if (!token || !statement) return;
     setIsSubmittingStatement(true);
     setStatementError(null);
     try {
-      const updated = await recordStatementPayment(token, statement.id, payload);
+      const updated = await recordStatementPayment(token, statement.id, payload, idempotencyKey);
       setStatement(updated);
       setIsPaymentSheetVisible(false);
       await loadDetails();
     } catch (paymentError) {
-      setStatementError(getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
+      const message = await refreshAfterMoneyWriteConflict(paymentError, loadDetails);
+      setStatementError(message ?? getFriendlyErrorMessage(paymentError, 'Unable to record this payment.'));
     } finally {
       setIsSubmittingStatement(false);
     }
@@ -665,8 +696,15 @@ export default function AccountDetailsScreen() {
               />
             </View>
           ) : (
-            <View style={[styles.heroTile, { backgroundColor: visual.bg }]}>
-              <MaterialCommunityIcons name={visual.icon} size={26} color={visual.color} />
+            // Every other account drawn as its own object in its look (audit
+            // L2). The figure is under it, so the drawing carries none.
+            <View style={themeTokens.mode === 'dark' ? styles.cardShadowDark : styles.cardShadowLight}>
+              <AccountSketch
+                testID="account-sketch"
+                art={artForAccount(account)}
+                {...accountSketchLines(account, accounts, { withFigure: false })}
+                width={Math.min(342, screenWidth - 32)}
+              />
             </View>
           )}
           {canPickProduct ? (
@@ -705,6 +743,34 @@ export default function AccountDetailsScreen() {
               </ThemedText>
             </>
           )}
+
+          {/* A linked card says where its money comes from, and opens it. A
+              bank account names what its balance also counts. */}
+          {paysFrom ? (
+            <PressableView
+              testID="account-pays-from"
+              accessibilityRole="button"
+              accessibilityLabel={`Pays from ${accountShortName(paysFrom)}. Open it`}
+              onPress={() => router.push({ pathname: '/accounts/[id]', params: { id: String(paysFrom.id) } })}
+              style={[
+                styles.pickProduct,
+                styles.paysFrom,
+                { borderColor: theme.border, backgroundColor: theme.card },
+              ]}
+              pressedStyle={styles.pressedRow}>
+              <MaterialCommunityIcons name="link-variant" size={16} color={theme.text} />
+              <ThemedText
+                numberOfLines={1}
+                style={[styles.pickProductLabel, styles.paysFromLabel, { color: theme.text }]}>
+                {`Pays from ${accountShortName(paysFrom)}`}
+              </ThemedText>
+              <MaterialCommunityIcons name="chevron-right" size={16} color={theme.text} />
+            </PressableView>
+          ) : waysToPay.length > 0 ? (
+            <ThemedText testID="account-linked-ways" tone="muted" style={[styles.body, styles.linkedWays]}>
+              {`Counts what you pay with ${waysToPay.map((way) => way.name).join(' and ')}`}
+            </ThemedText>
+          ) : null}
 
           {/* The ring already carries utilisation, so the bar would be the
               same fact twice. */}
@@ -840,7 +906,7 @@ export default function AccountDetailsScreen() {
           </>
         ) : null}
 
-        {account.summary && account.summary.entries_total > 0 ? (
+        {account.summary && (account.summary.entries_total > 0 || linkedMonthLine) ? (
           <>
             <SectionTitle title="This month" />
             <View style={[styles.card, styles.strip, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -861,6 +927,11 @@ export default function AccountDetailsScreen() {
                 </View>
               ))}
             </View>
+            {linkedMonthLine ? (
+              <ThemedText testID="account-linked-month" tone="muted" style={[styles.body, styles.linkedMonth]}>
+                {linkedMonthLine}
+              </ThemedText>
+            ) : null}
           </>
         ) : null}
         {/* The figures behind the hero, so the headline can be checked rather
@@ -954,6 +1025,62 @@ export default function AccountDetailsScreen() {
             />
           </View>
         )}
+
+        {/* Money moved to or from your other accounts (audit A3). Kept apart
+            from the activity above so it never reads as spending. */}
+        {transfers !== null && (transfers.length > 0 || canTransferFromHere) ? (
+          <>
+            <SectionTitle
+              title="Transfers"
+              action={
+                canTransferFromHere ? (
+                  <PressableView
+                    testID="account-transfer"
+                    accessibilityRole="button"
+                    accessibilityLabel="Move money"
+                    onPress={startTransfer}
+                    style={styles.seeAll}
+                    pressedStyle={styles.pressed}>
+                    <MaterialCommunityIcons name="swap-horizontal" size={16} color={theme.text} />
+                    <ThemedText style={[styles.textLinkLabel, { color: theme.text }]}>Move money</ThemedText>
+                  </PressableView>
+                ) : null
+              }
+            />
+            <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+              {transfers.length > 0 ? (
+                transfers.map((transfer, index) => {
+                  const row = transferRowFor(transfer, account.id, accounts);
+                  return (
+                    <ListRow
+                      key={transfer.id}
+                      testID={`account-transfer-${transfer.id}`}
+                      icon="swap-horizontal"
+                      hue={theme.muted}
+                      title={row.title}
+                      meta={row.meta}
+                      amount={row.amountLabel}
+                      status={formatRelativeDay(transfer.date) ?? transfer.date}
+                      divider={index > 0}
+                      accessibilityLabel={`${row.title}, ${row.amountLabel}, transfer, not spending`}
+                      onPress={() => router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })}
+                    />
+                  );
+                })
+              ) : (
+                <ListRow
+                  icon="swap-horizontal"
+                  hue={theme.muted}
+                  title="Move money to another account"
+                  meta="An ATM withdrawal, a wallet top-up. Not counted as spending."
+                  metaLines={2}
+                  chevron
+                  onPress={startTransfer}
+                />
+              )}
+            </View>
+          </>
+        ) : null}
 
         <Button
           variant="outline"
@@ -1166,6 +1293,21 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 12 },
     elevation: 8,
+  },
+  linkedWays: {
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  linkedMonth: {
+    marginTop: 8,
+    paddingHorizontal: 4,
+  },
+  // A long bank name shortens inside the pill instead of pushing past the hero.
+  paysFrom: {
+    maxWidth: '100%',
+  },
+  paysFromLabel: {
+    flexShrink: 1,
   },
   pickProduct: {
     marginTop: 12,

@@ -20,6 +20,18 @@ describe('guest upgrade prompt', () => {
     expect(screen.getByText(/this transaction/)).toBeTruthy();
   });
 
+  it('explains how signing in keeps guest entries accessible on a new phone', async () => {
+    const screen = await render(
+      <GuestUpgradePrompt entryCount={1} onUpgrade={jest.fn()} onDismiss={jest.fn()} />
+    );
+
+    expect(
+      screen.getByText(
+        'Your guest entries are linked to this phone. Sign in with Google so you can access them on your next phone with the same account.'
+      )
+    ).toBeTruthy();
+  });
+
   it('offers both the upgrade and a way out', async () => {
     const onUpgrade = jest.fn();
     const onDismiss = jest.fn();

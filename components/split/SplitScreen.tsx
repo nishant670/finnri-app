@@ -94,6 +94,7 @@ import { userDisplayName } from '@/lib/display-name';
 import { fetchEntry, updateEntry } from '@/lib/entries';
 import type { ApiEntry } from '@/lib/transactions';
 import { formatMoney, toAmountString } from '@/lib/money';
+import { newIdempotencyKey, refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { resolveAttachmentForSave } from '@/lib/uploads';
 import {
   buildSeedWeights,
@@ -129,6 +130,11 @@ import {
   createSplitSettlement,
   decideSplitSettlement,
   deleteSplitBill,
+  alreadyRecordedQuestion,
+  isNoMatchingRecord,
+  noMatchingRecordMessage,
+  DuplicateSettlementError,
+  duplicateSettlementQuestion,
   fetchPendingSplitSettlements,
   fetchSplitActivityPage,
   fetchSplitBalances,
@@ -145,6 +151,7 @@ import {
   updateSplitFriend,
   setSplitGroupDefaultSplit,
   updateSplitGroup,
+  type SettlementDecision,
   type SettlementDirection,
   type SettlementPaymentMode,
   type SplitActivityItem,
@@ -434,6 +441,11 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const [editingBill, setEditingBill] = useState<SplitBill | null>(null);
   const [editingEntry, setEditingEntry] = useState<ApiEntry | null>(null);
   const billSaveKey = useRef('');
+  const billAttachment = useRef<{ source: string | null; saved: string | null } | null>(null);
+  const settlementSaveKey = useRef('');
+  // Held while the receiver's "₹X from …?" is open: `saving` only flips after
+  // it is answered, and a second tap would queue the same question again.
+  const confirmingSettlement = useRef(false);
   const billSaveProgress = useRef<TransactionSaveProgress>({});
   const billAllocationChanged = useRef(false);
   const billEditorRequest = useRef(0);
@@ -1099,7 +1111,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setBillInitialData({});
     setEditingBill(null);
     setEditingEntry(null);
-    billSaveKey.current = `split-bill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    billSaveKey.current = newIdempotencyKey('split-bill');
+    billAttachment.current = null;
     billSaveProgress.current = {};
     billAllocationChanged.current = false;
     setBillGroupId(null);
@@ -1114,6 +1127,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   };
 
   const resetSettlementForm = () => {
+    settlementSaveKey.current = newIdempotencyKey('split-settlement');
     setSettlementFriendId(friends[0]?.id ?? null);
     setSettlementGroupId(null);
     setSettlementAmount('');
@@ -1603,13 +1617,23 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         }
         notifyTransactionsChanged();
       } else {
-        const attachment = await resolveAttachmentForSave(token, form.attachment);
-        const payload = buildSplitBillPayload(form, billGroupId, participants ?? [], attachment);
+        // A retry must keep the uploaded reference that went with this key.
+        if (billAttachment.current?.source !== form.attachment) {
+          billAttachment.current = {
+            source: form.attachment,
+            saved: await resolveAttachmentForSave(token, form.attachment),
+          };
+        }
+        const payload = buildSplitBillPayload(form, billGroupId, participants ?? [], billAttachment.current.saved);
         if (editingBillId) await updateSplitBill(token, editingBillId, payload);
-        else await createSplitBill(token, payload);
+        else await createSplitBill(token, payload, billSaveKey.current);
       }
       await loadSplitData();
       if (billGroupId) setSelectedGroupDetailId(billGroupId);
+    } catch (saveError) {
+      const message = await refreshAfterMoneyWriteConflict(saveError, loadSplitData);
+      if (message) throw new Error(message);
+      throw saveError;
     } finally {
       setSaving(false);
     }
@@ -1636,7 +1660,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   };
 
   const handleCreateSettlement = async () => {
-    if (!token || saving) return;
+    if (!token || saving || confirmingSettlement.current) return;
     const amount = parseAmount(settlementAmount);
     if (!settlementFriendId || !Number.isFinite(amount) || amount <= 0) {
       setError('Choose a friend and enter a positive settlement amount.');
@@ -1651,10 +1675,33 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       setSettlementPaymentModeMissing(true);
       return;
     }
+    const friend = friendById.get(settlementFriendId);
+    const friendName = friend?.name?.trim() || 'your friend';
+    // Money you say you received is final the moment it is saved: lowering what
+    // somebody owes needs nobody's OK. So this is the one chance to catch a
+    // wrong amount or the wrong friend before it closes their balance.
+    if (settlementDirection === 'friend_paid_user') {
+      Keyboard.dismiss();
+      confirmingSettlement.current = true;
+      let sure = false;
+      try {
+        sure = await dialog.confirm({
+          title: `${formatMoney(amount, { sign: 'never' })} from ${friendName}?`,
+          message: friend?.linked_user_id
+            ? `This records it as paid to you and lowers what ${friendName} owes. They are told, not asked.`
+            : `This records it as paid to you and lowers what ${friendName} owes.`,
+          confirmLabel: 'Save settlement',
+          cancelLabel: 'Check again',
+        });
+      } finally {
+        confirmingSettlement.current = false;
+      }
+      if (!sure) return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const recorded = await createSplitSettlement(token, {
+      const payload = {
         friend_id: settlementFriendId,
         ...(settlementGroupId ? { group_id: settlementGroupId } : {}),
         amount,
@@ -1662,24 +1709,77 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         date: settlementDate.trim(),
         notes: settlementNotes.trim(),
         payment_mode: settlementPaymentMode,
-      });
+        // One-on-one, both people can record the same transfer. The server
+        // stops and says so rather than counting it twice; it never decides
+        // on its own that two records are one payment.
+        ...(settlementGroupId ? {} : { duplicate_check: true }),
+      };
+      let recorded: SplitSettlement;
+      try {
+        recorded = await createSplitSettlement(token, payload, settlementSaveKey.current);
+      } catch (firstError) {
+        if (!(firstError instanceof DuplicateSettlementError)) throw firstError;
+        Keyboard.dismiss();
+        const theirName = friend?.name?.trim() || 'Your friend';
+        const question = duplicateSettlementQuestion(firstError.match, theirName);
+        const choice = await dialog.choose({
+          ...question,
+          primaryLabel: 'Same payment',
+          secondaryLabel: 'Different payment',
+          iconName: 'content-copy',
+        });
+        // Dismissed: nothing saved, and the sheet stays as it was.
+        if (choice === null) return;
+        if (choice === 'primary') {
+          const { match } = firstError;
+          const recorder = match.recorded_by_name.trim() || theirName;
+          // Their record is waiting on the reader: the same payment is a yes
+          // to it, so it is confirmed rather than left pending. Null means it
+          // was answered elsewhere meanwhile, which still counts it once.
+          if (match.can_confirm) await decideSplitSettlement(token, match.id, 'confirm');
+          haptics.saved();
+          closeModal();
+          await loadSplitData();
+          void dialog.alert(
+            match.can_confirm
+              ? {
+                  title: 'Confirmed',
+                  message: `Confirmed ${recorder}'s record. It counts once.`,
+                  tone: 'success',
+                }
+              : {
+                  title: 'Already counted',
+                  message: `${recorder} already recorded it, so it counts in both your balances. Nothing new was saved.`,
+                  tone: 'success',
+                }
+          );
+          return;
+        }
+        // Nothing was saved, so the resend is a new attempt with its own key.
+        settlementSaveKey.current = newIdempotencyKey('split-settlement');
+        recorded = await createSplitSettlement(
+          token,
+          { ...payload, duplicate_check: false },
+          settlementSaveKey.current
+        );
+      }
       haptics.saved();
       closeModal();
       await loadSplitData();
       // Say who now has to agree. Without this the settlement looks final from
       // this side, and the denial that may follow arrives out of nowhere — a
-      // balance springing back with nothing to connect it to.
+      // balance springing back with nothing to connect it to. Only a payment
+      // the recorder says they made waits; money received was confirmed above.
       if (recorded.status === 'pending') {
-        const friendName = friendById.get(settlementFriendId)?.name;
         void dialog.alert({
           title: 'Waiting on confirmation',
-          message: friendName
-            ? `${friendName} has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.`
-            : 'Your friend has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.',
+          message: `${friend?.name?.trim() || 'Your friend'} has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.`,
         });
       }
     } catch (saveError) {
-      reportSplitError(saveError, 'Unable to record this settlement.');
+      const message = await refreshAfterMoneyWriteConflict(saveError, loadSplitData);
+      if (message) setError(message);
+      else reportSplitError(saveError, 'Unable to record this settlement.');
     } finally {
       setSaving(false);
     }
@@ -2406,9 +2506,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
 
   const decideSettlementRequest = async (
     settlement: SplitSettlement,
-    decision: 'confirm' | 'deny'
+    decision: SettlementDecision
   ) => {
     if (!token || decidingSettlementId) return;
+    if (decision === 'already_recorded' && !(await dialog.confirm(alreadyRecordedQuestion(settlement.amount)))) {
+      return;
+    }
     setDecidingSettlementId(settlement.id);
     try {
       await decideSplitSettlement(token, settlement.id, decision);
@@ -2417,7 +2520,14 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       // than patched: the figure it changes is computed across every group.
       await loadSplitData();
     } catch (decisionError) {
-      reportSplitError(decisionError, 'Unable to record that decision.');
+      // Already recorded with no record of their own: nothing changed, and the
+      // card stays for a Confirm or Deny.
+      if (isNoMatchingRecord(decisionError)) {
+        haptics.rejected();
+        void dialog.alert(noMatchingRecordMessage(settlement.amount));
+      } else {
+        reportSplitError(decisionError, 'Unable to record that decision.');
+      }
     } finally {
       setDecidingSettlementId(null);
     }

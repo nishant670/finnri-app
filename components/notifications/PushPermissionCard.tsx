@@ -20,11 +20,10 @@ const pushNotifications = () =>
   require('@/lib/push-notifications') as typeof import('@/lib/push-notifications');
 
 /**
- * Android asks about notifications once, right after sign-in. Anyone who said
- * no then gets no reminders and no sign of why, so this list, where they'd go
- * looking, offers the way back. Shown only while notifications are off.
+ * Gives people a reason to turn on notifications and a way back to Settings
+ * if the phone no longer offers a permission prompt.
  */
-export function PushPermissionCard() {
+export function PushPermissionCard({ hideBlocked = false }: { hideBlocked?: boolean } = {}) {
   const { token } = useAuthStore();
   const { colors } = useThemeTokens();
   const [permission, setPermission] = useState<'can_ask' | 'blocked' | null>(null);
@@ -77,7 +76,7 @@ export function PushPermissionCard() {
     void refresh();
   };
 
-  if (!permission) return null;
+  if (!permission || (hideBlocked && permission === 'blocked')) return null;
 
   return (
     <View

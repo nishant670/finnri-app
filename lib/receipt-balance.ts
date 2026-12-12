@@ -1,3 +1,4 @@
+import { isLinkedAccount } from '@/lib/account-links';
 import { normalizeAccountType, type Account } from '@/lib/accounts';
 import type { AppConfirmOptions } from '@/components/ui/AppDialogProvider';
 import { formatMoney } from '@/lib/money';
@@ -21,6 +22,9 @@ export const describeReceiptBalanceUpdate = (
 ): AppConfirmOptions | null => {
   if (!account || printed == null || !Number.isFinite(printed) || printed < 0) return null;
   if (normalizeAccountType(account.type) === 'credit_card') return null;
+  // A linked debit card or UPI account holds nothing of its own, and a
+  // balance printed beside its payment is its bank account's.
+  if (isLinkedAccount(account)) return null;
 
   const running = account.summary?.running_balance;
   if (typeof running === 'number') {

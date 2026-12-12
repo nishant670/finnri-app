@@ -6,7 +6,11 @@ const row = (id: number, date: string, amount: number) =>
 
 const outline = (items: TransactionListItem[]) =>
   items.map((item) =>
-    item.kind === 'day' ? `${item.title} ${item.total}` : `  ${item.transaction.id}`
+    item.kind === 'day'
+      ? `${item.title} ${item.total}`
+      : item.kind === 'transfer'
+        ? `  transfer ${item.transfer.id}`
+        : `  ${item.transaction.id}`
   );
 
 const july2 = row(1, '2026-07-02', 100);

@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
+import { track } from './analytics';
 import { rememberRegisteredPushToken } from './push-device';
 import { API_BASE_URL } from './transactions';
 
@@ -28,7 +29,10 @@ const ANDROID_CHANNELS = [
   { id: 'tips', name: 'First-week tips' },
 ];
 
-export const registerForPushNotifications = async (authToken: string) => {
+export const registerForPushNotifications = async (
+  authToken: string,
+  { requestPermission = true }: { requestPermission?: boolean } = {},
+) => {
   if (Platform.OS === 'web') return null;
   if (Platform.OS === 'android') {
     // Before the permission request: Android 13 only shows its prompt once the
@@ -43,7 +47,8 @@ export const registerForPushNotifications = async (authToken: string) => {
     );
   }
   const current = await Notifications.getPermissionsAsync();
-  const permission = current.status === 'granted' ? current : await Notifications.requestPermissionsAsync();
+  if (current.status !== 'granted' && !requestPermission) return null;
+  const permission = current.status === 'granted' ? current : await requestPushPermission();
   if (permission.status !== 'granted') return null;
   const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
   const token = (await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)).data;
@@ -66,8 +71,14 @@ export const readPushPermission = async (): Promise<PushPermission> => {
   return current.canAskAgain ? 'can_ask' : 'blocked';
 };
 
+const requestPushPermission = async () => {
+  const result = await Notifications.requestPermissionsAsync();
+  track('notification_permission', result.status === 'granted' ? 'granted' : result.canAskAgain ? 'can_ask' : 'blocked');
+  return result;
+};
+
 export const askPushPermission = async () => {
-  await Notifications.requestPermissionsAsync();
+  await requestPushPermission();
 };
 
 /** The tap that launched the app, which a listener attached later can miss. */

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { cssInterop } from 'nativewind';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
 import { DateField, SheetInput, SheetLabel } from '@/components/statements/StatementFormSheet';
@@ -14,6 +14,7 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { normalizeAccountType, type Account } from '@/lib/accounts';
 import { fromISODate, parseAmountInput, toISODate } from '@/lib/statement-dates';
+import { newIdempotencyKey } from '@/lib/idempotency-key';
 import { formatMoney } from '@/lib/money';
 import type { StatementPaymentPayload } from '@/lib/statements';
 
@@ -60,7 +61,7 @@ export function PaymentFormSheet({
   submitting: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (payload: StatementPaymentPayload) => void;
+  onSubmit: (payload: StatementPaymentPayload, idempotencyKey?: string) => void;
 }) {
   const theme = useThemeTokens().colors;
   const sheetBottom = useBottomInset(32);
@@ -71,9 +72,13 @@ export function PaymentFormSheet({
   const [fromAccountId, setFromAccountId] = useState<number | null>(null);
   const { pickDate } = useDatePicker();
   const [showSource, setShowSource] = useState(false);
+  const paymentKey = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      paymentKey.current = null;
+      return;
+    }
     setAmount(remainingDue > 0 ? String(remainingDue) : '');
     setPaidOn(toISODate(new Date()));
     setMethod('');
@@ -232,14 +237,20 @@ export function PaymentFormSheet({
         <Pressable
           accessibilityRole="button"
           disabled={!canSubmit}
-          onPress={() =>
-            onSubmit({
+          onPress={() => {
+            const payload = {
               amount: value,
               paid_on: paidOn,
               method: method || undefined,
               from_account_id: fromAccountId,
-            })
-          }
+            };
+            if (paidOff) {
+              onSubmit(payload);
+            } else {
+              paymentKey.current ??= newIdempotencyKey('card-payment');
+              onSubmit(payload, paymentKey.current);
+            }
+          }}
           className="mt-6 h-14 items-center justify-center rounded-full"
           style={{ backgroundColor: canSubmit ? theme.accent : theme.secondary }}>
           {submitting ? (

@@ -24,6 +24,8 @@ export type FriendSettlementRow = {
   notes: string | null;
   /** Null for a payment nobody needed to agree to. */
   standing: SettlementStanding | null;
+  /** The reader wrote this record, so it is theirs to delete. */
+  recordedByYou: boolean;
 };
 
 export type FriendSettlementHistory = {
@@ -177,6 +179,7 @@ export const buildFriendSettlementHistory = (
       details,
       notes: ownNote(item),
       standing,
+      recordedByYou: !recordedByThem,
     };
 
     const title = formatMonthYear(item.date);

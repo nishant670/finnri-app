@@ -606,7 +606,9 @@ export const parseEntryDraft = async ({
 
   const mode = audio ? 'voice' : 'text';
   track('capture_requested', mode);
-  const response = await fetch(`${API_BASE_URL}/v1/parse`, {
+  // `?multi=1` only gives the request the server's longer batch deadline on
+  // the phone (lib/api-retry.ts); the server reads the form field.
+  const response = await fetch(`${API_BASE_URL}/v1/parse${multi ? '?multi=1' : ''}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,

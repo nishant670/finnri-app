@@ -16,6 +16,7 @@ import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/themed-text';
 import { EMIYearsChart, SIPGrowthChart } from '@/components/tools/CalculatorCharts';
 import { Button } from '@/components/ui/Button';
+import { ListRow } from '@/components/ui/ListRow';
 import { PressableView } from '@/components/ui/PressableView';
 import { Segments } from '@/components/ui/Segments';
 import { Slider } from '@/components/ui/Slider';
@@ -229,6 +230,18 @@ export default function ToolsScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}>
+          {/* B6: "Can I afford it?" sits beside the calculators (A2). */}
+          <View style={[styles.planCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <ListRow
+              testID="tools-plan-purchase"
+              icon="cart-check"
+              hue={PLAN_HUE}
+              title="Can I afford it?"
+              meta="Plan a purchase from what you logged"
+              chevron
+              onPress={() => router.push('/plan-purchase')}
+            />
+          </View>
           <Segments
             active={activeTool}
             options={toolOptions}
@@ -839,7 +852,15 @@ function Table({
   );
 }
 
+/** The plan-a-purchase tile's hue, as category tiles carry theirs. */
+const PLAN_HUE = '#0EA5E9';
+
 const styles = StyleSheet.create({
+  planCard: {
+    borderWidth: 1,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
   flex: {
     flex: 1,
   },

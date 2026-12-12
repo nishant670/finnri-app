@@ -26,20 +26,38 @@ const INVITE_TOKEN = /^[A-Za-z0-9_-]{8,128}$/;
  * arrives URL-encoded as Play received it, e.g. `invite=abc&utm_source=web`.
  */
 export function inviteTokenFromReferrer(referrer: string | null | undefined): string | null {
-  if (!referrer) return null;
-  for (const pair of referrer.split('&')) {
-    const [rawKey, ...rest] = pair.split('=');
-    let key: string;
-    let value: string;
-    try {
-      key = decodeURIComponent(rawKey.replace(/\+/g, ' ')).trim();
-      value = decodeURIComponent(rest.join('=').replace(/\+/g, ' ')).trim();
-    } catch {
-      continue;
-    }
+  for (const [key, value] of referrerFields(referrer)) {
     if (key === 'invite' && INVITE_TOKEN.test(value)) return value;
   }
   return null;
+}
+
+type Acquisition = Partial<Record<'utm_source' | 'utm_medium' | 'utm_campaign', string>>;
+
+export function acquisitionFromReferrer(referrer: string | null | undefined): Acquisition {
+  const result: Acquisition = {};
+  for (const [key, value] of referrerFields(referrer)) {
+    if (key !== 'utm_source' && key !== 'utm_medium' && key !== 'utm_campaign') continue;
+    const code = value.toLowerCase();
+    if (!result[key] && /^[a-z][a-z0-9_-]{0,31}$/.test(code)) result[key] = code;
+  }
+  if (!result.utm_source && inviteTokenFromReferrer(referrer)) result.utm_source = 'split_invite';
+  return result;
+}
+
+function* referrerFields(referrer: string | null | undefined): Generator<[string, string]> {
+  if (!referrer) return;
+  for (const pair of referrer.split('&')) {
+    const [rawKey, ...rest] = pair.split('=');
+    try {
+      yield [
+        decodeURIComponent(rawKey.replace(/\+/g, ' ')).trim(),
+        decodeURIComponent(rest.join('=').replace(/\+/g, ' ')).trim(),
+      ];
+    } catch {
+      // Ignore only the invalid field, preserving other invite and campaign fields.
+    }
+  }
 }
 
 const withTimeout = <T>(promise: Promise<T>, ms: number) =>
@@ -57,6 +75,15 @@ const withTimeout = <T>(promise: Promise<T>, ms: number) =>
     );
   });
 
+let pendingReferrer: Promise<string> | undefined;
+
+export function readInstallReferrer(): Promise<string | null> {
+  if (Platform.OS !== 'android') return Promise.resolve(null);
+  pendingReferrer ??= withTimeout(getInstallReferrerAsync(), REFERRER_TIMEOUT_MS)
+    .finally(() => { pendingReferrer = undefined; });
+  return pendingReferrer;
+}
+
 /**
  * The invite this install was made for, read once per install.
  *
@@ -69,7 +96,7 @@ export async function takeInstallReferrerInvite(): Promise<string | null> {
   if (Platform.OS !== 'android') return null;
   try {
     if (await AsyncStorage.getItem(CHECKED_KEY)) return null;
-    const referrer = await withTimeout(getInstallReferrerAsync(), REFERRER_TIMEOUT_MS);
+    const referrer = await readInstallReferrer();
     await AsyncStorage.setItem(CHECKED_KEY, '1');
     return inviteTokenFromReferrer(referrer);
   } catch {

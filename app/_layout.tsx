@@ -1,5 +1,5 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { useColorScheme as useNativeWindColorScheme } from 'nativewind';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -23,7 +23,9 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { startAnalytics } from '@/lib/analytics';
+import { startAnalytics, track } from '@/lib/analytics';
+import { analyticsScreen } from '@/lib/analytics-screens';
+import { startInstallAnalytics } from '@/lib/install-analytics';
 import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
@@ -32,6 +34,7 @@ import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import {
   isNewPushTap,
+  isSplitInviteLink,
   markAppLaunching,
   markAppOpen,
   markPushTapRead,
@@ -112,6 +115,7 @@ export default function RootLayout() {
   const [showCustomSplash, setShowCustomSplash] = useState(true);
   const { clearAuth, token } = useAuthStore();
   const router = useRouter();
+  const pathname = usePathname();
   const navigationTheme = useMemo(
     () => ({
       ...(colorScheme === 'dark' ? DarkTheme : DefaultTheme),
@@ -176,7 +180,18 @@ export default function RootLayout() {
     settleLaunchFor(initialRoute);
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
-    if (initialRoute !== '/lock') markAppOpen((destination) => router.push(destination));
+    // A link that started the app opens now, over Home. For somebody signed out
+    // only an invite does, and it replaces Welcome or sign-in rather than sitting
+    // on top of it: the invite sends them through sign-in and on into the group,
+    // and Back from there must not land on a sign-in screen. Any other screen
+    // would just fail to load without an account.
+    const signedIn = Boolean(useAuthStore.getState().user);
+    if (initialRoute !== '/lock') {
+      markAppOpen((destination) => {
+        if (signedIn) router.push(destination);
+        else if (isSplitInviteLink(destination)) router.replace(destination);
+      });
+    }
 
     // `replace` commits on the next frame and the screen's own animation runs
     // after that, both of them behind the splash. `exitDuration` is what the
@@ -203,9 +218,19 @@ export default function RootLayout() {
     return () => clearTimeout(backstop);
   }, [hideNativeSplash, isAppReady]);
 
-  // After the session guard's effect below would be too late to matter and
-  // before it is harmless: the queue only sends once somebody is signed in.
-  useEffect(() => startAnalytics(), []);
+  useEffect(() => {
+    const stopInstall = startInstallAnalytics();
+    const stopProduct = startAnalytics();
+    return () => {
+      stopProduct();
+      stopInstall();
+    };
+  }, []);
+
+  useEffect(() => {
+    const screen = analyticsScreen(pathname);
+    if (isAppReady && token && screen) track('screen_opened', screen);
+  }, [isAppReady, pathname, token]);
 
   useEffect(() => {
     return installApiSessionGuard(() => {
@@ -243,7 +268,7 @@ export default function RootLayout() {
         // A phone that can't register gets no push at all, so a failure here is
         // reported rather than dropped. On Android it was silent for months:
         // without a Firebase config Expo can't issue a push token.
-        void registerForPushNotifications(token).catch((error: unknown) => {
+        void registerForPushNotifications(token, { requestPermission: false }).catch((error: unknown) => {
           console.warn('Push registration failed', error);
           reportHandledError(error, { where: 'registerForPushNotifications' });
         });
@@ -332,6 +357,10 @@ export default function RootLayout() {
           name="accounts/manage"
           options={{ presentation: 'modal', title: 'Account', animation: 'slide_from_bottom' }}
         />
+        <Stack.Screen
+          name="transfers/manage"
+          options={{ presentation: 'modal', title: 'Transfer', animation: 'slide_from_bottom' }}
+        />
         <Stack.Screen name="accounts/[id]" />
         <Stack.Screen name="cards" />
         <Stack.Screen name="bills" options={{ gestureEnabled: false }} />
@@ -356,6 +385,7 @@ export default function RootLayout() {
         <Stack.Screen name="recurring-review" />
         <Stack.Screen name="weekly-review" />
         <Stack.Screen name="monthly-review" />
+        <Stack.Screen name="money-check" />
         <Stack.Screen name="budgets" />
         <Stack.Screen name="subscriptions" />
         <Stack.Screen name="billing" />
@@ -364,6 +394,10 @@ export default function RootLayout() {
         <Stack.Screen name="ai-credits" />
         <Stack.Screen name="ask" />
         <Stack.Screen name="tools" />
+        <Stack.Screen name="plan-purchase/index" />
+        <Stack.Screen name="plan-purchase/month" />
+        <Stack.Screen name="plan-purchase/room" />
+        <Stack.Screen name="plan-purchase/plan" />
         <Stack.Screen name="about-finnri" />
         <Stack.Screen name="whats-new" />
         <Stack.Screen name="help-support" />

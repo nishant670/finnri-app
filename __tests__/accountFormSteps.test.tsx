@@ -72,13 +72,26 @@ describe('AccountFormStepOne', () => {
     expect(updater(true)).toBe(false);
   });
 
-  it('reads colour and default back on their rows, and opens the swatches from Colour', async () => {
+  it('reads the look and default back on their rows, and opens the looks from Look', async () => {
+    // An old hex colour is no look: the bank shows its own (Tint).
     const { screen, setShowStyleOptions } = await stepOne({ showStyleOptions: false });
-    expect(screen.getByText('Blue')).toBeTruthy();
+    expect(screen.getByText('Tint')).toBeTruthy();
+    expect(screen.getByLabelText('Look, Tint look')).toBeTruthy();
     expect(screen.getByText('Not your default')).toBeTruthy();
-    expect(screen.queryByLabelText('Blue colour')).toBeNull();
+    expect(screen.queryByLabelText('Deep look')).toBeNull();
     await fireEvent.press(screen.getByTestId('account-style-options'));
     expect(setShowStyleOptions).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the four looks and stores the one picked in the colour field', async () => {
+    const { screen, setSelectedColor } = await stepOne({ selectedColor: 'look:deep' });
+    expect(screen.getByLabelText('Look, Deep look')).toBeTruthy();
+    for (const label of ['Deep look', 'Solid look', 'Tint look', 'Pale look']) {
+      expect(screen.getByLabelText(label)).toBeTruthy();
+    }
+    expect(screen.getByLabelText('Deep look').props.accessibilityState).toEqual({ selected: true });
+    await fireEvent.press(screen.getByLabelText('Pale look'));
+    expect(setSelectedColor).toHaveBeenCalledWith('look:pale');
   });
 
   it('shows type and save errors', async () => {
@@ -253,6 +266,14 @@ describe('AccountFormSuccess', () => {
 
   it('names the account that was created', async () => {
     expect((await setup()).screen.getByText(/HDFC Savings/)).toBeTruthy();
+  });
+
+  it('shows the account as its drawn object, in the look it was given', async () => {
+    const bank = await setup({ createdAccount: created({ color: 'look:deep', last4: '8992' }) });
+    expect(bank.screen.getByTestId('account-added-art')).toBeTruthy();
+    expect(bank.screen.getByLabelText('HDFC Savings, Bank account')).toBeTruthy();
+    const card = await setup({ createdAccount: created({ type: 'credit_card', name: 'HDFC Millennia', last4: '4421' }) });
+    expect(card.screen.getByLabelText(/card ending 4421/)).toBeTruthy();
   });
 
   it('opens the account', async () => {

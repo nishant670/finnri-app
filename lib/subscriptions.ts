@@ -50,6 +50,16 @@ export type Subscription = {
   step_up_pct?: number;
   /** Investments only: the savings goal each instalment counts towards (B2). */
   goal_id?: number | null;
+  /** Investments: already put in before Finnri tracked it, as of a date. */
+  invested_before?: number;
+  invested_before_on?: string;
+  /** Investments: the yearly return the user expects; for an estimate only. */
+  expected_return_pct?: number | null;
+  /** Investments: the last payment the user means to make; '' = no end. */
+  invest_until?: string;
+  /** Loans: what the lender shows as left to repay, and when. */
+  outstanding_amount?: number | null;
+  outstanding_on?: string;
   /** Server-computed figures; absent from an older API. */
   schedule?: RecurringSchedule;
   created_at: string;
@@ -88,6 +98,16 @@ export type SubscriptionPayload = {
   step_up_pct?: number;
   /** Investments only: the savings goal each instalment counts towards (B2). */
   goal_id?: number | null;
+  /** Investments: already put in before Finnri tracked it, as of a date. */
+  invested_before?: number;
+  invested_before_on?: string;
+  /** Investments: the yearly return the user expects; for an estimate only. */
+  expected_return_pct?: number | null;
+  /** Investments: the last payment the user means to make; '' = no end. */
+  invest_until?: string;
+  /** Loans: what the lender shows as left to repay, and when. */
+  outstanding_amount?: number | null;
+  outstanding_on?: string;
   /**
    * Create only: a payment already made, written to the transactions as a
    * confirmed entry. When it is the one that was due, the server moves the
@@ -122,6 +142,11 @@ export type RecurringSchedule = {
   outstanding_principal?: number;
   total_interest?: number;
   invested_so_far?: number;
+  /** Investments: payments confirmed, and (with a start date) payments due so far. */
+  payments_confirmed?: number;
+  payments_scheduled?: number;
+  /** Loans: whether outstanding_principal is the lender's figure or worked out. */
+  outstanding_source?: 'entered' | 'worked_out';
 };
 
 export type SubscriptionOccurrence = {

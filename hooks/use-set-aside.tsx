@@ -36,7 +36,13 @@ export type SetAsideKind = 'set_aside' | 'take_out';
  * remaining amount; a take-out is income on the same goal. Nothing moves the
  * goal until the user saves, and a milestone crossed is celebrated once.
  */
-export function useSetAside(options: { onSaved?: (goal: Goal | null) => void } = {}) {
+export function useSetAside(
+  options: {
+    onSaved?: (goal: Goal | null) => void;
+    /** The form was closed without saving. */
+    onCancel?: () => void;
+  } = {}
+) {
   const router = useRouter();
   const dialog = useAppDialog();
   const token = useAuthStore((state) => state.token);
@@ -51,12 +57,13 @@ export function useSetAside(options: { onSaved?: (goal: Goal | null) => void } =
   const { onSaved } = options;
 
   const open = useCallback(
-    (goal: Goal, kind: SetAsideKind = 'set_aside') => {
+    (goal: Goal, kind: SetAsideKind = 'set_aside', prefill: { amount?: number } = {}) => {
       goalRef.current = goal;
       kindRef.current = kind;
       idempotencyKey.current = null;
       progress.current = {};
-      const left = kind === 'set_aside' ? monthAmountLeft(goal) : 0;
+      // Freed or left-over money (B4b) names its own amount.
+      const left = prefill.amount ?? (kind === 'set_aside' ? monthAmountLeft(goal) : 0);
       setForm({
         ...createDefaultEntryForm(),
         type: kind === 'take_out' ? 'Income' : 'Expense',
@@ -123,7 +130,10 @@ export function useSetAside(options: { onSaved?: (goal: Goal | null) => void } =
   const modal = (
     <TransactionFormModal
       visible={visible}
-      onClose={() => setVisible(false)}
+      onClose={() => {
+        setVisible(false);
+        options.onCancel?.();
+      }}
       initialData={form}
       onSave={save}
       mode="manual"

@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 
 import { cardVisual, recurringVisuals, refundVisual } from '@/components/money/money-visuals';
 import { DueStatusLine, useDueActions } from '@/components/money/useDueActions';
+import { AccountThumb } from '@/components/accounts/AccountSketch';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
 import { ListRow } from '@/components/ui/ListRow';
@@ -13,6 +14,8 @@ import { SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import { withAlpha } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { artForAccount } from '@/lib/account-display';
+import { isLinkedAccount } from '@/lib/account-links';
 import { fetchAccounts, type Account } from '@/lib/accounts';
 import { categoryVisual } from '@/lib/categories';
 import { formatApiDate } from '@/lib/datetime';
@@ -390,6 +393,19 @@ export function MoneyOverview({
           />
         )}
 
+        {/* B6: "Can I afford it?", free, from what the user logged (A1, A2). */}
+        <View style={cardStyle}>
+          <ListRow
+            testID="money-plan-purchase"
+            icon="cart-check"
+            hue="#0EA5E9"
+            title="Plan a purchase"
+            meta="Can I afford it? Based on what you logged"
+            chevron
+            onPress={() => router.push('/plan-purchase')}
+          />
+        </View>
+
         {/* Accounts by kind. */}
         <SectionHeading
           title="Accounts"
@@ -404,6 +420,9 @@ export function MoneyOverview({
                 key={group.key}
                 icon={group.icon as never}
                 hue={group.hue}
+                // The kind's first account that holds or owes money, drawn as
+                // its object in its look (audit L2).
+                leading={<KindThumb accounts={group.accounts} />}
                 title={group.label}
                 meta={
                   group.key === 'cards'
@@ -433,6 +452,11 @@ export function MoneyOverview({
       {sheet}
     </>
   );
+}
+
+function KindThumb({ accounts }: { accounts: Account[] }) {
+  const account = accounts.find((candidate) => !isLinkedAccount(candidate)) ?? accounts[0];
+  return account ? <AccountThumb art={artForAccount(account)} /> : null;
 }
 
 function SectionHeading({

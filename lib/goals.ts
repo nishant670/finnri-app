@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { readApiError } from './api-error';
 import { formatMoney } from './money';
+import { readFinding, type MoneyCheckFinding } from './money-check';
 import { subscribeTransactionsChanged } from './transaction-events';
 import { API_BASE_URL } from './transactions';
 
@@ -63,7 +64,27 @@ export type GoalInvestment = {
   billing_interval: string;
   status: string;
 };
-export type GoalDetail = { goal: Goal; months: GoalMonth[]; investments: GoalInvestment[] };
+/**
+ * A pledge (B4b, P2): a category budget at the usual month less what the user
+ * promised to cut, linked to a goal. The budget's alerts do the reminding.
+ */
+export type GoalPledge = {
+  budget_id: number;
+  category: string;
+  pledge_amount: number;
+  baseline: number;
+  limit_amount: number;
+  spent_this_month: number;
+};
+
+export type GoalDetail = {
+  goal: Goal;
+  months: GoalMonth[];
+  investments: GoalInvestment[];
+  pledges: GoalPledge[];
+  /** Last closed month's leaks that concern this goal (B4b, P1), up to 5. */
+  leaks: MoneyCheckFinding[];
+};
 
 export type GoalInput = {
   name: string;
@@ -187,7 +208,53 @@ export const fetchGoal = async (token: string, id: number): Promise<GoalDetail> 
         status: toText(value.status),
       };
     }),
+    pledges: (Array.isArray(body.pledges) ? body.pledges : []).map((row) => {
+      const value = (row ?? {}) as Record<string, unknown>;
+      return {
+        budget_id: toNumber(value.budget_id),
+        category: toText(value.category),
+        pledge_amount: toNumber(value.pledge_amount),
+        baseline: toNumber(value.baseline),
+        limit_amount: toNumber(value.limit_amount),
+        spent_this_month: toNumber(value.spent_this_month),
+      };
+    }),
+    leaks: (Array.isArray(body.leaks) ? body.leaks : [])
+      .map((row) => readFinding((row ?? {}) as Record<string, unknown>))
+      .filter((row): row is MoneyCheckFinding => row !== null),
   };
+};
+
+/**
+ * Pledge to cut a category by `pledge_amount` a month for a goal: the server
+ * creates or lowers that category's monthly budget.
+ */
+export const createPledge = async (
+  token: string,
+  goalId: number,
+  /** `usual`: the usual month shown with the leak, so the budget matches what the user saw. */
+  input: { category: string; pledge_amount: number; usual?: number }
+): Promise<void> => {
+  const response = await fetch(`${API_BASE_URL}/v1/goals/${goalId}/pledges`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw await readApiError(response, 'Unable to make this pledge.');
+};
+
+/** Stops a pledge; the budget stays unless `keepBudget` is false. */
+export const deletePledge = async (
+  token: string,
+  goalId: number,
+  budgetId: number,
+  keepBudget: boolean
+): Promise<void> => {
+  const response = await fetch(
+    `${API_BASE_URL}/v1/goals/${goalId}/pledges/${budgetId}?keep_budget=${keepBudget ? 'true' : 'false'}`,
+    { method: 'DELETE', headers: authHeaders(token) }
+  );
+  if (!response.ok) throw await readApiError(response, 'Unable to stop this pledge.');
 };
 
 const sendGoal = async (

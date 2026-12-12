@@ -375,6 +375,48 @@ describe('Recurring panel', () => {
     // Used once: leaving and coming back must not open it again.
     expect(mockSetParams).toHaveBeenCalledWith(expect.objectContaining({ source: undefined }));
   });
+
+  it('opens the EMI from a purchase plan named, and hands back on close or save (B6)', async () => {
+    mockParams = {
+      source: 'afford',
+      kind: 'loan',
+      name: 'MacBook',
+      amount: '43000.00',
+      totalEmis: '6',
+      nextDueDate: '2027-01-10',
+    };
+    const onFormDone = jest.fn();
+    const ui = await render(<SubscriptionsPanel onFormDone={onFormDone} />);
+    await ui.findByText('New loan or EMI');
+    // The loan's visible name field, not only the hidden one.
+    await ui.findByDisplayValue('MacBook');
+    await fireEvent.press(ui.getAllByLabelText('Close')[0]);
+    expect(onFormDone).toHaveBeenCalledWith(false);
+  });
+
+  it('a saved EMI from a purchase plan hands back saved (B6)', async () => {
+    mockParams = {
+      source: 'afford',
+      kind: 'loan',
+      name: 'MacBook',
+      amount: '43000.00',
+      totalEmis: '6',
+      nextDueDate: '2027-01-10',
+    };
+    const create = jest
+      .spyOn(subscriptions, 'createSubscription')
+      .mockResolvedValue({ ...carLoan, id: 77 } as never);
+    const onFormDone = jest.fn();
+    const ui = await render(<SubscriptionsPanel onFormDone={onFormDone} />);
+    await ui.findByDisplayValue('MacBook');
+    await fireEvent.press(await ui.findByText('Add loan'));
+    await waitFor(() => expect(onFormDone).toHaveBeenCalledWith(true));
+    expect(create).toHaveBeenCalledWith(
+      'test-token',
+      expect.objectContaining({ amount: expect.anything() })
+    );
+    expect(onFormDone).toHaveBeenCalledTimes(1);
+  });
 });
 
 // Found on device 2026-11-17: with only a salary tracked, the panel said

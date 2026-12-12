@@ -52,33 +52,6 @@ export const typeOptions: AccountTypeOption[] = [
   { key: 'other', label: 'Other', icon: 'dots-horizontal', color: '#546E7A', bgColor: '#F0F4F7' },
 ];
 
-/** Spoken names for the swatches — a screen reader cannot say "#54A0FF". */
-export const COLOR_NAMES: Record<string, string> = {
-  '#FF7A7A': 'Coral',
-  '#FF9F43': 'Orange',
-  '#FFD32D': 'Yellow',
-  '#2ECC71': 'Green',
-  '#54A0FF': 'Blue',
-  '#8190FF': 'Periwinkle',
-  '#B57AFF': 'Lavender',
-  '#FF79B0': 'Pink',
-  '#00D2B4': 'Teal',
-  '#8257E5': 'Purple',
-  '#00A8FF': 'Sky blue',
-  '#546E7A': 'Slate',
-};
-
-export const COLORS = [
-  '#FF7A7A',
-  '#FF9F43',
-  '#FFD32D',
-  '#2ECC71',
-  '#54A0FF',
-  '#8190FF',
-  '#B57AFF',
-  '#FF79B0',
-];
-
 export const providerIcon = (assetKey: string): keyof typeof MaterialCommunityIcons.glyphMap => {
   const supported: Record<string, keyof typeof MaterialCommunityIcons.glyphMap> = {
     bank: 'bank',
@@ -116,16 +89,6 @@ export const DEFAULT_ACCOUNT_NAMES: Record<AccountType, string> = {
   debit_card: 'Debit Card',
   wallet: 'Wallet',
   other: 'Other Account',
-};
-
-export const DEFAULT_ACCOUNT_COLORS: Record<AccountType, string> = {
-  cash: '#2ECC71',
-  upi: '#00D2B4',
-  bank: '#54A0FF',
-  credit_card: '#8257E5',
-  debit_card: '#00A8FF',
-  wallet: '#FF9F43',
-  other: '#546E7A',
 };
 
 export const ACCOUNT_DETAIL_COPY: Record<
@@ -252,13 +215,14 @@ export const suggestAccountName = ({
 };
 
 /** What the form's More details fold holds, for its closed row. */
-export const moreDetailsSummary = (type: AccountType, creditKind: CreditKind) => {
-  // Anything that holds money asks its balance up front, outside the fold.
-  if (type === 'cash' || type === 'bank' || type === 'wallet') return 'Colour, default';
-  if (type !== 'credit_card') return 'Balance, colour, default';
+export const moreDetailsSummary = (type: AccountType, creditKind: CreditKind, linked = false) => {
+  // Anything that holds money asks its balance up front, outside the fold. A
+  // debit card or UPI account that pays from a bank account has none to ask.
+  if (type === 'cash' || type === 'bank' || type === 'wallet' || linked) return 'Look, default';
+  if (type !== 'credit_card') return 'Balance, look, default';
   return creditKind === 'pay_later'
-    ? 'Limit, repay date, colour, default'
-    : 'Limit, due date, colour, default';
+    ? 'Limit, repay date, look, default'
+    : 'Limit, due date, look, default';
 };
 
 /** How many of the account's setup details are still missing (see `getAccountSetupItems`). */

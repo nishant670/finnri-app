@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { PanelActionRow } from '@/components/money/PanelActionRow';
 import { ThemedText } from '@/components/themed-text';
 import { AccountListSkeleton } from '@/components/accounts/AccountSkeletons';
+import { AccountThumb } from '@/components/accounts/AccountSketch';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { ListRow } from '@/components/ui/ListRow';
 import { PressableView } from '@/components/ui/PressableView';
@@ -15,6 +16,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import {
   accountVisuals,
+  artForAccount,
   formatAccountIdentifier,
   getAccountVisual,
   getAccountHeadline,
@@ -26,9 +28,26 @@ import {
 } from '@/lib/account-display';
 import { formatMoney } from '@/lib/money';
 import { cardTotalSummary } from '@/lib/money-overview';
-import { Account, type AccountType, fetchAccounts, normalizeAccountType } from '@/lib/accounts';
+import {
+  Account,
+  type AccountType,
+  fetchAccounts,
+  normalizeAccountType,
+  toAccountPayload,
+  updateAccount,
+} from '@/lib/accounts';
+import {
+  accountLinkSuggestions,
+  dismissLinkPrompt,
+  loadDismissedLinkPrompts,
+  paysFromLabel,
+} from '@/lib/account-links';
+import { haptics } from '@/lib/haptics';
+import { AccountLinkPrompt } from '@/components/accounts/AccountLinkPrompt';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { isDrawnCard } from '@/lib/card-list';
+import { accountArtFrom } from '@/lib/card-art';
+import { canMakeTransfer, fetchTransfers } from '@/lib/transfers';
 
 type AccountFilter = 'all' | string;
 
@@ -119,6 +138,8 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
   const [activeFilter, setActiveFilter] = useState<AccountFilter>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Whether the API has transfers; the Move money row stays away until it does.
+  const [transfersSupported, setTransfersSupported] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     if (!token) {
@@ -131,6 +152,9 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
     setError(null);
     try {
       setAccounts(await fetchAccounts(token));
+      fetchTransfers(token, { limit: 1 })
+        .then((rows) => setTransfersSupported(rows !== null))
+        .catch(() => setTransfersSupported(false));
     } catch (loadError) {
       setError(getFriendlyErrorMessage(loadError, 'Unable to load accounts.'));
     } finally {
@@ -143,6 +167,55 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
       void loadAccounts();
     }, [loadAccounts])
   );
+
+  // A debit card or UPI account saved before linking existed is asked about
+  // once: which bank account does it pay from? "Not now" is remembered.
+  const [dismissedLinks, setDismissedLinks] = useState<number[] | null>(null);
+  const [isLinking, setIsLinking] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void loadDismissedLinkPrompts().then((ids) => {
+      if (active) setDismissedLinks(ids);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const linkSuggestion = useMemo(
+    () =>
+      dismissedLinks === null
+        ? null
+        : (accountLinkSuggestions(accounts).find(({ way }) => !dismissedLinks.includes(way.id)) ?? null),
+    [accounts, dismissedLinks]
+  );
+  const acceptLink = async () => {
+    if (!token || !linkSuggestion?.bank) return;
+    setIsLinking(true);
+    setLinkError(null);
+    try {
+      await updateAccount(token, linkSuggestion.way.id, {
+        ...toAccountPayload(linkSuggestion.way),
+        // A linked account holds nothing; the server keeps the bank's figure.
+        balance: 0,
+        linked_account_id: linkSuggestion.bank.id,
+      });
+      haptics.saved();
+      await loadAccounts();
+    } catch (linkFailure) {
+      haptics.rejected();
+      setLinkError(getFriendlyErrorMessage(linkFailure, "Couldn't link it. Check your connection and try again."));
+    } finally {
+      setIsLinking(false);
+    }
+  };
+  const declineLink = () => {
+    if (!linkSuggestion) return;
+    const accountId = linkSuggestion.way.id;
+    setLinkError(null);
+    setDismissedLinks((ids) => [...(ids ?? []), accountId]);
+    void dismissLinkPrompt(accountId);
+  };
 
   // Every group the user actually has, with its accounts already in it. The
   // filter offers exactly these, so an option that returns nothing cannot be
@@ -275,7 +348,12 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
     const usedLabel = lastActivity
       ? `used ${/^(Today|Yesterday)$/.test(lastActivity) ? lastActivity.toLowerCase() : lastActivity}`
       : null;
-    const meta = [formatAccountIdentifier(account), usedLabel, account.is_default ? 'Default' : null]
+    // A linked card says where its money comes from; its digits are in its name.
+    const meta = [
+      paysFromLabel(account, accounts) ?? formatAccountIdentifier(account),
+      usedLabel,
+      account.is_default ? 'Default' : null,
+    ]
       .filter(Boolean)
       .join(' · ');
     const status = isCreditCard
@@ -294,6 +372,8 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
         key={String(account.id)}
         icon={visual.icon}
         hue={visual.color}
+        // Each account as a small version of its drawn object (audit L2).
+        leading={<AccountThumb art={artForAccount(account)} />}
         title={account.name}
         meta={meta}
         amount={headline.placeholder ?? formatMoney(headline.amount)}
@@ -348,6 +428,7 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
                   key={option.key}
                   icon={option.icon}
                   hue={accountVisuals[option.key].color}
+                  leading={<AccountThumb art={accountArtFrom({ type: option.key, credit_kind: '', color: '' })} />}
                   title={option.label}
                   meta={option.description}
                   chevron
@@ -391,6 +472,22 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
               )}
             </View>
 
+            {transfersSupported && canMakeTransfer(accounts) ? (
+              <View style={[cardStyle, styles.transferRow]}>
+                <ListRow
+                  testID="accounts-transfer"
+                  icon="swap-horizontal"
+                  hue={theme.muted}
+                  title="Move money"
+                  meta="Between your own accounts. Not counted as spending."
+                  metaLines={2}
+                  chevron
+                  accessibilityLabel="Move money between your accounts"
+                  onPress={() => router.push('/transfers/manage')}
+                />
+              </View>
+            ) : null}
+
             {accountSummary.cardsMissingDueDate > 0 && (
               <PressableView
                 accessibilityRole="button"
@@ -408,6 +505,24 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
                 <MaterialCommunityIcons name="chevron-right" size={18} color={theme.text} />
               </PressableView>
             )}
+
+            {linkSuggestion ? (
+              <View style={styles.linkPrompt}>
+                <AccountLinkPrompt
+                  suggestion={linkSuggestion}
+                  busy={isLinking}
+                  error={linkError}
+                  onLink={() => void acceptLink()}
+                  onChoose={() =>
+                    router.push({
+                      pathname: '/accounts/manage',
+                      params: { id: String(linkSuggestion.way.id) },
+                    })
+                  }
+                  onDismiss={declineLink}
+                />
+              </View>
+            ) : null}
 
             {showFilterChips && (
               <ScrollView
@@ -554,6 +669,13 @@ const styles = StyleSheet.create({
   tileCaption: {
     fontSize: 12,
     lineHeight: 16,
+  },
+  transferRow: {
+    marginTop: 10,
+  },
+  linkPrompt: {
+    marginTop: 10,
+    marginHorizontal: SCREEN_GUTTER,
   },
   notice: {
     minHeight: 44,

@@ -239,6 +239,21 @@ export default function MonthlyReviewScreen() {
               </ThemedText>
               <MaterialCommunityIcons name="chevron-right" size={18} color={colors.text} />
             </Pressable>
+            {/* B4: the push's "N things worth a look" lands here first. */}
+            <Pressable
+              testID="monthly-review-money-check"
+              accessibilityRole="button"
+              accessibilityLabel={`Open the ${monthName} money check`}
+              onPress={() =>
+                router.push({ pathname: '/money-check', params: { month: review.month } })
+              }
+              hitSlop={8}
+              style={styles.link}>
+              <ThemedText style={[styles.linkLabel, { color: colors.text }]}>
+                Anything I’m missing?
+              </ThemedText>
+              <MaterialCommunityIcons name="chevron-right" size={18} color={colors.text} />
+            </Pressable>
           </InsightCard>
 
           {review.biggest_change && (

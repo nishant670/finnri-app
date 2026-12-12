@@ -5,6 +5,7 @@ import Animated from 'react-native-reanimated';
 
 import { Card } from '@/components/ui/theme-primitives';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
+import { PressableView } from '@/components/ui/PressableView';
 import { StateView } from '@/components/ui/StateView';
 import { ThemedText } from '@/components/themed-text';
 import { Transaction } from '@/types/transaction';
@@ -23,6 +24,7 @@ type HomeRecentActivityProps = {
   newTransactionId: string | null;
   isStealthMode: boolean;
   onRetry: () => void;
+  onAddFirstEntry?: () => void;
 };
 
 /**
@@ -60,6 +62,7 @@ export function HomeRecentActivity({
   newTransactionId,
   isStealthMode,
   onRetry,
+  onAddFirstEntry,
 }: HomeRecentActivityProps) {
   const router = useRouter();
   const themeTokens = useThemeTokens();
@@ -112,6 +115,15 @@ export function HomeRecentActivity({
             <ThemedText tone="muted" style={styles.emptyBody}>
               Your entries show up here.
             </ThemedText>
+            {onAddFirstEntry ? (
+              <PressableView
+                accessibilityRole="button"
+                onPress={onAddFirstEntry}
+                style={styles.firstEntryButton}
+                pressedStyle={styles.firstEntryPressed}>
+                <ThemedText style={styles.firstEntryLabel}>Log an expense</ThemedText>
+              </PressableView>
+            ) : null}
           </View>
         </Card>
       </View>
@@ -207,6 +219,9 @@ export function HomeRecentActivity({
 }
 
 const styles = StyleSheet.create({
+  firstEntryButton: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44, marginTop: 2 },
+  firstEntryPressed: { opacity: 0.7 },
+  firstEntryLabel: { fontSize: 13, fontWeight: '700' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -38,6 +38,8 @@ export type PlansPromptMemory = {
 /** Under this many credits, the next voice capture or two may not go through. */
 export const LOW_CREDITS = 25;
 
+const MIN_ENTRIES_FOR_NO_PLAN_OFFER = 3;
+
 const DAY = 24 * 60 * 60 * 1000;
 const BASE_COOLDOWN = 3 * DAY;
 const MAX_COOLDOWN = 21 * DAY;
@@ -64,18 +66,20 @@ export const shouldShowPlansPrompt = ({
   status,
   isGuest,
   shownThisSession,
+  entriesSaved,
   memory,
   now,
 }: {
   status: BillingStatus | null;
   isGuest: boolean;
   shownThisSession: boolean;
+  entriesSaved: number;
   memory: PlansPromptMemory;
   now: number;
 }): PlansPromptReason | null => {
   if (!status || isGuest || shownThisSession) return null;
   const reason = plansPromptReason(status);
-  if (!reason) return null;
+  if (!reason || (reason === 'no_plan' && entriesSaved < MIN_ENTRIES_FOR_NO_PLAN_OFFER)) return null;
   if (
     memory.lastShownAt != null &&
     now - memory.lastShownAt < plansPromptCooldown(memory.dismissals, reason)

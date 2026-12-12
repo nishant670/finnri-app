@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/Button';
 import { PickerSheet } from '@/components/ui/PickerSheet';
 import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { paysFromLabel } from '@/lib/account-links';
 import {
+  accountPaysThroughMode,
   getAccountTypeForPaymentMode,
   getAccountsForPaymentMode,
   normalizeAccountType,
@@ -101,7 +103,7 @@ export const buildPaymentRows = ({
         mode,
         account,
         label: account.name,
-        caption: account.provider || undefined,
+        caption: paymentAccountDetail(account, accounts) || account.provider || undefined,
         icon,
         indent: true,
         selected: modeSelected && selectedAccountId === account.id,
@@ -110,6 +112,19 @@ export const buildPaymentRows = ({
   });
   return rows;
 };
+
+/**
+ * What sets an account apart from the others under its method: that it is a
+ * debit card, and the bank account a linked card or UPI account pays from.
+ * Empty for an account that needs neither said.
+ */
+export const paymentAccountDetail = (account: Account, accounts: Account[]) =>
+  [
+    normalizeAccountType(account.type) === 'debit_card' ? 'Debit card' : '',
+    paysFromLabel(account, accounts)?.replace(/^Pays from/, 'from') ?? '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
 /** From this many accounts the sheet folds them (board R16-PaidWith-A). */
 export const COMPACT_PAYMENT_ACCOUNTS = 6;
@@ -120,9 +135,7 @@ type AccountChoice = { mode: string; account: Account };
 /** Each account once, under the method that pays from it. */
 const accountChoices = (modes: readonly string[], accounts: Account[]): AccountChoice[] =>
   accounts.flatMap((account) => {
-    const mode = modes.find(
-      (candidate) => getAccountTypeForPaymentMode(candidate) === normalizeAccountType(account.type)
-    );
+    const mode = modes.find((candidate) => accountPaysThroughMode(account, candidate));
     return mode ? [{ mode, account }] : [];
   });
 
@@ -174,10 +187,11 @@ export const searchPaymentAccounts = (
   );
 };
 
-const accountCaption = ({ mode, account }: AccountChoice) =>
-  normalizeAccountType(account.type) === 'cash'
-    ? 'Money in hand'
-    : [mode, account.last4 ? `••${account.last4}` : ''].filter(Boolean).join(' ');
+const accountCaption = ({ mode, account }: AccountChoice, accounts: Account[]) => {
+  if (normalizeAccountType(account.type) === 'cash') return 'Money in hand';
+  const detail = paymentAccountDetail(account, accounts);
+  return [detail || mode, account.last4 ? `••${account.last4}` : ''].filter(Boolean).join(' ');
+};
 
 const accountCount = (mode: string, count: number) => {
   const noun = getAccountTypeForPaymentMode(mode) === 'credit_card' ? 'card' : 'account';
@@ -316,7 +330,7 @@ export function TransactionPaymentPicker({
             {choice.account.name}
           </ThemedText>
           <ThemedText tone="muted" numberOfLines={1} style={styles.optionCaption}>
-            {accountCaption(choice)}
+            {accountCaption(choice, accounts)}
           </ThemedText>
         </View>
         {selected ? <MaterialCommunityIcons name="check" size={20} color={colors.text} /> : null}
@@ -415,15 +429,23 @@ export function TransactionPaymentPicker({
                     selected && { backgroundColor: colors.selectedFill },
                   ]}
                   pressedStyle={styles.pressed}>
-                  <ThemedText
-                    numberOfLines={1}
-                    style={[
-                      styles.optionLabel,
-                      styles.optionText,
-                      { color: colors.text, fontWeight: selected ? '700' : '500' },
-                    ]}>
-                    {account.name}
-                  </ThemedText>
+                  {/* A linked card says where it pays from under its name:
+                      beside it, the line pushed the name off the row. */}
+                  <View style={styles.optionText}>
+                    <ThemedText
+                      numberOfLines={1}
+                      style={[
+                        styles.optionLabel,
+                        { color: colors.text, fontWeight: selected ? '700' : '500' },
+                      ]}>
+                      {account.name}
+                    </ThemedText>
+                    {paymentAccountDetail(account, accounts) ? (
+                      <ThemedText tone="muted" numberOfLines={1} style={styles.optionCaption}>
+                        {paymentAccountDetail(account, accounts)}
+                      </ThemedText>
+                    ) : null}
+                  </View>
                   {account.last4 ? (
                     <ThemedText tone="muted" style={styles.count}>
                       {`••${account.last4}`}

@@ -1,7 +1,7 @@
 import type { Href } from 'expo-router';
 
 import { isLaunchSettled, takeWidgetLink } from '@/lib/launch-handoff';
-import { holdDestination } from '@/lib/push-tap';
+import { holdDestination, holdLaunchLink } from '@/lib/push-tap';
 
 /**
  * What to do with a deep link before the router sees it.
@@ -30,12 +30,20 @@ import { holdDestination } from '@/lib/push-tap';
  * The widget's own links go into the hand-off store (`lib/launch-handoff`),
  * which the Home opened by unlocking reads exactly once; anything else is held
  * like a push tap (`lib/push-tap`) and opened once the PIN screen is passed.
- * Leaving the PIN screen any other way (Switch account) drops both. The link
- * that starts the app (`initial`) is routed as before: the screen it mounts
- * sits under the splash, and the launch replaces it before anyone sees it.
+ * Leaving the PIN screen any other way (Switch account) drops both.
  *
- * Everything else, `finnri://` split-group invites included, passes through
- * untouched.
+ * The link that starts the app (`initial`) is held the same way when it is one
+ * of the links people are sent (`HELD_LAUNCH_LINKS`). Routing it mounted its
+ * screen under the splash, and the launch's `router.replace` to Home or the PIN
+ * screen then threw it away: a group invite tapped with the app closed opened
+ * Home and nothing else, and only a second tap, with the app running, reached
+ * the invite. Home mounts instead, and the held link opens once the splash (and
+ * any PIN screen) is passed. Anything else that starts the app is routed as
+ * before: widget links are Home's and Home takes them (`lib/launch-handoff`),
+ * and an unknown path is replaced away by the launch rather than opened as an
+ * "Unmatched Route" screen. A launch Android replays from Recents or after
+ * killing the process carries no link at all
+ * (`plugins/withStaleLaunchLinkGuard.js`).
  */
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
   let target = path;
@@ -53,7 +61,15 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     // A malformed URL is not worth crashing a cold start over; let the router
     // deal with it as it did before.
   }
-  if (!initial && !isLaunchSettled()) {
+  if (initial) {
+    // Written every time, null included, so a link from an earlier launch that
+    // never finished cannot open in this one.
+    const inApp = inAppPath(target);
+    const held = isHeldLaunchLink(inApp);
+    holdLaunchLink(held ? (inApp as Href) : null);
+    return held ? '/' : target;
+  }
+  if (!isLaunchSettled()) {
     const inApp = inAppPath(target);
     if (!takeWidgetLink(inApp)) holdDestination(inApp as Href);
     return null;
@@ -73,3 +89,13 @@ export function inAppPath(url: string): string {
   const rest = web ? web[1] : (url.match(/^[a-z][a-z0-9+.-]*:\/\/(.*)$/i)?.[1] ?? url);
   return rest.startsWith('/') ? rest : `/${rest}`;
 }
+
+/** The links people are sent, which are worth opening over the launch's own route. */
+const HELD_LAUNCH_LINKS = [
+  /^\/invite\/split\/[^/?#]+/,
+  /^\/emi-plans\/\d+/,
+  /^\/split\/emi-requests\/\d+/,
+];
+
+export const isHeldLaunchLink = (path: string): boolean =>
+  HELD_LAUNCH_LINKS.some((pattern) => pattern.test(path));

@@ -4,6 +4,11 @@ import { AppState, Platform } from 'react-native';
 
 import { useAuthStore } from '@/hooks/use-auth-store';
 
+import {
+  currentAnalyticsInstallID,
+  flushInstallAnalytics,
+  queueInstallOnboardingCompleted,
+} from './install-analytics';
 import { API_BASE_URL } from './transactions';
 
 /**
@@ -50,6 +55,17 @@ export const PRODUCT_EVENTS = [
   'goal_pinned',
   'goal_milestone',
   'goal_achieved',
+  // The money check (B4). label: the finding kind on a decision; none on open.
+  'money_check_opened',
+  'money_check_decided',
+  // Can I afford it? (B6). afford_checked: the verdict; afford_committed: the pay mode.
+  'afford_checked',
+  'afford_cut_tapped',
+  'afford_start_moved',
+  'afford_last_option_opened',
+  'afford_committed',
+  'notification_permission',
+  'screen_opened',
 ] as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENTS)[number];
@@ -68,6 +84,7 @@ const REOPEN_AFTER_MS = 30 * 60_000;
 
 let queue: QueuedEvent[] = [];
 let started = false;
+let restored = false;
 let flushing = false;
 let lastOpenedAt = 0;
 
@@ -81,11 +98,12 @@ export const analyticsLabel = (value?: string | null) => {
 };
 
 const persist = () => {
-  if (!started) return;
+  if (!started || !restored) return;
   void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(queue)).catch(() => undefined);
 };
 
 export const track = (name: ProductEventName, label?: string | null) => {
+  if (name === 'onboarding_completed') void queueInstallOnboardingCompleted();
   const cleaned = analyticsLabel(label);
   queue.push({ name, ...(cleaned ? { label: cleaned } : {}), at: new Date().toISOString() });
   if (queue.length > MAX_QUEUED) queue = queue.slice(queue.length - MAX_QUEUED);
@@ -99,17 +117,20 @@ export const track = (name: ProductEventName, label?: string | null) => {
  * batch after it.
  */
 export const flushAnalytics = async () => {
+  void flushInstallAnalytics();
   const token = useAuthStore.getState().token;
-  if (!started || flushing || !token || queue.length === 0) return;
+  if (!started || !restored || flushing || !token || queue.length === 0) return;
   flushing = true;
   const batch = queue.slice(0, BATCH_SIZE);
   try {
+    const installID = await currentAnalyticsInstallID();
     const response = await fetch(`${API_BASE_URL}/v1/analytics/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         platform: Platform.OS,
         app_version: Application.nativeApplicationVersion ?? '',
+        ...(installID ? { install_id: installID } : {}),
         events: batch,
       }),
     });
@@ -118,7 +139,8 @@ export const flushAnalytics = async () => {
     // server error.
     const settled = response.ok || (response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429);
     if (settled) {
-      queue = queue.slice(batch.length);
+      const delivered = new Set(batch);
+      queue = queue.filter((event) => !delivered.has(event));
       persist();
     }
   } catch {
@@ -152,6 +174,7 @@ export const startAnalytics = () => {
     })
     .catch(() => undefined)
     .finally(() => {
+      restored = true;
       noteOpened();
       void flushAnalytics();
     });
@@ -176,6 +199,7 @@ export const startAnalytics = () => {
     subscription.remove();
     stopWatchingAuth();
     started = false;
+    restored = false;
   };
 };
 
@@ -183,6 +207,7 @@ export const startAnalytics = () => {
 export const resetAnalyticsForTest = () => {
   queue = [];
   started = false;
+  restored = false;
   flushing = false;
   lastOpenedAt = 0;
 };

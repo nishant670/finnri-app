@@ -31,18 +31,40 @@ export type AppConfirmOptions = {
   iconName?: IconName;
 };
 
+/**
+ * A question with two answers and a way out: both buttons are answers, and
+ * the backdrop or back button is neither ("Same payment" / "Different payment",
+ * or leave it for now).
+ */
+export type AppChooseOptions = {
+  title: string;
+  message: string;
+  /** The right-hand, highlighted answer. */
+  primaryLabel: string;
+  /** The left-hand answer. */
+  secondaryLabel: string;
+  tone?: 'info' | 'warning' | 'danger';
+  iconName?: IconName;
+};
+
+export type AppChoice = 'primary' | 'secondary' | null;
+
 type AppDialogContextValue = {
   /** Resolves when the user dismisses it. */
   alert: (options: AppAlertOptions) => Promise<void>;
   /** Resolves true on confirm, false on cancel or backdrop tap. */
   confirm: (options: AppConfirmOptions) => Promise<boolean>;
+  /** Resolves with the answer tapped, or null when dismissed without one. */
+  choose: (options: AppChooseOptions) => Promise<AppChoice>;
 };
 
 const AppDialogContext = createContext<AppDialogContextValue | null>(null);
 
 type QueuedAlert = AppAlertOptions & { kind: 'alert'; resolve: () => void };
 type QueuedConfirm = AppConfirmOptions & { kind: 'confirm'; resolve: (ok: boolean) => void };
-type Queued = QueuedAlert | QueuedConfirm;
+type QueuedChoose = AppConfirmOptions & { kind: 'choose'; resolve: (choice: AppChoice) => void };
+type Queued = QueuedAlert | QueuedConfirm | QueuedChoose;
+type Outcome = 'confirm' | 'cancel' | 'dismiss';
 
 /**
  * One themed dialog host for the whole app.
@@ -97,21 +119,37 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
     [push]
   );
 
-  const value = useMemo(() => ({ alert, confirm }), [alert, confirm]);
+  const choose = useCallback(
+    ({ primaryLabel, secondaryLabel, ...options }: AppChooseOptions) =>
+      new Promise<AppChoice>((resolve) =>
+        push({
+          ...options,
+          confirmLabel: primaryLabel,
+          cancelLabel: secondaryLabel,
+          kind: 'choose',
+          resolve,
+        })
+      ),
+    [push]
+  );
+
+  const value = useMemo(() => ({ alert, confirm, choose }), [alert, choose, confirm]);
 
   const settle = useCallback(
-    (result: boolean) => {
+    (outcome: Outcome) => {
       const active = current;
       advance();
       if (!active) return;
       if (active.kind === 'alert') active.resolve();
-      else active.resolve(result);
+      else if (active.kind === 'confirm') active.resolve(outcome === 'confirm');
+      else active.resolve(outcome === 'confirm' ? 'primary' : outcome === 'cancel' ? 'secondary' : null);
     },
     [advance, current]
   );
 
   const alertShown = shown?.kind === 'alert' ? shown : null;
-  const confirmShown = shown?.kind === 'confirm' ? shown : null;
+  const confirmShown = shown?.kind === 'confirm' || shown?.kind === 'choose' ? shown : null;
+  const choosing = current?.kind === 'choose';
 
   return (
     <AppDialogContext.Provider value={value}>
@@ -123,10 +161,10 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
         buttonLabel={alertShown?.buttonLabel}
         iconName={alertShown?.iconName}
         tone={alertShown?.tone ?? 'info'}
-        onDismiss={() => settle(true)}
+        onDismiss={() => settle('dismiss')}
       />
       <ThemedConfirmDialog
-        visible={current?.kind === 'confirm'}
+        visible={current?.kind === 'confirm' || choosing}
         title={confirmShown?.title ?? ''}
         message={confirmShown?.message ?? ''}
         confirmLabel={confirmShown?.confirmLabel ?? ''}
@@ -134,8 +172,9 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
         tone={confirmShown?.tone}
         destructive={confirmShown?.destructive ?? false}
         iconName={confirmShown?.iconName}
-        onCancel={() => settle(false)}
-        onConfirm={() => settle(true)}
+        onCancel={() => settle('cancel')}
+        onConfirm={() => settle('confirm')}
+        {...(choosing ? { onDismiss: () => settle('dismiss'), dismissLabel: 'Not now' } : null)}
       />
     </AppDialogContext.Provider>
   );

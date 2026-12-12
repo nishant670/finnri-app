@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { GoalFormSheet } from '@/components/goals/GoalFormSheet';
+import { GoalLeaksCard } from '@/components/goals/GoalLeaksCard';
 import { TransactionItem } from '@/components/home/TransactionItem';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/themed-text';
@@ -71,6 +72,8 @@ export default function GoalScreen() {
   const bottomInset = useBottomInset(24);
   const { id: idParam } = useLocalSearchParams<{ id: string }>();
   const goalId = Number(idParam);
+  // A bad link (/goals/abc) has no goal to load: show the error, don't spin.
+  const isValidId = Number.isInteger(goalId) && goalId > 0;
   const token = useAuthStore((state) => state.token);
   const replaceInStore = useGoals((state) => state.replace);
   const dropFromStore = useGoals((state) => state.drop);
@@ -90,10 +93,15 @@ export default function GoalScreen() {
     isLoadingMore,
     refresh: refreshTransactions,
     loadMore,
-  } = useTransactionPages({ token, query });
+  } = useTransactionPages({ token: isValidId ? token : null, query });
 
   const loadGoal = useCallback(async () => {
-    if (!token || !Number.isFinite(goalId)) return;
+    if (!token) return;
+    if (!isValidId) {
+      setError('This goal link isn’t valid.');
+      setIsLoading(false);
+      return;
+    }
     setError(null);
     try {
       const next = await fetchGoal(token, goalId);
@@ -104,7 +112,7 @@ export default function GoalScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [goalId, replaceInStore, token]);
+  }, [goalId, isValidId, replaceInStore, token]);
 
   const isFocused = useRef(false);
   const hasFocused = useRef(false);
@@ -462,6 +470,17 @@ export default function GoalScreen() {
                   ))}
                 </View>
               </View>
+            ) : null}
+
+            {/* B4b: last month's leaks for this goal, and its pledges. */}
+            {data ? (
+              <GoalLeaksCard
+                goalId={goal.id}
+                goalName={goal.name}
+                leaks={data.leaks}
+                pledges={data.pledges}
+                onChanged={() => void loadGoal()}
+              />
             ) : null}
 
             {data && data.investments.length > 0 ? (
