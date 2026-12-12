@@ -45,9 +45,10 @@ class FinnriThemeModule : Module() {
 
     // Signing out: a text shared for one account is not the next one's.
     Function("dropSharedText") {
-      val context = appContext.reactContext ?: return@Function
-      val prefs = context.getSharedPreferences(SHARE_PREFS, Context.MODE_PRIVATE)
-      synchronized(prefs) { prefs.edit().clear().commit() }
+      appContext.reactContext?.let { context ->
+        val prefs = context.getSharedPreferences(SHARE_PREFS, Context.MODE_PRIVATE)
+        synchronized(prefs) { prefs.edit().clear().commit() }
+      }
       Unit
     }
   }
