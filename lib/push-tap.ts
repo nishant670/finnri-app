@@ -1,6 +1,7 @@
 import type { Href } from 'expo-router';
 
 import { notificationDestination } from './notification-kinds';
+import { SHARED_TEXT_PATH, dropSharedText } from './shared-text';
 import { fetchNotifications, markNotificationRead, type AppNotification } from './notifications';
 
 /**
@@ -72,6 +73,30 @@ export const holdLaunchLink = (destination: Href | null) => {
 /** A split-group invite: the one link worth opening for somebody not signed in. */
 export const isSplitInviteLink = (destination: Href): boolean =>
   typeof destination === 'string' && /^\/invite\/split\/[^/?#]+/.test(destination);
+
+/**
+ * What the splash does with a link held for after it (`app/_layout.tsx`).
+ * Signed in, it opens. Signed out, only an invite does, replacing Welcome or
+ * sign-in: the invite sends them through sign-in and on into the group, and
+ * Back from there must not land on a sign-in screen. Any other screen would
+ * fail without an account. A bank text shared while signed out is dropped
+ * with its link, so it can never land in whoever signs in next.
+ */
+export const openAfterLaunch =
+  ({
+    signedIn,
+    push,
+    replace,
+  }: {
+    signedIn: boolean;
+    push: OpenDestination;
+    replace: OpenDestination;
+  }): OpenDestination =>
+  (destination) => {
+    if (signedIn) push(destination);
+    else if (isSplitInviteLink(destination)) replace(destination);
+    else if (destination === SHARED_TEXT_PATH) dropSharedText();
+  };
 
 /**
  * The root layout mounted: a splash, and possibly the PIN screen, are on their

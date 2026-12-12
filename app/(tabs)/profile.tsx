@@ -294,6 +294,13 @@ export default function ProfileScreen() {
             />
           ) : null}
           <SettingsRow
+            icon="message-text-outline"
+            title="Bank texts"
+            subtitle="Paste bank alerts to log them; read free on your phone"
+            divider
+            onPress={() => router.push('/sms-inbox')}
+          />
+          <SettingsRow
             icon="calculator-variant-outline"
             title="Calculators"
             subtitle="EMI and SIP"

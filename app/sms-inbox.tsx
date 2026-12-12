@@ -1,0 +1,847 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { ThemedText } from '@/components/themed-text';
+import { TrayHeader, TrayRowShell, trayStyles } from '@/components/tray/TrayParts';
+import {
+  TransactionFormModal,
+  type EntryForm,
+} from '@/components/transactions/TransactionFormModal';
+import { useAppDialog } from '@/components/ui/AppDialogProvider';
+import { Button } from '@/components/ui/Button';
+import { PressableView } from '@/components/ui/PressableView';
+import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
+import { useAuthStore } from '@/hooks/use-auth-store';
+import { useBottomInset } from '@/hooks/use-bottom-inset';
+import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { accountForParsedDraft, fetchAccounts, type Account } from '@/lib/accounts';
+import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
+import { captureCreditsFor } from '@/lib/credit-gate';
+import { haptics } from '@/lib/haptics';
+import {
+  applyParsedDraftToForm,
+  createBlankEntryForm,
+  resolveAccountForEntry,
+} from '@/lib/home-capture';
+import { fetchMerchantSuggestions } from '@/lib/merchant-suggestions';
+import { formatMoney } from '@/lib/money';
+import {
+  describeParseFailure,
+  isParseAnswer,
+  isParseBatch,
+  parseEntryDraft,
+  type ParseDraft,
+} from '@/lib/parse';
+import {
+  addReadings,
+  clearInbox,
+  describeAdded,
+  inboxBatchId,
+  loadInbox,
+  saveInbox,
+  settleItems,
+  updateItem,
+  type InboxItem,
+  type StoredInbox,
+} from '@/lib/sms-inbox';
+import { SKIP_LABELS, SMS_ENTRY_NOTE, readPastedTexts, smsDraft } from '@/lib/sms-parse';
+import { dropSharedText, takeSharedText } from '@/lib/shared-text';
+import { resolveSplitDraft } from '@/lib/split-draft';
+import {
+  DuplicateSaveCancelled,
+  describeLikelyDuplicate,
+  findLikelyDuplicate,
+} from '@/lib/transaction-composer';
+import { notifyTransactionsChanged } from '@/lib/transaction-events';
+import {
+  finishBeforeSaving,
+  sendTraySave,
+  type TraySaveRequest,
+  type UnconfirmedSave,
+} from '@/lib/tray-save';
+import { formatDateLabel, parseDateLabel } from '@/lib/transactions';
+
+/**
+ * A row whose text gave no date is never kept in bulk: the form would date it
+ * today. Opening it (and setting the date) is the only way it is kept.
+ */
+const needsDate = (item: InboxItem): boolean => !item.form && !draftFor(item)?.date;
+
+/** What "Keep all" saves: readable, not a look-alike, and dated. */
+const keepableInBulk = (item: InboxItem): boolean =>
+  !!draftFor(item) && !item.duplicate && !needsDate(item);
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The draft a row stands for: the person's AI read if they asked for one, else the rules'. */
+const draftFor = (item: InboxItem): ParseDraft | null =>
+  item.aiDraft
+    ? { ...item.aiDraft, note: SMS_ENTRY_NOTE, source_text: null }
+    : item.reading
+      ? smsDraft(item.reading)
+      : null;
+
+/**
+ * B7 route C: bank texts pasted into Finnri, read on the phone,
+ * kept or ignored one by one. Nothing is saved until the person keeps it, and
+ * the text itself never leaves the phone. Plan: docs/sms-inbox/PLAN_2026-12-10.md.
+ */
+export default function SmsInboxScreen() {
+  const router = useRouter();
+  const { token, user } = useAuthStore();
+  const [owner] = useState(() => user?.uuid ?? null);
+  const theme = useThemeTokens();
+  const colors = theme.colors;
+  const dialog = useAppDialog();
+  const bottomInset = useBottomInset(16);
+  const smartSorting = useAppSettingsStore((state) => state.smartSorting);
+
+  const [inbox, setInbox] = useState<StoredInbox | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [billing, setBilling] = useState<BillingStatus | null>(null);
+  const [pasted, setPasted] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [openHash, setOpenHash] = useState<string | null>(null);
+  const [formData, setFormData] = useState<EntryForm | null>(null);
+  const [busyHash, setBusyHash] = useState<string | null>(null);
+  const [keepingAll, setKeepingAll] = useState(false);
+
+  const inboxRef = useRef<StoredInbox | null>(null);
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
+  /** Sent but not seen to finish; kept on disk with the inbox. */
+  const unconfirmed = useRef<UnconfirmedSave[]>([]);
+  const saving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    []
+  );
+
+  const show = useCallback((next: StoredInbox) => {
+    inboxRef.current = next;
+    if (mounted.current) setInbox(next);
+  }, []);
+
+  const persist = useCallback(async () => {
+    const current = inboxRef.current;
+    if (!current) return false;
+    return saveInbox({ ...current, unconfirmed: unconfirmed.current });
+  }, []);
+
+  const commit = useCallback(
+    async (next: StoredInbox) => {
+      show(next);
+      return persist();
+    },
+    [persist, show]
+  );
+
+  const addText = useCallback(
+    async (text: string) => {
+      const current = inboxRef.current;
+      if (!current || !text.trim()) return;
+      const { inbox: next, summary } = addReadings(current, readPastedTexts(text));
+      await commit(next);
+      setNotice(describeAdded(summary, SKIP_LABELS));
+    },
+    [commit]
+  );
+
+  /**
+   * A bank text shared to Finnri (`lib/shared-text`) goes in exactly as if it
+   * had been pasted. Taken once the inbox is loaded, and again whenever the app
+   * comes back to the front with this screen open: a share while the inbox is
+   * showing reopens this same screen rather than a second one.
+   */
+  const takeShared = useCallback(() => {
+    if (!inboxRef.current) return;
+    const shared = takeSharedText();
+    if (shared) void addText(shared);
+  }, [addText]);
+
+  useEffect(() => {
+    if (!owner) return;
+    let alive = true;
+    void loadInbox(owner).then((stored) => {
+      if (!alive) return;
+      unconfirmed.current = stored.unconfirmed;
+      show(stored);
+      takeShared();
+    });
+    return () => {
+      alive = false;
+    };
+  }, [owner, show, takeShared]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') takeShared();
+    });
+    // In split screen Finnri never leaves the front, so the share's own link
+    // (`<package>://sms-inbox`) is the only sign that a text is waiting.
+    const links = Linking.addEventListener('url', ({ url }) => {
+      if (/:\/\/sms-inbox(?:[/?#]|$)/.test(url)) takeShared();
+    });
+    return () => {
+      subscription.remove();
+      links.remove();
+    };
+  }, [takeShared]);
+
+  // Reached signed out (a share after sign-out): the text is nobody's inbox's.
+  useEffect(() => {
+    if (!owner) dropSharedText();
+  }, [owner]);
+
+  useEffect(() => {
+    if (!token) return;
+    void fetchAccounts(token)
+      .then((list) => mounted.current && setAccounts(list))
+      .catch(() => undefined);
+    void fetchBillingStatus(token)
+      .then((status) => mounted.current && setBilling(status))
+      .catch(() => undefined);
+  }, [token]);
+
+  /* ---- Forms -------------------------------------------------------------- */
+
+  const baseForm = useCallback(
+    (item: InboxItem): EntryForm | null => {
+      if (item.form) return item.form;
+      const draft = draftFor(item);
+      if (!draft) return null;
+      return applyParsedDraftToForm(createBlankEntryForm(), draft, {
+        fallbackText: '',
+        smartSorting,
+        splitDraft: resolveSplitDraft(draft, [], []),
+        hintedAccount: accountForParsedDraft(draft, accountsRef.current),
+      });
+    },
+    [smartSorting]
+  );
+
+  /**
+   * The person's own habit for this merchant wins over the rules' guess. Asked
+   * only when they open or keep a row, and only the merchant's name is sent.
+   */
+  const withMerchantHabit = useCallback(
+    async (item: InboxItem, form: EntryForm): Promise<EntryForm> => {
+      if (item.form || !smartSorting || !token || !form.merchant.trim() || form.type !== 'Expense')
+        return form;
+      const suggestions = await fetchMerchantSuggestions(token, form.merchant, 3).catch(() => []);
+      const match = suggestions.find((suggestion) => sameName(suggestion.merchant, form.merchant));
+      return match
+        ? { ...form, merchant: match.merchant, category: match.category || form.category }
+        : form;
+    },
+    [smartSorting, token]
+  );
+
+  const requestFor = useCallback(
+    (item: InboxItem, form: EntryForm): TraySaveRequest => ({
+      key: item.hash,
+      rowKeys: [item.hash],
+      form,
+      account: resolveAccountForEntry(accountsRef.current, form),
+      source: item.aiDraft ? 'text' : 'manual',
+      // Never the text: only the fields the person kept leave the phone.
+      sourceText: '',
+      aiRequestId: item.aiDraft?.ai_request_id ?? null,
+      refund: null,
+    }),
+    []
+  );
+
+  const onSaved = useCallback(
+    (sent: UnconfirmedSave) => {
+      const current = inboxRef.current;
+      if (current) show(settleItems(current, sent.rowKeys, 'kept'));
+    },
+    [show]
+  );
+
+  const send = useCallback(
+    async (request: TraySaveRequest, askAboutDuplicate: boolean) => {
+      if (!token) throw new Error('Please sign in again before saving.');
+      await sendTraySave({
+        token,
+        batchId: inboxBatchId(inboxRef.current),
+        request,
+        unconfirmed,
+        persist,
+        onSaved,
+        confirmDuplicate: askAboutDuplicate
+          ? (match) => dialog.confirm(describeLikelyDuplicate(match))
+          : undefined,
+      });
+    },
+    [dialog, onSaved, persist, token]
+  );
+
+  const finishFirst = useCallback(
+    (planned: TraySaveRequest[]) =>
+      finishBeforeSaving({
+        planned,
+        dialog,
+        token,
+        batchId: inboxBatchId(inboxRef.current),
+        unconfirmed,
+        persist,
+        onSaved,
+      }),
+    [dialog, onSaved, persist, token]
+  );
+
+  const openItem = useCallback(
+    async (item: InboxItem) => {
+      const form = baseForm(item);
+      if (!form) return;
+      setBusyHash(item.hash);
+      const ready = await withMerchantHabit(item, form);
+      if (!mounted.current) return;
+      setBusyHash(null);
+      setFormData(ready);
+      setOpenHash(item.hash);
+    },
+    [baseForm, withMerchantHabit]
+  );
+
+  const closeForm = useCallback(() => {
+    setOpenHash(null);
+    setFormData(null);
+  }, []);
+
+  const keepDraft = useCallback(
+    (data: EntryForm) => {
+      const current = inboxRef.current;
+      if (!current || !openHash) return;
+      void commit(
+        updateItem(current, openHash, (item) => ({ ...item, form: data, duplicate: null }))
+      );
+    },
+    [commit, openHash]
+  );
+
+  const saveFromForm = useCallback(
+    async (data: EntryForm) => {
+      if (saving.current) throw new Error('Finnri is still saving. Try again in a moment.');
+      const item = inboxRef.current?.items.find((candidate) => candidate.hash === openHash);
+      if (!item) return;
+      const request = requestFor(item, data);
+      saving.current = true;
+      try {
+        const first = await finishFirst([request]);
+        if (first === 'declined') throw new DuplicateSaveCancelled();
+        if (first === 'clear') await send(request, true);
+        closeForm();
+        haptics.saved();
+        notifyTransactionsChanged();
+      } finally {
+        saving.current = false;
+      }
+    },
+    [closeForm, finishFirst, openHash, requestFor, send]
+  );
+
+  /* ---- Row actions -------------------------------------------------------- */
+
+  const mayBeSaved = (hash: string) =>
+    unconfirmed.current.some((sent) => sent.rowKeys.includes(hash));
+
+  const ignore = useCallback(
+    async (item: InboxItem) => {
+      const current = inboxRef.current;
+      // Keep all may be about to save this row: ignoring it now would still save it.
+      if (!current || saving.current) return;
+      if (mayBeSaved(item.hash)) {
+        await dialog.alert({
+          title: 'This one may be saved',
+          message:
+            "Finnri couldn't tell whether it was saved. Open it and save it again to settle it.",
+          tone: 'warning',
+        });
+        return;
+      }
+      haptics.select();
+      await commit(settleItems(current, [item.hash], 'ignored'));
+    },
+    [commit, dialog]
+  );
+
+  const textPrice = captureCreditsFor(billing, 'text');
+
+  const readWithAi = useCallback(
+    async (item: InboxItem) => {
+      if (!token) return;
+      const go = await dialog.confirm({
+        title: 'Read this text with AI?',
+        message: `Finnri's rules couldn't read it. This sends this one text to Finnri's AI reader and uses ${textPrice} credits. Nothing is saved until you keep it.`,
+        confirmLabel: `Read · ${textPrice} credits`,
+        cancelLabel: 'Not now',
+        tone: 'info',
+        iconName: 'creation',
+      });
+      if (!go) return;
+      setBusyHash(item.hash);
+      try {
+        const result = await parseEntryDraft({ token, hintText: item.text });
+        if (isParseAnswer(result) || isParseBatch(result) || result.amount == null) {
+          throw new Error("That text doesn't read as one payment.");
+        }
+        const current = inboxRef.current;
+        if (!current) return;
+        const next = updateItem(current, item.hash, (row) => ({ ...row, aiDraft: result }));
+        await commit(next);
+        const updated = next.items.find((row) => row.hash === item.hash);
+        if (updated) await openItem(updated);
+      } catch (error) {
+        const failure =
+          error instanceof Error && !('code' in error) ? null : describeParseFailure(error);
+        await dialog.alert({
+          title: failure?.title ?? "Couldn't read it",
+          message:
+            failure?.message ?? (error instanceof Error ? error.message : 'Try again in a moment.'),
+          tone: 'error',
+        });
+      } finally {
+        if (mounted.current) setBusyHash(null);
+      }
+    },
+    [commit, dialog, openItem, textPrice, token]
+  );
+
+  const keepAll = useCallback(async () => {
+    const current = inboxRef.current;
+    if (!current || !token || saving.current) return;
+    const rows = current.items.filter(keepableInBulk);
+    if (rows.length === 0) return;
+    const go = await dialog.confirm({
+      title: `Keep ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}?`,
+      message:
+        'Each is saved with the details shown. Any that look already logged stay here for you to check.',
+      confirmLabel: 'Keep all',
+      cancelLabel: 'Go back',
+      tone: 'info',
+    });
+    if (!go) return;
+    saving.current = true;
+    setKeepingAll(true);
+    let kept = 0;
+    let lookAlikes = 0;
+    const failures: string[] = [];
+    try {
+      const planned: { item: InboxItem; request: TraySaveRequest }[] = [];
+      for (const item of rows) {
+        const form = baseForm(item);
+        if (form)
+          planned.push({ item, request: requestFor(item, await withMerchantHabit(item, form)) });
+      }
+      const first = await finishFirst(planned.map(({ request }) => request));
+      if (first === 'declined') return;
+      for (const { item, request } of planned) {
+        if (!mounted.current) break;
+        const stillHere = () => inboxRef.current?.items.some((row) => row.hash === item.hash);
+        if (!stillHere()) continue;
+        if (!mayBeSaved(item.hash)) {
+          const match = await findLikelyDuplicate(
+            token,
+            request.form,
+            request.account?.id ?? null
+          ).catch(() => null);
+          if (match) {
+            lookAlikes += 1;
+            const label = `Looks like "${match.name}" ${formatMoney(Math.abs(match.amount), { sign: 'never' })}${match.dateLabel ? ` on ${match.dateLabel}` : ''}, already logged`;
+            const latest = inboxRef.current;
+            if (latest)
+              await commit(
+                updateItem(latest, item.hash, (row) => ({
+                  ...row,
+                  form: request.form,
+                  duplicate: label,
+                }))
+              );
+            continue;
+          }
+        }
+        // Checked again after the look-alike wait, right before sending.
+        if (!stillHere()) continue;
+        try {
+          await send(request, false);
+          kept += 1;
+        } catch (error) {
+          failures.push(error instanceof Error ? error.message : "Couldn't save.");
+        }
+      }
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : "Couldn't save.");
+    } finally {
+      saving.current = false;
+      if (mounted.current) setKeepingAll(false);
+    }
+    if (kept > 0) {
+      haptics.saved();
+      notifyTransactionsChanged();
+    }
+    const parts = [
+      kept > 0 ? `Kept ${kept}` : null,
+      lookAlikes > 0
+        ? `${lookAlikes} look already logged: check ${lookAlikes === 1 ? 'it' : 'them'} below`
+        : null,
+    ].filter(Boolean);
+    setNotice(parts.length > 0 ? parts.join(' · ') : null);
+    if (failures.length > 0) {
+      await dialog.alert({
+        title: "Some weren't saved",
+        message: `${failures.length} couldn't be saved and ${failures.length === 1 ? 'is' : 'are'} still here. ${failures[0]}`,
+        tone: 'error',
+      });
+    }
+  }, [baseForm, commit, dialog, finishFirst, requestFor, send, token, withMerchantHabit]);
+
+  const clearAll = useCallback(async () => {
+    if (!owner) return;
+    if (unconfirmed.current.length > 0) {
+      await dialog.alert({
+        title: 'A save is unfinished',
+        message: 'Open the row marked "may be saved" and save it again first.',
+        tone: 'warning',
+      });
+      return;
+    }
+    const go = await dialog.confirm({
+      title: 'Clear the inbox?',
+      message:
+        'Deletes every bank text from this phone, and Finnri forgets which ones you kept or ignored. Saved entries stay.',
+      confirmLabel: 'Clear',
+      cancelLabel: 'Keep them',
+      destructive: true,
+    });
+    if (!go) return;
+    const cleared = await clearInbox(owner);
+    unconfirmed.current = [];
+    show(cleared);
+    setNotice(null);
+  }, [dialog, owner, show]);
+
+  /* ---- Layout ------------------------------------------------------------- */
+
+  const items = inbox?.items ?? [];
+  const readable = items.filter(keepableInBulk).length;
+  const openRow = items.find((item) => item.hash === openHash) ?? null;
+
+  if (!owner) {
+    return (
+      <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
+        <TrayHeader title="Bank texts" onClose={() => router.back()} />
+        <ThemedText variant="body" style={styles.pad}>
+          Sign in to review bank texts.
+        </ThemedText>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]} edges={['top']}>
+      <TrayHeader
+        title="Bank texts"
+        chip={items.length > 0 ? `${items.length} to review` : null}
+        onClose={() => router.back()}
+      />
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={{ paddingBottom: bottomInset + 96 }}
+        keyboardShouldPersistTaps="handled">
+        <View style={[styles.privacy, { backgroundColor: colors.secondary }]}>
+          <MaterialCommunityIcons name="cellphone-lock" size={18} color={colors.text} />
+          <ThemedText variant="caption" style={styles.flex}>
+            Read on your phone, free. The texts never leave it, and nothing is saved until you keep
+            it.
+          </ThemedText>
+        </View>
+
+        <View
+          style={[styles.pasteCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <ThemedText variant="bodyStrong">Paste bank texts</ThemedText>
+          <ThemedText variant="caption" style={{ color: colors.muted }}>
+            Copy alerts from your messages app and paste them here. Several at once is fine.
+            {Platform.OS === 'android'
+              ? ' Or long-press an alert there, tap Share and pick Finnri.'
+              : ''}
+          </ThemedText>
+          <TextInput
+            value={pasted}
+            onChangeText={setPasted}
+            multiline
+            placeholder="e.g. Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 10/12/26"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Bank texts"
+            style={[styles.input, { color: colors.text, borderColor: colors.border }]}
+          />
+          <Button
+            label="Read texts"
+            icon="text-search"
+            height={44}
+            disabled={!pasted.trim()}
+            onPress={() => {
+              const text = pasted;
+              setPasted('');
+              void addText(text);
+            }}
+          />
+          {notice ? (
+            <ThemedText variant="caption" accessibilityLiveRegion="polite">
+              {notice}
+            </ThemedText>
+          ) : null}
+        </View>
+
+        {items.length > 0 ? (
+          <View
+            style={[trayStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {items.map((item, index) => (
+              <InboxRow
+                key={item.hash}
+                index={index}
+                item={item}
+                form={item.form ?? null}
+                busy={busyHash === item.hash}
+                locked={keepingAll}
+                maybeSaved={mayBeSaved(item.hash)}
+                textPrice={textPrice}
+                onOpen={() => void openItem(item)}
+                onIgnore={() => void ignore(item)}
+                onReadWithAi={() => void readWithAi(item)}
+              />
+            ))}
+          </View>
+        ) : inbox ? (
+          <ThemedText variant="caption" style={[styles.pad, { color: colors.muted }]}>
+            Nothing to review. Paste a bank text to start.
+          </ThemedText>
+        ) : null}
+
+        {items.length > 0 ? (
+          <PressableView
+            accessibilityRole="button"
+            onPress={() => void clearAll()}
+            style={styles.clear}
+            pressedStyle={styles.pressed}>
+            <ThemedText variant="caption" style={[styles.link, { color: colors.muted }]}>
+              Clear the inbox from this phone
+            </ThemedText>
+          </PressableView>
+        ) : null}
+      </ScrollView>
+
+      {readable > 0 ? (
+        <View
+          style={[
+            styles.footer,
+            {
+              paddingBottom: bottomInset,
+              borderTopColor: colors.border,
+              backgroundColor: colors.background,
+            },
+          ]}>
+          <Button
+            label={keepingAll ? 'Keeping…' : `Keep all ${readable}`}
+            icon="check-all"
+            loading={keepingAll}
+            onPress={() => void keepAll()}
+          />
+        </View>
+      ) : null}
+
+      <TransactionFormModal
+        visible={!!openRow && !!formData}
+        onClose={closeForm}
+        initialData={formData ?? undefined}
+        onSave={saveFromForm}
+        onDraftChange={keepDraft}
+        keepDraftLabel="Back to the inbox"
+        mode="manual"
+        heading={
+          openRow?.reading?.direction === 'credit' ? 'Check this money in' : 'Check this payment'
+        }
+        accounts={accounts}
+        authToken={token}
+      />
+    </SafeAreaView>
+  );
+}
+
+function InboxRow({
+  index,
+  item,
+  form,
+  busy,
+  locked,
+  maybeSaved,
+  textPrice,
+  onOpen,
+  onIgnore,
+  onReadWithAi,
+}: {
+  index: number;
+  item: InboxItem;
+  form: EntryForm | null;
+  busy: boolean;
+  /** Keep all is running: no row can be opened or ignored until it ends. */
+  locked: boolean;
+  maybeSaved: boolean;
+  textPrice: number;
+  onOpen: () => void;
+  onIgnore: () => void;
+  onReadWithAi: () => void;
+}) {
+  const { colors } = useThemeTokens();
+  const draft = draftFor(item);
+
+  if (!draft) {
+    return (
+      <TrayRowShell index={index} canDrop={!busy && !locked} onRemove={onIgnore} attention>
+        <View style={styles.rowBody}>
+          <ThemedText variant="bodyStrong">{"Couldn't read this one"}</ThemedText>
+          <ThemedText variant="caption" numberOfLines={3} style={{ color: colors.muted }}>
+            {item.text}
+          </ThemedText>
+          <View style={styles.actions}>
+            <Button
+              label={`Read with AI · ${textPrice} credits`}
+              variant="outline"
+              icon="creation"
+              height={36}
+              loading={busy}
+              disabled={locked}
+              onPress={onReadWithAi}
+            />
+            <Button
+              label="Ignore"
+              variant="outline"
+              height={36}
+              disabled={busy || locked}
+              onPress={onIgnore}
+            />
+          </View>
+        </View>
+      </TrayRowShell>
+    );
+  }
+
+  const income = (form?.type ?? (draft.type === 'income' ? 'Income' : 'Expense')) === 'Income';
+  const amount = Number((form?.amount ?? String(draft.amount ?? '')).replace(/,/g, '')) || 0;
+  const title = form?.title || draft.title || 'Payment';
+  const dateLabel =
+    form?.date ?? (draft.date ? formatDateLabel(parseDateLabel(draft.date) ?? new Date()) : null);
+  const paidWith = form?.account || draft.account_hint || draft.mode;
+  const detail = [dateLabel ?? 'No date in the text', paidWith].filter(Boolean).join(' · ');
+
+  return (
+    <TrayRowShell
+      index={index}
+      canDrop={!busy && !locked && !maybeSaved}
+      onRemove={onIgnore}
+      attention={!!item.duplicate}>
+      <View style={styles.rowBody}>
+        <PressableView
+          accessibilityRole="button"
+          accessibilityLabel={`${title}, ${formatMoney(amount, { sign: 'never' })}. Open to check and keep.`}
+          onPress={onOpen}
+          style={styles.rowTop}
+          pressedStyle={styles.pressed}>
+          <View style={styles.flex}>
+            <ThemedText variant="bodyStrong" numberOfLines={1}>
+              {title}
+            </ThemedText>
+            <ThemedText variant="caption" numberOfLines={1} style={{ color: colors.muted }}>
+              {detail}
+            </ThemedText>
+          </View>
+          <ThemedText
+            variant="bodyStrong"
+            style={[trayStyles.amount, income ? { color: colors.positive } : null]}>
+            {`${income ? '+' : '−'}${formatMoney(amount, { sign: 'never' })}`}
+          </ThemedText>
+        </PressableView>
+        {item.duplicate ? (
+          <ThemedText variant="caption" style={{ color: colors.text }}>
+            {item.duplicate}
+          </ThemedText>
+        ) : null}
+        {needsDate(item) && !item.duplicate ? (
+          <ThemedText variant="caption" style={{ color: colors.muted }}>
+            The text has no date: open it to set one.
+          </ThemedText>
+        ) : null}
+        {maybeSaved ? (
+          <ThemedText variant="caption">
+            May be saved already: open it and save to settle it.
+          </ThemedText>
+        ) : null}
+        <View style={styles.actions}>
+          <Button
+            label="Keep"
+            icon="check"
+            height={36}
+            loading={busy}
+            disabled={locked}
+            onPress={onOpen}
+          />
+          <Button
+            label="Ignore"
+            variant="outline"
+            height={36}
+            disabled={busy || locked || maybeSaved}
+            onPress={onIgnore}
+          />
+        </View>
+      </View>
+    </TrayRowShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
+  pad: { marginHorizontal: 20, marginTop: 16 },
+  privacy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: 14,
+  },
+  pasteCard: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 10,
+  },
+  input: {
+    minHeight: 96,
+    maxHeight: 200,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    textAlignVertical: 'top',
+    fontSize: 15,
+  },
+  rowBody: { flex: 1, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  clear: { alignSelf: 'center', padding: 12, marginTop: 8 },
+  link: { textDecorationLine: 'underline' },
+  footer: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1 },
+  pressed: { opacity: 0.7 },
+});

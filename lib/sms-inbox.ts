@@ -1,0 +1,223 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import type { EntryForm } from '@/components/transactions/TransactionFormModal';
+import type { ParseDraft } from '@/lib/parse';
+import type { SmsReading, SmsSkipReason, SmsTransaction } from '@/lib/sms-parse';
+import type { UnconfirmedSave } from '@/lib/tray-save';
+
+/**
+ * The bank-text inbox (B7 route C), kept on the phone only.
+ *
+ * Each person has their own inbox under their own key, so a second account on
+ * the phone never sees the first one's texts. The texts stay here; only what a
+ * person keeps leaves the phone, as an ordinary entry without the text
+ * (`docs/sms-inbox/PLAN_2026-12-10.md` §5).
+ *
+ * Kept and ignored texts are remembered by their hash for a while, so pasting
+ * or sharing the same alert again doesn't bring it back.
+ */
+
+export type InboxItem = {
+  /** `smsHash` of the text; also the save's row key. */
+  hash: string;
+  text: string;
+  addedAt: number;
+  /** What the rules read, or null when they couldn't read it. */
+  reading: SmsTransaction | null;
+  /** A paid AI read the person asked for, kept so it is never charged twice. */
+  aiDraft?: ParseDraft | null;
+  /** The form as the person last left it. */
+  form?: EntryForm | null;
+  /** A saved entry like this one, found before "Keep all". */
+  duplicate?: string | null;
+};
+
+export type InboxDone = { at: number; how: 'kept' | 'ignored' };
+
+export type StoredInbox = {
+  owner: string;
+  items: InboxItem[];
+  done: Record<string, InboxDone>;
+  /** Saves sent and not seen to finish; see `lib/tray-save.ts`. */
+  unconfirmed: UnconfirmedSave[];
+  /**
+   * Bumped by every clear. Save keys include it (`inboxBatchId`), so a text
+   * kept again after a clear is a new save, not the first one replayed: the
+   * server would otherwise answer with the old entry (or none, if it was
+   * deleted) and the row would vanish with nothing saved.
+   */
+  generation?: number;
+};
+
+/** The idempotency prefix for this inbox's saves; the row's hash completes the key. */
+export const inboxBatchId = (inbox: Pick<StoredInbox, 'generation'> | null) =>
+  inbox?.generation ? `smsinbox-g${inbox.generation}` : 'smsinbox';
+
+/** More waiting than this and the inbox asks for a review first. */
+export const MAX_INBOX_ITEMS = 200;
+/** How long a kept or ignored text is remembered. */
+const REMEMBER_DONE_MS = 180 * 24 * 60 * 60 * 1000;
+
+const storageKey = (owner: string) => `finnri.smsInbox.v1.${owner}`;
+
+export const emptyInbox = (owner: string): StoredInbox => ({
+  owner,
+  items: [],
+  done: {},
+  unconfirmed: [],
+});
+
+/* ---- Changes, for Home's count ------------------------------------------- */
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+export const subscribeSmsInbox = (listener: Listener) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+const notify = () => listeners.forEach((listener) => listener());
+
+/* ---- Disk ----------------------------------------------------------------- */
+
+export const loadInbox = async (owner: string, now = Date.now()): Promise<StoredInbox> => {
+  try {
+    const raw = await AsyncStorage.getItem(storageKey(owner));
+    if (!raw) return emptyInbox(owner);
+    const stored = JSON.parse(raw) as StoredInbox;
+    if (stored?.owner !== owner || !Array.isArray(stored.items)) return emptyInbox(owner);
+    const done = Object.fromEntries(
+      Object.entries(stored.done ?? {}).filter(([, value]) => now - value.at < REMEMBER_DONE_MS)
+    );
+    return {
+      owner,
+      items: stored.items,
+      done,
+      unconfirmed: stored.unconfirmed ?? [],
+      generation: Number.isInteger(stored.generation) ? stored.generation : 0,
+    };
+  } catch {
+    return emptyInbox(owner);
+  }
+};
+
+/** False when the phone couldn't write it. */
+export const saveInbox = async (inbox: StoredInbox) => {
+  try {
+    await AsyncStorage.setItem(storageKey(inbox.owner), JSON.stringify(inbox));
+    notify();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Deletes every text and memory of them for this person. Only the next
+ * generation number is kept (no text, no hash), so later saves get new keys.
+ * Returns the cleared inbox.
+ */
+export const clearInbox = async (owner: string): Promise<StoredInbox> => {
+  const previous = await loadInbox(owner);
+  const cleared = { ...emptyInbox(owner), generation: (previous.generation ?? 0) + 1 };
+  try {
+    await AsyncStorage.setItem(storageKey(owner), JSON.stringify(cleared));
+  } catch {
+    // Nothing else depends on it.
+  }
+  notify();
+  return cleared;
+};
+
+export const countWaiting = async (owner: string) => (await loadInbox(owner)).items.length;
+
+/* ---- Adding and settling (pure) ------------------------------------------ */
+
+export type AddSummary = {
+  added: number;
+  /** Already waiting, kept or ignored. */
+  already: number;
+  unreadable: number;
+  skipped: Partial<Record<SmsSkipReason, number>>;
+  /** Left out because the inbox is full. */
+  overflow: number;
+};
+
+export const addReadings = (
+  inbox: StoredInbox,
+  readings: SmsReading[],
+  now = Date.now()
+): { inbox: StoredInbox; summary: AddSummary } => {
+  const summary: AddSummary = { added: 0, already: 0, unreadable: 0, skipped: {}, overflow: 0 };
+  const items = [...inbox.items];
+  const known = new Set(items.map((item) => item.hash));
+  for (const reading of readings) {
+    if (reading.kind === 'skipped') {
+      summary.skipped[reading.reason] = (summary.skipped[reading.reason] ?? 0) + 1;
+      continue;
+    }
+    if (known.has(reading.hash) || inbox.done[reading.hash]) {
+      summary.already += 1;
+      continue;
+    }
+    if (items.length >= MAX_INBOX_ITEMS) {
+      summary.overflow += 1;
+      continue;
+    }
+    known.add(reading.hash);
+    items.push({
+      hash: reading.hash,
+      text: reading.text,
+      addedAt: now,
+      reading: reading.kind === 'transaction' ? reading : null,
+    });
+    if (reading.kind === 'unreadable') summary.unreadable += 1;
+    else summary.added += 1;
+  }
+  return { inbox: { ...inbox, items: sortInbox(items) }, summary };
+};
+
+const itemDate = (item: InboxItem) => item.reading?.date ?? '';
+
+/** Newest payment first; texts without a date keep the order they came in. */
+export const sortInbox = (items: InboxItem[]) =>
+  [...items].sort((a, b) => itemDate(b).localeCompare(itemDate(a)) || a.addedAt - b.addedAt);
+
+export const settleItems = (
+  inbox: StoredInbox,
+  hashes: string[],
+  how: InboxDone['how'],
+  now = Date.now()
+): StoredInbox => {
+  const leaving = new Set(hashes);
+  const done = { ...inbox.done };
+  for (const hash of hashes) done[hash] = { at: now, how };
+  return { ...inbox, items: inbox.items.filter((item) => !leaving.has(item.hash)), done };
+};
+
+export const updateItem = (
+  inbox: StoredInbox,
+  hash: string,
+  change: (item: InboxItem) => InboxItem
+): StoredInbox => ({
+  ...inbox,
+  items: inbox.items.map((item) => (item.hash === hash ? change(item) : item)),
+});
+
+/** One line for what a paste did, e.g. "Added 2 to review · skipped 1 one-time code". */
+export const describeAdded = (summary: AddSummary, labels: Record<SmsSkipReason, string>) => {
+  const parts: string[] = [];
+  const toReview = summary.added + summary.unreadable;
+  if (toReview > 0) parts.push(`Added ${toReview} to review`);
+  if (summary.unreadable > 0) parts.push(`${summary.unreadable} couldn't be read`);
+  if (summary.already > 0) parts.push(`${summary.already} already here`);
+  const skipped = Object.entries(summary.skipped) as [SmsSkipReason, number][];
+  for (const [reason, count] of skipped) parts.push(`skipped ${count}: ${labels[reason]}`);
+  if (summary.overflow > 0)
+    parts.push(`${summary.overflow} left out: the inbox is full, review some first`);
+  if (parts.length === 0) return 'No bank texts found in that.';
+  // "Skipped 1: an offer" when nothing was added: the sentence starts capitalised.
+  const line = parts.join(' · ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+};
