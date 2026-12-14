@@ -34,6 +34,7 @@ import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
 import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
+import { startRecentsPrivacy } from '@/lib/recents-privacy';
 import {
   isNewPushTap,
   openAfterLaunch,
@@ -226,6 +227,9 @@ export default function RootLayout() {
     const backstop = setTimeout(hideNativeSplash, NATIVE_SPLASH_BACKSTOP_MS);
     return () => clearTimeout(backstop);
   }, [hideNativeSplash, isAppReady]);
+
+  // With an app lock on, Recents shows no picture of the app (SEC-9).
+  useEffect(() => startRecentsPrivacy(), []);
 
   useEffect(() => {
     const stopInstall = startInstallAnalytics();

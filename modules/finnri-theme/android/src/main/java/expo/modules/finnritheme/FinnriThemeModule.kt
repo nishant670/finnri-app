@@ -4,19 +4,25 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
  * Hands the app's mood to the native surfaces that cannot read it themselves:
  * the home-screen widget and the quick-capture sheet (`lib/native-theme.ts`).
- * It also hands a text shared to Finnri back to JS (`lib/shared-text.ts`).
+ * It also hands a text shared to Finnri back to JS (`lib/shared-text.ts`), and
+ * keeps the app's contents out of Recents (`lib/recents-privacy.ts`).
  *
  * Both live in the app's own package, copied in by `withFinnriAndroidCapture`,
  * so this module reaches them by name rather than by class. The preferences
  * file and key are read back in `FinnriPalette.kt`; keep the two in step.
  */
 class FinnriThemeModule : Module() {
+  // Written from JS, read on the UI thread.
+  @Volatile
+  private var hideInRecents = false
+
   override fun definition() = ModuleDefinition {
     Name("FinnriTheme")
 
@@ -50,6 +56,30 @@ class FinnriThemeModule : Module() {
         synchronized(prefs) { prefs.edit().clear().commit() }
       }
       Unit
+    }
+
+    // Someone with an app lock: no picture of the app in Recents. The setting
+    // belongs to the activity, so it is remembered here and set again whenever
+    // one comes to the front, a recreated one included.
+    Function("setHiddenInRecents") { hidden: Boolean ->
+      hideInRecents = hidden
+      applyRecentsPrivacy()
+    }
+
+    OnActivityEntersForeground {
+      applyRecentsPrivacy()
+    }
+  }
+
+  /**
+   * Android 13 and up; older phones have no such setting. Not FLAG_SECURE, which
+   * would also block the person's own screenshots and screen sharing.
+   */
+  private fun applyRecentsPrivacy() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      activity.setRecentsScreenshotEnabled(!hideInRecents)
     }
   }
 
