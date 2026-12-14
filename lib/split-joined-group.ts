@@ -1,3 +1,5 @@
+import type { SplitGroup } from '@/lib/splits';
+
 /**
  * Landing in the group an invite was for.
  *
@@ -19,4 +21,21 @@ export function readJoinedGroupParam(raw: string | string[] | undefined): number
   if (!value || !/^\d+$/.test(value)) return null;
   const id = Number(value);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Whether the viewer is already in this group, its owner included, going by
+ * their own list of groups.
+ *
+ * Being listed is not enough: somebody the owner took off the roster keeps
+ * reading the group, so it stays in their list, and a fresh invite is how they
+ * get back in. Only a group that names the viewer among its people counts.
+ */
+export function isInSplitGroup(groups: SplitGroup[], groupId: number): boolean {
+  const group = groups.find((candidate) => candidate.id === groupId);
+  if (!group) return false;
+  return (
+    group.viewer_role === 'owner' ||
+    (group.viewer_members ?? []).some((member) => member.is_viewer)
+  );
 }
