@@ -145,6 +145,21 @@ const markAttention = (idempotencyKey: string, message: string) =>
   );
 
 /**
+ * Keys whose first send is still on its way from Home. They are on disk as
+ * `waiting`, but a flush leaves them alone: that save will say itself whether
+ * it got an answer, and a refused one may be corrected and sent again under
+ * the same key.
+ */
+const firstSends = new Set<string>();
+
+/**
+ * The saves that really wait on this phone, oldest first: what `listQueued`
+ * has, without one whose first send is still on its way.
+ */
+export const listSettledQueued = async (owner: string) =>
+  (await listQueued(owner)).filter((item) => !firstSends.has(item.idempotencyKey));
+
+/**
  * Runs one save, writing it down just before it goes out when `owner` is set
  * (the save may wait on the phone). `kept` means it got no answer and now
  * waits; an answer of any kind (saved or refused) leaves nothing waiting.
@@ -157,6 +172,7 @@ export const saveOrKeepOnPhone = async <T>(
   let recorded = false;
   const beforeCreate = owner
     ? async (payload: EntryMutationPayload) => {
+        firstSends.add(idempotencyKey);
         await recordBeforeSend(owner, idempotencyKey, payload);
         recorded = true;
       }
@@ -172,6 +188,8 @@ export const saveOrKeepOnPhone = async <T>(
       throw error;
     }
     return { kept: true };
+  } finally {
+    firstSends.delete(idempotencyKey);
   }
 };
 
@@ -181,26 +199,41 @@ export type FlushResult = {
   dropped: number;
   /** Refused, kept for the person to look at. */
   attention: number;
-  /** Stopped early: no connection, signed out, or the server busy. */
+  /** Stopped early: no connection, signed out or switched account, or the server busy. */
   stopped: boolean;
 };
 
-let flushing: Promise<FlushResult> | null = null;
+let flushing: { token: string; owner: string; run: Promise<FlushResult> } | null = null;
 
 /**
- * Sends this person's waiting saves, oldest first, one at a time. A second
- * call while one runs gets the same run.
+ * Sends this person's waiting saves, oldest first, one at a time. Only one
+ * flush runs at once: a second call for the same session gets the same run,
+ * and one for another session (an account switch mid-flush) waits its turn.
+ *
+ * `stillSignedIn` is asked before each send; once it says no, the rest stay
+ * on the phone for that person's next session.
  */
 export const flushQueued = (
   token: string,
   owner: string,
-  send: typeof createEntry = createEntry
+  send: typeof createEntry = createEntry,
+  stillSignedIn: () => boolean = () => true
 ): Promise<FlushResult> => {
-  if (flushing) return flushing;
-  flushing = (async () => {
+  if (flushing && flushing.token === token && flushing.owner === owner) return flushing.run;
+  const before = flushing?.run;
+  const run = (async () => {
+    await before?.catch(() => undefined);
     const result: FlushResult = { saved: [], dropped: 0, attention: 0, stopped: false };
-    for (const item of await listQueued(owner)) {
-      if (item.state !== 'waiting') continue;
+    for (const { idempotencyKey } of await listQueued(owner)) {
+      // Read again: it may have been discarded while the ones before it went.
+      const item = (await listSettledQueued(owner)).find(
+        (queued) => queued.idempotencyKey === idempotencyKey
+      );
+      if (item?.state !== 'waiting') continue;
+      if (!stillSignedIn()) {
+        result.stopped = true;
+        break;
+      }
       try {
         result.saved.push(await send(token, item.payload, item.idempotencyKey));
         await forgetQueued(item.idempotencyKey);
@@ -234,9 +267,10 @@ export const flushQueued = (
     }
     return result;
   })().finally(() => {
-    flushing = null;
+    if (flushing?.run === run) flushing = null;
   });
-  return flushing;
+  flushing = { token, owner, run };
+  return run;
 };
 
 export type DiscardResult =
