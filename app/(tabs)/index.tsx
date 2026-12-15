@@ -49,6 +49,7 @@ import { PushPermissionCard } from '@/components/notifications/PushPermissionCar
 import { PlansOfferSheet } from '@/components/billing/PlansOfferSheet';
 import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
+import { useOnAppUnlocked } from '@/hooks/use-relock-gate';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { useWidgetHandoff } from '@/hooks/use-widget-handoff';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
@@ -797,6 +798,15 @@ export default function HomeScreen() {
   });
   const checkForWhatsNew = whatsNew.check;
   whatsNewShowingRef.current = whatsNew.release !== null;
+
+  // Both stand aside while the re-lock is up (SEC-9): passing it is when they
+  // get their turn, as a return to the app would have given them.
+  useOnAppUnlocked(
+    useCallback(() => {
+      void checkForGift();
+      void checkForWhatsNew();
+    }, [checkForGift, checkForWhatsNew])
+  );
 
   // The focus effect below has already run by the time the splash goes, and a
   // launch that stays on Home doesn't focus it again.

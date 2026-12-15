@@ -32,6 +32,7 @@ import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
 import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
+import { unlockApp } from '@/lib/app-relock';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
 import { startRecentsPrivacy } from '@/lib/recents-privacy';
@@ -148,7 +149,14 @@ export default function RootLayout() {
   // "settled" from the last launch, hence the reset. Push taps and incoming
   // links are held on the same terms (`lib/push-tap`, `app/+native-intent.ts`):
   // nothing opens over the splash or the PIN screen.
+  //
+  // A re-lock left up by the last mount goes too (Try again after a root
+  // crash keeps the module's state): this launch routes to the PIN screen
+  // itself, behind the splash, and two PIN screens asked for it twice. Safe
+  // because nothing is shown before that routing but the splash, and a
+  // signed-in person with a lock always gets `/lock` (`resolveInitialRoute`).
   useEffect(() => {
+    unlockApp();
     beginLaunch();
     markAppLaunching();
   }, []);

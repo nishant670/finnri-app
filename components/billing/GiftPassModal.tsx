@@ -12,6 +12,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
 import { PressableView } from '@/components/ui/PressableView';
 import { useMotion } from '@/hooks/use-motion';
+import { useOpenAfterUnlock } from '@/hooks/use-relock-gate';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { categoryTile } from '@/lib/categories';
 import { GIFT_PASS_NOTIFICATION_TYPE } from '@/lib/gift-pass';
@@ -44,7 +45,9 @@ const SPARKLES = [
  * and one way through to the pass itself. Under reduced motion it simply
  * appears.
  */
-export function GiftPassModal({ visible, title, body, onSeePass, onClose }: GiftPassModalProps) {
+export function GiftPassModal({ visible: requested, title, body, onSeePass, onClose }: GiftPassModalProps) {
+  // Never over the re-lock's PIN screen; it opens once that is passed.
+  const visible = useOpenAfterUnlock(requested);
   const theme = useThemeTokens();
   const colors = theme.colors;
   const motion = useMotion();
