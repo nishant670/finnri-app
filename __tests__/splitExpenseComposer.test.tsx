@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import {
   AddExpenseModal,
+  SplitChoiceScreen,
   type ExpenseFlowScreen,
 } from '@/components/split/expense/AddExpenseModal';
 import type { EntryForm } from '@/components/transactions/TransactionFormModal';
@@ -146,6 +147,8 @@ it('keeps friend-paid expenses out of personal accounts and validates shared fie
   const onSave = jest.fn().mockResolvedValue(undefined);
   const ui = await render(<Composer onSave={onSave} personalPayment={false} />);
   expect(ui.queryByTestId('entry-account-picker')).toBeNull();
+  // Their payment, so the row asks how they paid rather than offering the user's accounts.
+  expect(await ui.findByLabelText('They paid UPI')).toBeTruthy();
   if (!ui.queryByTestId('entry-tag-picker')) {
     await fireEvent.press(await ui.findByTestId('entry-more-details'));
   }
@@ -176,4 +179,28 @@ it('changes payment mode through the shared picker instead of forcing Cash', asy
   await fireEvent.press(await ui.findByTestId('entry-save-button'));
   await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
   expect(onSave.mock.calls[0][0]).toMatchObject({ mode: 'Bank Account', accountId: null });
+});
+
+it('asks who paid before what it was paid with', async () => {
+  const ui = await render(<Composer onSave={jest.fn()} isEdit={false} />);
+  const order = ui.toJSON() ? JSON.stringify(ui.toJSON()) : '';
+  expect(order.indexOf('Change split.')).toBeGreaterThan(-1);
+  expect(order.indexOf('Change split.')).toBeLessThan(order.indexOf('Paid with'));
+});
+
+it('offers only your own payment in a group nobody else has joined', async () => {
+  const onSelectPayer = jest.fn();
+  const ui = await render(
+    <SplitChoiceScreen
+      people={[{ key: 'me', label: 'You', subtitle: '' }]}
+      selection={{ selfKey: 'me', payerKey: 'me', fullAmount: false, participantKeys: ['me'], tab: 'equally', weights: {} }}
+      onBack={jest.fn()}
+      onSelectPayer={onSelectPayer}
+      onMoreOptions={jest.fn()}
+    />
+  );
+  expect(await ui.findByText('You paid. Split equally with everyone who joins.')).toBeTruthy();
+  expect(ui.queryByText('You are owed the full amount.')).toBeNull();
+  expect(ui.queryByText(/paid, split equally/)).toBeNull();
+  expect(ui.queryByText('More options')).toBeNull();
 });

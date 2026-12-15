@@ -441,3 +441,43 @@ export const describeGroupDefaultSplit = (
 };
 
 export type { SplitGroupKind as GroupKind };
+
+/**
+ * The friends an expense's split screen can name. With no group, any friend.
+ * Inside a group, its roster and nobody else, even when that is nobody:
+ * falling back to every friend put people from other groups on the split
+ * screen of a group nobody had joined, the first of them offered as the payer.
+ */
+export function composerFriendOptions<Friend extends { id: number }>(
+  group: SplitGroup | null | undefined,
+  friends: Friend[],
+  friendById: { get: (friendId: number) => Friend | undefined }
+): Friend[] {
+  if (!group) return friends;
+  return (groupComposerMembers(group) ?? [])
+    .map((member) => friendById.get(member.friend_id))
+    .filter((friend): friend is Friend => Boolean(friend));
+}
+
+/**
+ * What adding an expense to a group does first. The owner of a group with
+ * nobody else in it is asked whether to add people, but only before the
+ * group's first expense: after that they have answered, and the question on
+ * every expense only got in the way. Anybody else with nobody to split with,
+ * and no friends at all, is sent to add one.
+ */
+export function soloGroupFirstStep({
+  groupHasMembers,
+  canManage,
+  groupHasExpenses,
+  hasFriends,
+}: {
+  groupHasMembers: boolean;
+  canManage: boolean;
+  groupHasExpenses: boolean;
+  hasFriends: boolean;
+}): 'ask' | 'add_friend' | 'add_expense' {
+  if (groupHasMembers) return 'add_expense';
+  if (canManage) return groupHasExpenses ? 'add_expense' : 'ask';
+  return hasFriends ? 'add_expense' : 'add_friend';
+}

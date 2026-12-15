@@ -105,7 +105,9 @@ import {
   describeGroupDefaultSplit,
   describeMemberInvites,
   friendSplitKey,
+  composerFriendOptions,
   groupComposerMembers,
+  soloGroupFirstStep,
   groupSplitSlots,
   isDefaultSplitTab,
   selectionToDefaultSplit,
@@ -974,13 +976,11 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     // slot links, which leave out the row standing for themselves — the second
     // copy of them that used to make a two-person split a three-way one, while
     // the group's owner was missing from the list entirely.
-    const roster = groupComposerMembers(selectedBillGroup) ?? [];
-    if (roster.length > 0) {
-      return roster
-        .map((member) => friendById.get(member.friend_id))
-        .filter((friend): friend is SplitFriend => Boolean(friend));
-    }
-    return friends;
+    //
+    // Inside a group it is that roster and nobody else, even when it is empty.
+    // Falling back to every friend put people from other groups (and the first
+    // of them as "Biwi paid") on the split screen of a group nobody had joined.
+    return composerFriendOptions(selectedBillGroup, friends, friendById);
   }, [friendById, friends, selectedBillGroup]);
 
   const billSplitPeople = useMemo<SplitSlotPerson[]>(
@@ -2306,13 +2306,21 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
      * An expense in a group of one is a valid thing to record, and sometimes
      * exactly what somebody means to do. But far more often it means they have
      * not finished making the group — so it is worth asking once, with adding
-     * people offered rather than demanded.
+     * people offered rather than demanded. Once, meaning before the group's
+     * first expense: after that the user has answered, and asking again on
+     * every expense only got in the way.
      */
-    if (!groupHasMembers && group?.viewer_can_manage) {
+    const ask = soloGroupFirstStep({
+      groupHasMembers,
+      canManage: Boolean(group?.viewer_can_manage),
+      groupHasExpenses: bills.some((bill) => bill.group_id === groupId),
+      hasFriends: friends.length > 0,
+    });
+    if (ask === 'ask') {
       setSoloGroupPromptId(groupId);
       return;
     }
-    if (!groupHasMembers && friends.length === 0) {
+    if (ask === 'add_friend') {
       setSelectedGroupDetailId(null);
       openModal('friend');
       return;
@@ -3026,11 +3034,13 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
 
         <ThemedConfirmDialog
           visible={Boolean(soloGroupPromptSummary)}
-          title="You are the only person in this group."
-          message="Add them now, or start adding expenses: each one is split equally with everyone who joins from the group link."
+          title={`Nobody else is in ${soloGroupPromptSummary?.group.name ?? 'this group'} yet`}
+          message="Add the people you split with first, or add this expense now. Expenses you add now are split equally with everyone who joins."
           iconName="account-multiple-plus-outline"
-          confirmLabel="Start adding expenses"
-          cancelLabel="Add group members"
+          confirmLabel="Add expense now"
+          cancelLabel="Add people first"
+          // Backing out answers neither question.
+          onDismiss={() => setSoloGroupPromptId(null)}
           onCancel={() => {
             const summary = soloGroupPromptSummary;
             setSoloGroupPromptId(null);

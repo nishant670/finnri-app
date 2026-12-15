@@ -290,7 +290,20 @@ export function SplitChoiceScreen({
   const otherName = activeOther?.label ?? 'Friend';
   const payerIsFixed = variant === 'default';
   const cannotChangePayer = payerIsFixed || payerLocked;
-  const choices: { key: string; payerKey: string; fullAmount: boolean; label: string }[] = [
+  // A group nobody else has joined yet. There is nobody to owe the user the
+  // full amount and nobody else who could have paid: the only expense that
+  // means anything is the user's own, shared with whoever joins.
+  const aloneInGroup = variant === 'expense' && others.length === 0;
+  const choices: { key: string; payerKey: string; fullAmount: boolean; label: string }[] = aloneInGroup
+    ? [
+        {
+          key: 'self_equal',
+          payerKey: selection.selfKey,
+          fullAmount: false,
+          label: 'You paid. Split equally with everyone who joins.',
+        },
+      ]
+    : [
     {
       key: 'self_equal',
       payerKey: selection.selfKey,
@@ -354,7 +367,7 @@ export function SplitChoiceScreen({
                   className="min-h-[92px] flex-row items-center gap-5">
                   <SplitAvatarStack
                     primaryLabel={paidBySelf ? selfName : otherName}
-                    secondaryLabel={paidBySelf ? otherName : selfName}
+                    secondaryLabel={aloneInGroup ? null : paidBySelf ? otherName : selfName}
                     tone={paidBySelf ? 'green' : 'orange'}
                   />
                   <TText
@@ -387,15 +400,21 @@ export function SplitChoiceScreen({
             </View>
           ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={onMoreOptions}
-            className="mt-12 min-h-14 items-center justify-center self-center rounded border px-8"
-            style={{ backgroundColor: theme.card, borderColor: theme.border }}>
-            <TText variant="button" style={{ color: theme.text }}>
-              More options
+          {aloneInGroup ? (
+            <TText className="mt-6 text-sm" style={{ color: theme.muted }}>
+              Once people join, you can say who paid and split it any way you like.
             </TText>
-          </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onMoreOptions}
+              className="mt-12 min-h-14 items-center justify-center self-center rounded border px-8"
+              style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+              <TText variant="button" style={{ color: theme.text }}>
+                More options
+              </TText>
+            </Pressable>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -408,7 +427,8 @@ function SplitAvatarStack({
   tone,
 }: {
   primaryLabel: string;
-  secondaryLabel: string;
+  /** Null when there is nobody else to draw. */
+  secondaryLabel: string | null;
   tone: 'green' | 'orange';
 }) {
   const theme = useThemeTokens().colors;
@@ -416,9 +436,11 @@ function SplitAvatarStack({
   return (
     <View className="h-12 w-[82px] flex-row items-center">
       <AvatarCircle label={primaryLabel} size={48} borderColor={primaryColor} />
-      <View style={{ marginLeft: -18 }}>
-        <AvatarCircle label={secondaryLabel} size={42} borderColor={theme.card} />
-      </View>
+      {secondaryLabel ? (
+        <View style={{ marginLeft: -18 }}>
+          <AvatarCircle label={secondaryLabel} size={42} borderColor={theme.card} />
+        </View>
+      ) : null}
     </View>
   );
 }
