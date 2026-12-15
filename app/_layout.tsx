@@ -423,6 +423,10 @@ export default function RootLayout() {
         <Stack.Screen name="help-support" />
         <Stack.Screen name="feedback" />
         <Stack.Screen name="upcoming" />
+        {/* One bank-text inbox on the stack: a share that arrives while it is
+            open (or held behind the app lock) brings this one back to the
+            top rather than pushing a second copy. */}
+        <Stack.Screen name="sms-inbox" dangerouslySingular />
         {/* The one screen in the app that does not slide, and C9 is the reason.
             Its icon and amount are drawn on top of where the tapped row's were
             and released towards where they belong, and two elements can only

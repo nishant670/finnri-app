@@ -3,11 +3,12 @@
  * each reaches the ledger once, and the text itself never leaves the phone.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
-import { AppState, Linking } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
 
 import SmsInboxScreen from '@/app/sms-inbox';
+import { unlockApp, useAppRelock } from '@/lib/app-relock';
 import { countWaiting, loadInbox } from '@/lib/sms-inbox';
 
 import { createFakeLedger } from '../test-support/fakeLedger';
@@ -114,7 +115,7 @@ const open = async (): Promise<UI> => {
   return ui;
 };
 
-const paste = async (ui: UI, text: string) => {
+const paste = async (ui: Pick<UI, 'getByLabelText' | 'getByText'>, text: string) => {
   await fireEvent.changeText(ui.getByLabelText('Bank texts'), text);
   await fireEvent.press(ui.getByText('Read texts'));
   await settle();
@@ -132,6 +133,7 @@ beforeEach(async () => {
   mockShared = null;
   appStateListeners = [];
   linkListeners = [];
+  unlockApp();
 });
 
 afterEach(() => {
@@ -275,5 +277,80 @@ describe('bank text inbox', () => {
     await settle();
     expect(ui.getByText('Rapido')).toBeTruthy();
     expect((await loadInbox('u1')).items).toHaveLength(1);
+  });
+
+  it('a share that arrives while the app lock is back up waits for the PIN', async () => {
+    const ui = await open();
+    mockShared = RAPIDO;
+    // Back from an hour away: the PIN is over the inbox.
+    await act(async () => {
+      useAppRelock.setState({ locked: true });
+      appStateListeners.forEach((listener) => listener('active'));
+      linkListeners.forEach((listener) => listener({ url: 'com.finnri.app://sms-inbox' }));
+    });
+    await settle();
+    expect(ui.queryByText('Rapido')).toBeNull();
+    expect(mockShared).toBe(RAPIDO);
+    expect((await loadInbox('u1')).items).toHaveLength(0);
+
+    await act(async () => {
+      unlockApp();
+    });
+    await settle();
+    expect(ui.getAllByText('Rapido')).toHaveLength(1);
+    expect(mockShared).toBeNull();
+    expect((await loadInbox('u1')).items).toHaveLength(1);
+  });
+
+  it('a text shared before the inbox opens under the lock is not read until unlocked', async () => {
+    mockShared = RAPIDO;
+    useAppRelock.setState({ locked: true });
+    const ui = await open();
+    expect(ui.queryByText('Rapido')).toBeNull();
+    await act(async () => {
+      unlockApp();
+    });
+    await settle();
+    expect(ui.getByText('Rapido')).toBeTruthy();
+  });
+
+  it('two inbox screens on the stack share one inbox: the one below never writes back a stale copy', async () => {
+    const Stack = ({ second }: { second: boolean }) => (
+      <>
+        <View key="below" testID="below">
+          <SmsInboxScreen />
+        </View>
+        {second ? (
+          <View key="above" testID="above">
+            <SmsInboxScreen />
+          </View>
+        ) : null}
+      </>
+    );
+    const ui = await render(<Stack second={false} />);
+    await settle();
+    const below = () => within(ui.getByTestId('below'));
+    await paste(below(), `${SWIGGY}\n\n${RAPIDO}`);
+
+    // A share pushed a second inbox screen over the first.
+    await ui.rerender(<Stack second />);
+    await settle();
+    const above = within(ui.getByTestId('above'));
+    expect(above.getByText('Swiggy')).toBeTruthy();
+    await fireEvent.press(above.getAllByText('Ignore')[0]);
+    await settle();
+    expect(above.queryByText('Swiggy')).toBeNull();
+    await ui.rerender(<Stack second={false} />);
+    await settle();
+
+    // Back on the first: it shows the change, and its next write keeps it.
+    expect(below().queryByText('Swiggy')).toBeNull();
+    const ZOMATO = 'Rs.300.00 debited from A/c XX1234 on 09-12-26 to ZOMATO UPI Ref 634512345681';
+    await paste(below(), ZOMATO);
+    const stored = await loadInbox('u1');
+    expect(stored.items.map((item) => item.reading?.merchant).sort()).toEqual(['Rapido', 'Zomato']);
+    expect(Object.values(stored.done).map((done) => done.how)).toEqual(['ignored']);
+    await paste(below(), SWIGGY);
+    expect(below().queryByText('Swiggy')).toBeNull();
   });
 });

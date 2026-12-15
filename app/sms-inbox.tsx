@@ -18,6 +18,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { accountForParsedDraft, fetchAccounts, type Account } from '@/lib/accounts';
+import { relockIfDue, useAppRelock } from '@/lib/app-relock';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { captureCreditsFor } from '@/lib/credit-gate';
 import { haptics } from '@/lib/haptics';
@@ -40,8 +41,10 @@ import {
   clearInbox,
   describeAdded,
   inboxBatchId,
-  loadInbox,
+  inboxSession,
+  joinInboxSession,
   saveInbox,
+  showInboxSession,
   settleItems,
   updateItem,
   type InboxItem,
@@ -109,12 +112,18 @@ export default function SmsInboxScreen() {
   const [busyHash, setBusyHash] = useState<string | null>(null);
   const [keepingAll, setKeepingAll] = useState(false);
 
-  const inboxRef = useRef<StoredInbox | null>(null);
+  /**
+   * The inbox, its unfinished saves and its "saving" flag are the person's,
+   * shared with any other inbox screen open for them (`inboxSession`), so a
+   * second screen pushed by a share can never hold a stale copy of the first.
+   */
+  const [session] = useState(() => inboxSession(owner));
+  const inboxRef = session.inbox;
+  /** Sent but not seen to finish; kept on disk with the inbox. */
+  const unconfirmed: { current: UnconfirmedSave[] } = session.unconfirmed;
+  const saving = session.saving;
   const accountsRef = useRef(accounts);
   accountsRef.current = accounts;
-  /** Sent but not seen to finish; kept on disk with the inbox. */
-  const unconfirmed = useRef<UnconfirmedSave[]>([]);
-  const saving = useRef(false);
   const mounted = useRef(true);
   useEffect(
     () => () => {
@@ -123,16 +132,21 @@ export default function SmsInboxScreen() {
     []
   );
 
-  const show = useCallback((next: StoredInbox) => {
-    inboxRef.current = next;
-    if (mounted.current) setInbox(next);
-  }, []);
+  useEffect(
+    () =>
+      joinInboxSession(owner, session, (next) => {
+        if (mounted.current) setInbox(next);
+      }),
+    [owner, session]
+  );
+
+  const show = useCallback((next: StoredInbox) => showInboxSession(session, next), [session]);
 
   const persist = useCallback(async () => {
     const current = inboxRef.current;
     if (!current) return false;
     return saveInbox({ ...current, unconfirmed: unconfirmed.current });
-  }, []);
+  }, [inboxRef, unconfirmed]);
 
   const commit = useCallback(
     async (next: StoredInbox) => {
@@ -150,7 +164,7 @@ export default function SmsInboxScreen() {
       await commit(next);
       setNotice(describeAdded(summary, SKIP_LABELS));
     },
-    [commit]
+    [commit, inboxRef]
   );
 
   /**
@@ -158,26 +172,39 @@ export default function SmsInboxScreen() {
    * had been pasted. Taken once the inbox is loaded, and again whenever the app
    * comes back to the front with this screen open: a share while the inbox is
    * showing reopens this same screen rather than a second one.
+   *
+   * Never while the app lock is back up over it (SEC-9): the text waits, and
+   * is taken the moment the PIN is entered. `relockIfDue` rather than only
+   * asking: this screen may hear "back to the front" before the lock does.
    */
   const takeShared = useCallback(() => {
-    if (!inboxRef.current) return;
+    if (!inboxRef.current || relockIfDue()) return;
     const shared = takeSharedText();
     if (shared) void addText(shared);
-  }, [addText]);
+  }, [addText, inboxRef]);
 
   useEffect(() => {
     if (!owner) return;
     let alive = true;
-    void loadInbox(owner).then((stored) => {
-      if (!alive) return;
-      unconfirmed.current = stored.unconfirmed;
-      show(stored);
+    void session.ready.then(() => {
+      const stored = inboxRef.current;
+      if (!alive || !stored) return;
+      setInbox(stored);
       takeShared();
     });
     return () => {
       alive = false;
     };
-  }, [owner, show, takeShared]);
+  }, [inboxRef, owner, session, takeShared]);
+
+  // Unlocked: a text shared while the PIN was up is taken now.
+  useEffect(
+    () =>
+      useAppRelock.subscribe((state, previous) => {
+        if (previous.locked && !state.locked) takeShared();
+      }),
+    [takeShared]
+  );
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -263,7 +290,7 @@ export default function SmsInboxScreen() {
       const current = inboxRef.current;
       if (current) show(settleItems(current, sent.rowKeys, 'kept'));
     },
-    [show]
+    [inboxRef, show]
   );
 
   const send = useCallback(
@@ -281,7 +308,7 @@ export default function SmsInboxScreen() {
           : undefined,
       });
     },
-    [dialog, onSaved, persist, token]
+    [dialog, inboxRef, onSaved, persist, token, unconfirmed]
   );
 
   const finishFirst = useCallback(
@@ -295,7 +322,7 @@ export default function SmsInboxScreen() {
         persist,
         onSaved,
       }),
-    [dialog, onSaved, persist, token]
+    [dialog, inboxRef, onSaved, persist, token, unconfirmed]
   );
 
   const openItem = useCallback(
@@ -325,7 +352,7 @@ export default function SmsInboxScreen() {
         updateItem(current, openHash, (item) => ({ ...item, form: data, duplicate: null }))
       );
     },
-    [commit, openHash]
+    [commit, inboxRef, openHash]
   );
 
   const saveFromForm = useCallback(
@@ -346,13 +373,15 @@ export default function SmsInboxScreen() {
         saving.current = false;
       }
     },
-    [closeForm, finishFirst, openHash, requestFor, send]
+    [closeForm, finishFirst, inboxRef, openHash, requestFor, saving, send]
   );
 
   /* ---- Row actions -------------------------------------------------------- */
 
-  const mayBeSaved = (hash: string) =>
-    unconfirmed.current.some((sent) => sent.rowKeys.includes(hash));
+  const mayBeSaved = useCallback(
+    (hash: string) => unconfirmed.current.some((sent) => sent.rowKeys.includes(hash)),
+    [unconfirmed]
+  );
 
   const ignore = useCallback(
     async (item: InboxItem) => {
@@ -371,7 +400,7 @@ export default function SmsInboxScreen() {
       haptics.select();
       await commit(settleItems(current, [item.hash], 'ignored'));
     },
-    [commit, dialog]
+    [commit, dialog, inboxRef, mayBeSaved, saving]
   );
 
   const textPrice = captureCreditsFor(billing, 'text');
@@ -413,7 +442,7 @@ export default function SmsInboxScreen() {
         if (mounted.current) setBusyHash(null);
       }
     },
-    [commit, dialog, openItem, textPrice, token]
+    [commit, dialog, inboxRef, openItem, textPrice, token]
   );
 
   const keepAll = useCallback(async () => {
@@ -502,7 +531,19 @@ export default function SmsInboxScreen() {
         tone: 'error',
       });
     }
-  }, [baseForm, commit, dialog, finishFirst, requestFor, send, token, withMerchantHabit]);
+  }, [
+    baseForm,
+    commit,
+    dialog,
+    finishFirst,
+    inboxRef,
+    mayBeSaved,
+    requestFor,
+    saving,
+    send,
+    token,
+    withMerchantHabit,
+  ]);
 
   const clearAll = useCallback(async () => {
     if (!owner) return;
@@ -527,7 +568,7 @@ export default function SmsInboxScreen() {
     unconfirmed.current = [];
     show(cleared);
     setNotice(null);
-  }, [dialog, owner, show]);
+  }, [dialog, owner, show, unconfirmed]);
 
   /* ---- Layout ------------------------------------------------------------- */
 

@@ -132,6 +132,86 @@ export const clearInbox = async (owner: string): Promise<StoredInbox> => {
 
 export const countWaiting = async (owner: string) => (await loadInbox(owner)).items.length;
 
+/* ---- One inbox in memory, however many screens show it ------------------- */
+
+/**
+ * The inbox a screen works on, shared by every inbox screen open for the same
+ * person. A share that arrives while the inbox is already open can still put a
+ * second inbox screen on the stack; if each held its own copy, the one
+ * underneath would later write its stale copy back over what was kept or
+ * ignored in the other. With one copy in memory there is nothing stale to
+ * write: every screen reads and changes the same inbox, its unfinished saves
+ * and its "saving" flag. The copy is dropped when the last screen closes, and
+ * the next one reads the phone's copy again.
+ */
+export type InboxSession = {
+  inbox: { current: StoredInbox | null };
+  /** Saves sent and not seen to finish; kept on disk with the inbox. */
+  unconfirmed: { current: UnconfirmedSave[] };
+  /** A save is running (from any screen showing this inbox). */
+  saving: { current: boolean };
+  /** Settles once `inbox` holds the phone's copy; read `inbox.current` after it. */
+  ready: Promise<void>;
+  views: Set<(inbox: StoredInbox) => void>;
+};
+
+const sessions = new Map<string, InboxSession>();
+
+const newSession = (owner: string | null): InboxSession => {
+  const session: InboxSession = {
+    inbox: { current: null },
+    unconfirmed: { current: [] },
+    saving: { current: false },
+    ready: Promise.resolve(),
+    views: new Set(),
+  };
+  if (owner) {
+    session.ready = loadInbox(owner).then((stored) => {
+      // Something was shown while it loaded (a clear): that is newer.
+      if (!session.inbox.current) {
+        session.unconfirmed.current = stored.unconfirmed;
+        session.inbox.current = stored;
+      }
+    });
+  }
+  return session;
+};
+
+/** The person's open inbox, or a new one read from the phone. Signed out: one of its own. */
+export const inboxSession = (owner: string | null): InboxSession => {
+  if (!owner) return newSession(null);
+  const open = sessions.get(owner);
+  if (open) return open;
+  const session = newSession(owner);
+  sessions.set(owner, session);
+  return session;
+};
+
+/**
+ * A screen starts showing the inbox; `view` hears every change to it. Returns
+ * the screen's leave; the last to leave lets the copy in memory go.
+ */
+export const joinInboxSession = (
+  owner: string | null,
+  session: InboxSession,
+  view: (inbox: StoredInbox) => void
+) => {
+  if (owner && !sessions.has(owner)) sessions.set(owner, session);
+  session.views.add(view);
+  return () => {
+    session.views.delete(view);
+    if (owner && session.views.size === 0 && sessions.get(owner) === session) {
+      sessions.delete(owner);
+    }
+  };
+};
+
+/** The inbox changed: every screen showing it shows the change. */
+export const showInboxSession = (session: InboxSession, next: StoredInbox) => {
+  session.inbox.current = next;
+  session.views.forEach((view) => view(next));
+};
+
 /* ---- Adding and settling (pure) ------------------------------------------ */
 
 export type AddSummary = {
