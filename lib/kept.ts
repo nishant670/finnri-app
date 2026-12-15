@@ -34,11 +34,13 @@ export type KeptFigures = {
  * they are not spent (B2, D2).
  */
 export const keptDetail = (
-  figures: Pick<KeptFigures, 'invested' | 'setAside'> & Partial<Pick<KeptFigures, 'amount' | 'over'>>
+  figures: Pick<KeptFigures, 'invested' | 'setAside'> & Partial<Pick<KeptFigures, 'amount' | 'over'>>,
+  /** How each figure is written; Home passes the stealth mask through here. */
+  money: (value: number) => string = formatMoney
 ) => {
   const parts: string[] = [];
-  if (figures.setAside > 0) parts.push(`${formatMoney(figures.setAside)} set aside`);
-  if (figures.invested > 0) parts.push(`${formatMoney(figures.invested)} invested`);
+  if (figures.setAside > 0) parts.push(`${money(figures.setAside)} set aside`);
+  if (figures.invested > 0) parts.push(`${money(figures.invested)} invested`);
   if (parts.length === 0) return '';
   // "of it" only when it fits inside what was kept: putting aside more than
   // the month left over (from savings already in the bank) is not part of it.
@@ -104,15 +106,18 @@ export const keptLine = (
 };
 
 /** The line as one plain sentence, for screen readers (the strip is one button). */
-export const keptSentence = (line: KeptLine) => {
+export const keptSentence = (
+  line: KeptLine,
+  money: (value: number) => string = formatMoney
+) => {
   if (line.kind === 'no_income') return 'Log your salary to see what you kept.';
   const month = line.kind === 'closed_month' ? ` in ${line.month}` : '';
-  if (line.over) return `Over income by ${formatMoney(line.amount)}${month}.`;
-  const detail = keptDetail(line);
+  if (line.over) return `Over income by ${money(line.amount)}${month}.`;
+  const detail = keptDetail(line, money);
   const invested = detail ? ` ${detail}.` : '';
   return line.kind === 'closed_month'
-    ? `You kept ${formatMoney(line.amount)}${month}, ${line.pct}% of your income.${invested}`
-    : `Kept so far ${formatMoney(line.amount)}, ${line.pct}% of your income.${invested}`;
+    ? `You kept ${money(line.amount)}${month}, ${line.pct}% of your income.${invested}`
+    : `Kept so far ${money(line.amount)}, ${line.pct}% of your income.${invested}`;
 };
 
 /** Last month is needed only early in a month that has no income yet. */

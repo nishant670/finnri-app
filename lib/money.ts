@@ -89,6 +89,50 @@ export const formatMoney = (value: MoneyValue, options: FormatMoneyOptions = {})
   return `${prefix}${CURRENCY_SYMBOL}${digits}`;
 };
 
+/**
+ * What Stealth mode ("Hide amounts on Home") draws in place of a figure. One
+ * mask everywhere on Home, so a hidden amount always looks the same and keeps
+ * the same width whatever the figure was.
+ */
+export const MASKED_AMOUNT = `${CURRENCY_SYMBOL}••••`;
+
+/**
+ * What a screen reader says for a masked figure. Labels must never carry the
+ * digits the screen hides, and "rupee bullet bullet bullet bullet" helps no one.
+ */
+export const MASKED_AMOUNT_SPOKEN = 'amount hidden';
+
+/**
+ * `formatMoney`, or the mask when `hidden`. The sign follows the same rules, so
+ * a masked expense still reads `−₹••••` and a masked income `+₹••••`.
+ */
+export const formatMoneyOrMask = (
+  value: MoneyValue,
+  hidden: boolean,
+  options: FormatMoneyOptions = {}
+): string => {
+  if (!hidden) return formatMoney(value, options);
+  const { sign = 'auto' } = options;
+  const numeric = roundToPaise(value);
+  let prefix = '';
+  if (sign !== 'never') {
+    if (numeric < 0) prefix = MINUS_SIGN;
+    else if (sign === 'always') prefix = '+';
+  }
+  return `${prefix}${MASKED_AMOUNT}`;
+};
+
+/** Any amount `formatMoney` or `formatMoneyCompact` wrote into a sentence. */
+const FORMATTED_AMOUNT = new RegExp(`${CURRENCY_SYMBOL}\\d[\\d,]*(?:\\.\\d+)?(?:Cr|L|k)?`, 'g');
+
+/**
+ * Masks the amounts inside text that was written before anyone knew it would
+ * land on a hidden Home — a "3 bills saved · ₹1,240" toast. Signs and words
+ * stay; only the figures go.
+ */
+export const maskAmountsInText = (text: string, hidden = true): string =>
+  hidden ? text.replace(FORMATTED_AMOUNT, MASKED_AMOUNT) : text;
+
 const trimTrailingZero = (value: number) => value.toFixed(1).replace(/\.0$/, '');
 
 /**

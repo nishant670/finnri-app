@@ -4,14 +4,17 @@ import { ActivityIndicator, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { formatMoney } from '@/lib/money';
+import { formatMoneyOrMask } from '@/lib/money';
 import type { QueuedSave } from '@/lib/offline-queue';
 
-/** "₹1,250 in 3 saves" — what is waiting, never counted in Home's totals. */
-export const describeWaiting = (items: QueuedSave[]) => {
+/**
+ * "₹1,250 in 3 saves" — what is waiting, never counted in Home's totals.
+ * `hideAmount` (stealth mode on Home) masks the total and keeps the count.
+ */
+export const describeWaiting = (items: QueuedSave[], hideAmount = false) => {
   const total = items.reduce((sum, item) => sum + (Number(item.payload.amount) || 0), 0);
   const count = items.length;
-  return `${formatMoney(total, { sign: 'never' })} in ${count} ${count === 1 ? 'save' : 'saves'}`;
+  return `${formatMoneyOrMask(total, hideAmount, { sign: 'never' })} in ${count} ${count === 1 ? 'save' : 'saves'}`;
 };
 
 /**
@@ -23,11 +26,14 @@ export function OfflineQueueCard({
   isSending,
   onSendNow,
   onDiscard,
+  hideAmounts = false,
 }: {
   items: QueuedSave[];
   isSending: boolean;
   onSendNow: () => void;
   onDiscard: (item: QueuedSave) => void;
+  /** Stealth mode: amounts are masked; counts and titles stay. */
+  hideAmounts?: boolean;
 }) {
   const colors = useThemeTokens().colors;
   const waiting = items.filter((item) => item.state === 'waiting');
@@ -45,7 +51,7 @@ export function OfflineQueueCard({
           <View style={{ flex: 1 }}>
             <ThemedText className="text-sm font-bold">Waiting to send</ThemedText>
             <ThemedText variant="caption" tone="muted">
-              {describeWaiting(waiting)} saved on this phone. Not in your totals until sent.
+              {describeWaiting(waiting, hideAmounts)} saved on this phone. Not in your totals until sent.
             </ThemedText>
           </View>
           {isSending ? (
@@ -69,7 +75,7 @@ export function OfflineQueueCard({
           <MaterialCommunityIcons name="alert-circle-outline" size={20} color={colors.negative} />
           <View style={{ flex: 1 }}>
             <ThemedText className="text-sm font-bold" numberOfLines={1}>
-              {formatMoney(Number(item.payload.amount) || 0, { sign: 'never' })}
+              {formatMoneyOrMask(Number(item.payload.amount) || 0, hideAmounts, { sign: 'never' })}
               {item.payload.title ? ` · ${item.payload.title}` : ''}{" wasn't saved"}
             </ThemedText>
             <ThemedText variant="caption" tone="muted" numberOfLines={2}>

@@ -4,16 +4,25 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/money';
 import { OWED_ROW_MIN } from '@/lib/split-share';
 
 /**
  * "Friends owe you ₹3,400 · Remind" (B5, S4): money that is already yours,
  * under the month strip. Gross (what friends owe you, never net of what you
  * owe), and only from ₹100. Tapping it opens Splits, where Remind sends each
- * friend their own link.
+ * friend their own link. With amounts hidden (stealth mode) the row stays, the
+ * figure is the mask.
  */
-export function OwedToYouRow({ amount, onPress }: { amount: number; onPress: () => void }) {
+export function OwedToYouRow({
+  amount,
+  onPress,
+  hideAmount = false,
+}: {
+  amount: number;
+  onPress: () => void;
+  hideAmount?: boolean;
+}) {
   const { colors } = useThemeTokens();
   if (!(amount >= OWED_ROW_MIN)) return null;
 
@@ -21,7 +30,9 @@ export function OwedToYouRow({ amount, onPress }: { amount: number; onPress: () 
     <PressableView
       testID="home-owed-to-you"
       accessibilityRole="button"
-      accessibilityLabel={`Friends owe you ${formatMoney(amount)}. Open Splits to remind them.`}
+      accessibilityLabel={`Friends owe you ${
+        hideAmount ? MASKED_AMOUNT_SPOKEN : formatMoney(amount)
+      }. Open Splits to remind them.`}
       onPress={onPress}
       pressedStyle={{ opacity: 0.7 }}
       style={[styles.row, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -29,7 +40,7 @@ export function OwedToYouRow({ amount, onPress }: { amount: number; onPress: () 
       <ThemedText tone="muted" style={styles.text} numberOfLines={1}>
         Friends owe you{' '}
         <ThemedText style={[styles.text, styles.strong, { color: colors.text }]}>
-          {formatMoney(amount)}
+          {formatMoneyOrMask(amount, hideAmount)}
         </ThemedText>
       </ThemedText>
       <View style={styles.action}>

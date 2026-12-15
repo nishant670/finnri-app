@@ -21,7 +21,7 @@ import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { formatRelativeDay } from '@/lib/datetime';
 import { haptics } from '@/lib/haptics';
-import { formatMoney } from '@/lib/money';
+import { formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/money';
 import type { SubscriptionOccurrence } from '@/lib/subscriptions';
 
 /** How far the card must travel before letting go confirms or opens Fix it. */
@@ -34,9 +34,10 @@ const MAX_TILT_DEG = 6;
 
 /**
  * What one autopay charge is, in words a person can check against their bank:
- * the name, the amount with its direction, and when and from where.
+ * the name, the amount with its direction, and when and from where. With
+ * `hideAmount` (stealth mode on Home) the amount is the mask, sign kept.
  */
-export function describeAutopayCharge(item: SubscriptionOccurrence) {
+export function describeAutopayCharge(item: SubscriptionOccurrence, hideAmount = false) {
   const entry = item.entry;
   const name = entry?.title?.trim() || item.subscription?.name?.trim() || 'Autopay payment';
   const isIncome = (entry?.type ?? item.subscription?.kind) === 'income';
@@ -49,7 +50,11 @@ export function describeAutopayCharge(item: SubscriptionOccurrence) {
   return {
     name,
     isIncome,
-    amountLabel: formatMoney(isIncome ? amount : -amount, { sign: 'always' }),
+    amountLabel: formatMoneyOrMask(isIncome ? amount : -amount, hideAmount, { sign: 'always' }),
+    /** For screen readers: never the digits the screen hides. */
+    amountSpoken: hideAmount
+      ? MASKED_AMOUNT_SPOKEN
+      : formatMoneyOrMask(isIncome ? amount : -amount, false, { sign: 'always' }),
     meta,
   };
 }
@@ -70,6 +75,8 @@ type AutopayReviewCardProps = {
   onOpen: (item: SubscriptionOccurrence) => void;
   /** Needs you, where every charge is listed and Confirm all lives. */
   onSeeAll: () => void;
+  /** Stealth mode: the charge's amount is masked. */
+  hideAmounts?: boolean;
 };
 
 /**
@@ -85,7 +92,14 @@ type AutopayReviewCardProps = {
  * Fix it only opens the edit form; the entry screen marks the charge fixed
  * once that form is saved, so closing it unchanged keeps the card.
  */
-export function AutopayReviewCard({ items, onConfirm, onFix, onOpen, onSeeAll }: AutopayReviewCardProps) {
+export function AutopayReviewCard({
+  items,
+  onConfirm,
+  onFix,
+  onOpen,
+  onSeeAll,
+  hideAmounts = false,
+}: AutopayReviewCardProps) {
   const theme = useThemeTokens().colors;
   const motion = useMotion();
   const { width } = useWindowDimensions();
@@ -196,7 +210,7 @@ export function AutopayReviewCard({ items, onConfirm, onFix, onOpen, onSeeAll }:
 
   if (!top) return null;
 
-  const charge = describeAutopayCharge(top);
+  const charge = describeAutopayCharge(top, hideAmounts);
   const waiting = items.length - 1;
   const title = charge.isIncome ? 'Income added for you' : 'Autopay added this';
 
@@ -239,7 +253,7 @@ export function AutopayReviewCard({ items, onConfirm, onFix, onOpen, onSeeAll }:
             key={top.id}
             testID={`autopay-review-${top.id}`}
             accessible
-            accessibilityLabel={`${title}: ${charge.name}, ${charge.amountLabel}${charge.meta ? `, ${charge.meta}` : ''}`}
+            accessibilityLabel={`${title}: ${charge.name}, ${charge.amountSpoken}${charge.meta ? `, ${charge.meta}` : ''}`}
             // One focusable card for a screen reader, so everything inside it
             // is offered as an action: grouping hides the inner controls.
             accessibilityActions={[
