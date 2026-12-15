@@ -108,6 +108,7 @@ import {
   composerFriendOptions,
   groupComposerMembers,
   soloGroupFirstStep,
+  splitWithNobodyStep,
   groupSplitSlots,
   isDefaultSplitTab,
   selectionToDefaultSplit,
@@ -1572,8 +1573,22 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         : built.ok
           ? built.participants
           : null;
-    if (!splitWithGroup && !participants?.length)
-      throw new Error(built.ok ? 'Choose at least one friend.' : built.error);
+    if (!splitWithGroup && !participants?.length) {
+      // Nobody but the user to name, outside a group they manage: say what to
+      // do about it rather than ask for a friend the screen can't offer.
+      const nobody = splitWithNobodyStep({
+        othersCount: billFriendOptions.length,
+        group: selectedBillGroup,
+        canChangeGroup: !isBillGroupLocked && composerGroups.length > 0,
+      });
+      throw new Error(
+        nobody?.kind === 'nobody'
+          ? nobody.message
+          : built.ok
+            ? 'Choose at least one friend.'
+            : built.error
+      );
+    }
     setSaving(true);
     setError(null);
     try {
@@ -3267,6 +3282,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
             setSplitWeights((current) => ({ ...current, [key]: value }));
           }}
           onApplySplit={applySplitChoice}
+          onAddFriend={() => {
+            // The same picker a first expense with no friends opens. Nothing
+            // in this expense could be saved without somebody to split it with.
+            closeModal();
+            openAddFriendsPicker();
+          }}
           onSave={handleCreateBill}
           onClose={closeModal}
         />

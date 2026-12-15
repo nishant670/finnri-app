@@ -481,3 +481,48 @@ export function soloGroupFirstStep({
   if (canManage) return groupHasExpenses ? 'add_expense' : 'ask';
   return hasFriends ? 'add_expense' : 'add_friend';
 }
+
+/**
+ * What an expense's split step can offer when it names nobody but the reader.
+ *
+ * - `split_with_group`: a group they manage. "You paid. Split equally with
+ *   everyone who joins." saves, and the server shares it out as people join.
+ * - `nobody`: no group and no friends, or a group they can't manage whose
+ *   roster names nobody they know. Only a manager can save a split with the
+ *   whole group, so offering it here ended in "Choose at least one friend."
+ *   at Save with no way back. `message` says what to do instead, and
+ *   `canAddFriend` whether the step can send them to add one (adding a friend
+ *   doesn't put them in somebody else's group).
+ *
+ * Null when somebody else can be named: the ordinary choices apply.
+ */
+export function splitWithNobodyStep({
+  othersCount,
+  group,
+  canChangeGroup,
+}: {
+  othersCount: number;
+  group: Pick<SplitGroup, 'name' | 'viewer_can_manage'> | null | undefined;
+  /** Whether the expense screen still lets them pick another group, or none. */
+  canChangeGroup: boolean;
+}):
+  | { kind: 'split_with_group' }
+  | { kind: 'nobody'; message: string; canAddFriend: boolean }
+  | null {
+  if (othersCount > 0) return null;
+  if (group?.viewer_can_manage) return { kind: 'split_with_group' };
+  if (!group) {
+    return {
+      kind: 'nobody',
+      message: 'Add a friend to split this with. Then choose them here.',
+      canAddFriend: true,
+    };
+  }
+  return {
+    kind: 'nobody',
+    message: canChangeGroup
+      ? `Nobody in ${group.name} can be added to this yet, and only its owner can add people. Go back and choose No group or another group to split it with your friends.`
+      : `Nobody in ${group.name} can be added to this yet, and only its owner can add people. Ask them to add people to the group.`,
+    canAddFriend: false,
+  };
+}
