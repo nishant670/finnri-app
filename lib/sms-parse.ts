@@ -21,6 +21,7 @@ export type SmsSkipReason =
   | 'failed'
   | 'atm'
   | 'upcoming'
+  | 'refund_due'
   | 'not_payment';
 
 export type SmsTransaction = {
@@ -206,10 +207,24 @@ const toAmount = (raw: string) => {
   return Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null;
 };
 
+/**
+ * "Rs 1.5 lakh", "Rs 2 crore", "Rs 5L": the word multiplies the number. "Cr"
+ * is left alone: alerts use it for "credited" ("Rs 500 Cr to A/c").
+ */
+const scaleAfter = (rest: string) => {
+  if (/^\s*(?:lakhs?|lacs?)\b/i.test(rest) || /^L\b/.test(rest)) return 100000;
+  if (/^\s*crores?\b/i.test(rest)) return 10000000;
+  return 1;
+};
+
 export const readSmsAmount = (text: string): number | null => {
   const clean = withoutBalances(text);
   const money = clean.match(new RegExp(`${CURRENCY}\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)`, 'i'));
-  if (money) return toAmount(money[1]);
+  if (money) {
+    const amount = toAmount(money[1]);
+    const rest = clean.slice((money.index ?? 0) + money[0].length);
+    return amount === null ? null : Math.round(amount * scaleAfter(rest) * 100) / 100;
+  }
   // SBI: "A/C X1234 debited by 250.0 on …".
   const bare = clean.match(
     /\b(?:debited|credited)\s+(?:by|with|for)\s+([0-9][0-9,]*(?:\.\d{1,2})?)\b/i
@@ -283,7 +298,7 @@ export const readSmsMode = (text: string): PaymentMode => {
 
 /** Words that end a merchant name in an alert. */
 const MERCHANT_STOP =
-  /\s+(?:on|towards|via|ref|refno|ref\.?no|upi|avl|avail|available|not|txn|using|from|dated|at|with|bal|call|sms|if|for|thru|through|by|is|has|was|info|in|your|a\/c|ac|acct|-)\b.*$|\s+\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}.*$|\s*[.,;:()].*$|\s{2,}.*$/i;
+  /\s+(?:on|towards|via|ref|refno|ref\.?no|upi|avl|avail|available|not|txn|using|from|dated|at|with|bal|call|sms|if|for|thru|through|by|is|has|was|info|in|your|a\/c|ac|acct|credited|debited|received|failed|declined|-)\b.*$|\s+\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}.*$|\s*[.,;:()].*$|\s{2,}.*$/i;
 
 /** A merchant never starts with these; "on your SBI Credit Card" is not one. */
 const NOT_A_START = /^(?:(?:your|the|a\/?c|ac|acct|account|card|credit card|debit card)\b|\d)/i;
@@ -294,7 +309,11 @@ const NOT_A_NAME =
   /^(?:neft|imps|rtgs|upi|a\/?c|ac|acct|account|your|transfer|vpa|bank|card|you|self|the|xx\d*|\*+\d*|\d+)$/i;
 
 const tidyName = (raw: string): string | null => {
-  let name = raw.replace(/^vpa\s+/i, '').trim();
+  let name = raw
+    .replace(/^vpa\s+/i, '')
+    // "Transferred to Mr. RAHUL": the title is not the name.
+    .replace(/^(?:mr|mrs|ms|miss|dr|shri|smt|sri)\.?\s+/i, '')
+    .trim();
   if (NOT_A_START.test(name)) return null;
   if (name.includes('@')) {
     name = name
@@ -333,7 +352,11 @@ const nameAfter = (text: string, keywords: RegExp): string | null => {
   return null;
 };
 
-export const readSmsMerchant = (text: string, direction: 'debit' | 'credit'): string | null => {
+export const readSmsMerchant = (
+  text: string,
+  direction: 'debit' | 'credit',
+  refund = false
+): string | null => {
   const clean = withoutBalances(text);
   // ICICI: "Acct XX123 debited for Rs 250.00 on 10-Dec-26; SWIGGY credited."
   const icici = clean.match(/;\s*([^;.]+?)\s+credited\b/i);
@@ -356,7 +379,11 @@ export const readSmsMerchant = (text: string, direction: 'debit' | 'credit'): st
       nameAfter(clean, /\bon(?=\s)/gi)
     );
   }
-  return nameAfter(clean, /\b(?:from|by)(?=\s)/gi);
+  return (
+    nameAfter(clean, /\b(?:from|by)(?=\s)/gi) ??
+    // A reversal names the shop the spend was at: "Txn of Rs 500 at AMAZON … reversed".
+    (refund ? nameAfter(clean, /\b(?:at|to|towards|info:?)(?=\s)/gi) : null)
+  );
 };
 
 const CATEGORY_WORDS: [string, RegExp][] = [
@@ -410,7 +437,7 @@ const COMPLETED_RE =
  * itself comes later in its own text, so drafting this one would log it twice.
  */
 const UPCOMING_RE =
-  /\b(?:will|shall|would|to) be (?:auto[\s-]?)?(?:debited|deducted|charged|credited|paid|processed)\b|\bpre-?debit\b|\bis scheduled\b|\bscheduled (?:for|on)\b|\bupcoming (?:payment|debit|charge|mandate)\b|\bdue for (?:debit|payment)\b/i;
+  /\b(?:will|shall|would|to) be (?:auto[\s-]?)?(?:debited|deducted|charged|credited|paid|processed|reversed|refunded)\b|\bpre-?debit\b|\bis scheduled\b|\bscheduled (?:for|on)\b|\bupcoming (?:payment|debit|charge|mandate)\b|\bdue for (?:debit|payment)\b/i;
 
 /**
  * "received" that is not money in: a biller confirming a payment the person
@@ -435,6 +462,31 @@ const OFFER_RE =
   /\b(?:can|could|may|might) be (?:credited|disbursed)\b|\bget (?:up ?to|upto)\b|\bup ?to (?:₹|rs|inr)|\binstant (?:loan|cash)\b/i;
 const OFFER_WORDS_RE = /\bpre-?approved\b|\bapply now\b|\bloan offer\b|\bcheck eligibility\b/i;
 
+/**
+ * Money said to come later ("will be reversed in 5 days"): not money that has
+ * come. Taken out before asking whether a failed payment was given back.
+ */
+const LATER_RE =
+  /\b(?:will|shall|would|to) be (?:auto[\s-]?)?(?:\w+ )?(?:debited|deducted|charged|credited(?: back)?|paid|processed|reversed|refunded)\b/gi;
+
+/**
+ * Money given back for an earlier spend. Such a text often says "debited"
+ * or "Txn of" too ("Rs 500 debited … has been reversed"); it is still money
+ * in, never a second spend. Asking for a refund is not one.
+ */
+const REVERSAL_RE = /\b(?:reversed|reversal|refunded|refund|credited back)\b/i;
+const NOT_A_REVERSAL_RE =
+  /\b(?:for|to (?:request|raise|claim|get))\s+(?:a\s+)?(?:refund|reversal)\b|\b(?:refund|reversal)\s+(?:request|policy)\b/gi;
+
+/** Someone else paid the person: "RAHUL has paid you", "Rs 500 sent to you by RAHUL". */
+const PAID_YOU: [RegExp, string][] = [
+  [
+    /\b((?:[a-z][a-z.&']*\s+){0,2}[a-z][a-z.&']*)\s+(?:has|have)\s+(?:paid|sent|transferred)\s+(?:money\s+)?(?:to\s+)?you\b/gi,
+    ' received from $1. ',
+  ],
+  [/\b(?:paid|sent|transferred)\s+(?:to\s+)?you\b/gi, ' credited to you '],
+];
+
 const firstIndex = (text: string, pattern: RegExp) => {
   const at = text.search(pattern);
   return at < 0 ? Number.POSITIVE_INFINITY : at;
@@ -453,9 +505,11 @@ export const readSms = (text: string, now = new Date()): SmsReading => {
     return skip('otp');
   }
   const creditFirst = firstIndex(body, CREDIT_RE) < firstIndex(body, DEBIT_RE);
+  // A failed payment is skipped, even when it promises the money back later:
+  // that comes in its own text. Only money already back makes it a credit.
   if (
     /\b(failed|declined|unsuccessful|could not be processed|not processed)\b/i.test(body) &&
-    !CREDIT_RE.test(body)
+    !CREDIT_RE.test(body.replace(LATER_RE, ' '))
   ) {
     return skip('failed');
   }
@@ -475,9 +529,9 @@ export const readSms = (text: string, now = new Date()): SmsReading => {
     return skip('card_bill');
   }
   if (/\batm\b|cash withdrawal|withdrawn at/i.test(body) && !creditFirst) return skip('atm');
-  if (UPCOMING_RE.test(body)) return skip('upcoming');
+  if (UPCOMING_RE.test(body)) return skip(REVERSAL_RE.test(body) ? 'refund_due' : 'upcoming');
 
-  const reading = NOT_MONEY_IN.reduce(
+  const reading = [...NOT_MONEY_IN, ...PAID_YOU].reduce(
     (current, [pattern, replacement]) => current.replace(pattern, replacement),
     body
   );
@@ -502,11 +556,11 @@ export const readSms = (text: string, now = new Date()): SmsReading => {
   }
 
   const readCreditFirst = firstIndex(reading, CREDIT_RE) < firstIndex(reading, DEBIT_RE);
+  const reversal = REVERSAL_RE.test(reading.replace(NOT_A_REVERSAL_RE, ' '));
   const direction: 'debit' | 'credit' =
-    hasDebit && hasCredit ? (readCreditFirst ? 'credit' : 'debit') : hasDebit ? 'debit' : 'credit';
-  const refund =
-    direction === 'credit' && /\b(refund|refunded|reversed|reversal|cashback)\b/i.test(reading);
-  const merchant = readSmsMerchant(reading, direction);
+    reversal || !hasDebit ? 'credit' : hasCredit && readCreditFirst ? 'credit' : 'debit';
+  const refund = direction === 'credit' && (reversal || /\bcashback\b/i.test(reading));
+  const merchant = readSmsMerchant(reading, direction, refund);
   return {
     kind: 'transaction',
     text,
@@ -572,5 +626,6 @@ export const SKIP_LABELS: Record<SmsSkipReason, string> = {
   failed: 'a failed payment',
   atm: 'a cash withdrawal',
   upcoming: 'a charge still to come',
+  refund_due: 'a refund still to come',
   not_payment: 'not a payment',
 };
