@@ -737,7 +737,6 @@ export function SubscriptionsPanel({
     const current = changed.current;
     resetForm();
     setShowForm(false);
-    if (prefillSession.current && onFormDone) endPrefillSession(false);
     await load();
     const name = current?.name ?? 'This payment';
     await dialog.alert({
@@ -745,7 +744,7 @@ export function SubscriptionsPanel({
       message:
         current?.status === 'cancelled'
           ? `${name} was paid off or closed after you opened it, so your changes weren't saved. Open it again if you still want to change something.`
-          : `${name} was paid or moved to its next date after you opened it, so your changes weren't saved. Check it and edit again if needed.`,
+          : `${name} was updated after you opened it (paid, moved to its next date or paused), so your changes weren't saved. Check it and edit again if needed.`,
       tone: 'warning',
       iconName: 'refresh',
     });

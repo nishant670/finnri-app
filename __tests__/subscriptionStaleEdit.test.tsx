@@ -97,6 +97,18 @@ const formValues = {
   kindMeta: recurring.recurringKindMeta.loan,
 };
 
+const mockPanelData = () => {
+  jest.spyOn(subscriptions, 'syncSubscriptionReminders').mockResolvedValue(0);
+  jest.spyOn(accounts, 'fetchAccounts').mockResolvedValue([]);
+  jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({ recurring_candidates: [] } as never);
+  jest.spyOn(merchants, 'fetchMerchantSuggestions').mockResolvedValue([]);
+  return jest.spyOn(recurring, 'fetchRecurring').mockResolvedValue({
+    summary: { monthly_total: 1938, by_kind: { loan: 1938 }, active_count: 1, next_due: null },
+    items: [loan],
+    card_emis: [],
+  } as never);
+};
+
 describe('stale recurring edit', () => {
   afterEach(() => {
     jest.restoreAllMocks();
@@ -135,15 +147,7 @@ describe('stale recurring edit', () => {
   });
 
   it('closes the form, reloads and explains when the save is refused', async () => {
-    jest.spyOn(subscriptions, 'syncSubscriptionReminders').mockResolvedValue(0);
-    jest.spyOn(accounts, 'fetchAccounts').mockResolvedValue([]);
-    jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({ recurring_candidates: [] } as never);
-    jest.spyOn(merchants, 'fetchMerchantSuggestions').mockResolvedValue([]);
-    const listSpy = jest.spyOn(recurring, 'fetchRecurring').mockResolvedValue({
-      summary: { monthly_total: 1938, by_kind: { loan: 1938 }, active_count: 1, next_due: null },
-      items: [loan],
-      card_emis: [],
-    } as never);
+    const listSpy = mockPanelData();
     const updateSpy = jest
       .spyOn(subscriptions, 'updateSubscription')
       .mockRejectedValue(new SubscriptionChangedError(paidOff));
@@ -169,5 +173,26 @@ describe('stale recurring edit', () => {
     // The list is read again and the stale form is gone.
     expect(listSpy).toHaveBeenCalledTimes(2);
     expect(queryByText('Save changes')).toBeNull();
+  });
+
+  it('Cancel on a stale row reloads and says so instead of overwriting', async () => {
+    const listSpy = mockPanelData();
+    const updateSpy = jest
+      .spyOn(subscriptions, 'updateSubscription')
+      .mockRejectedValue(new SubscriptionChangedError(paidOff));
+
+    const { findByTestId, findByText, findByLabelText } = await render(<SubscriptionsPanel embedded />);
+    await fireEvent.press(await findByTestId('recurring-kind-loan'));
+    await fireEvent.press(await findByText('Bike loan'));
+    await fireEvent.press(await findByLabelText('Cancel Bike loan'));
+
+    await findByText('Bike loan changed a moment ago. Check it and try again.');
+    expect(updateSpy.mock.calls[0][2]).toMatchObject({
+      status: 'cancelled',
+      expected_next_due_date: '2026-09-02',
+      expected_status: 'active',
+    });
+    expect(listSpy).toHaveBeenCalledTimes(2);
+    expect(mockAlert).not.toHaveBeenCalled();
   });
 });
