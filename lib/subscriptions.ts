@@ -114,7 +114,30 @@ export type SubscriptionPayload = {
    * schedule on; an older one leaves it alone.
    */
   log_payment_on?: string;
+  /**
+   * Update only: the schedule as the form read it. When autopay or Mark paid
+   * has moved the item since, the server saves nothing and answers 409
+   * (`SubscriptionChangedError`), so a stale form cannot reopen a closed loan
+   * at its old due date. An older API ignores them.
+   */
+  expected_next_due_date?: string;
+  expected_status?: SubscriptionStatus;
 };
+
+/**
+ * The item moved on (autopay ran, or it was marked paid elsewhere) after the
+ * form was opened, so the save was refused. `current` is the item as it now
+ * stands, when the server sent it.
+ */
+export class SubscriptionChangedError extends Error {
+  readonly current: Subscription | null;
+
+  constructor(current: Subscription | null) {
+    super('This changed after you opened it. Nothing was saved.');
+    this.name = 'SubscriptionChangedError';
+    this.current = current;
+  }
+}
 
 /** `income` is money in on a schedule — a salary, rent received. */
 export type RecurringKind = 'subscription' | 'loan' | 'investment' | 'bill' | 'income';
@@ -301,6 +324,16 @@ export const updateSubscription = async (
       ...payload,
     }),
   });
+  if (response.status === 409) {
+    let current: Subscription | null = null;
+    try {
+      const body = await response.json();
+      if (body?.subscription && typeof body.subscription === 'object') current = body.subscription;
+    } catch {
+      // The refusal stands without the item; the caller reloads.
+    }
+    throw new SubscriptionChangedError(current);
+  }
   if (!response.ok) {
     throw new Error(await readSubscriptionError(response, 'Unable to update this subscription.'));
   }
