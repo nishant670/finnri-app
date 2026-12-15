@@ -259,7 +259,7 @@ export default function HomeScreen() {
   const {
     items: offlineQueue,
     isSending: isSendingOfflineQueue,
-    refresh: refreshOfflineQueue,
+    noteKept: noteOfflineSaveKept,
     flush: flushOfflineQueue,
     discard: discardOfflineSave,
   } = useOfflineQueue(token, user?.uuid);
@@ -1523,7 +1523,7 @@ export default function HomeScreen() {
           setSaveUndoIds([]);
           setSaveConfirmation('Saved on this phone · will send when online');
           setNewTransactionId(null);
-          void refreshOfflineQueue();
+          void noteOfflineSaveKept();
           return;
         }
         const { entry: createdEntry, convertedToEMI } = outcome.result;
@@ -1606,7 +1606,7 @@ export default function HomeScreen() {
       loggedEntries,
       modalMode,
       offerReceiptBalance,
-      refreshOfflineQueue,
+      noteOfflineSaveKept,
       recordRefund,
       refundReceived,
       router,
