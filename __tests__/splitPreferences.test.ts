@@ -1,4 +1,6 @@
 import {
+  composerFriendOptions,
+  soloGroupFirstStep,
   computeSplitShares,
   CURRENT_USER_KEY,
   defaultSplitToComposerKeys,
@@ -334,5 +336,27 @@ describe('describeMemberInvites', () => {
     expect(message).toContain('Arjun is not on Finnri yet');
     // The unreachable friend must not be listed twice under two headings.
     expect(message).not.toContain('Flatmate is not on Finnri yet');
+  });
+});
+
+describe('a group nobody else has joined', () => {
+  const friends = [{ id: 7, name: 'Biwi' }, { id: 8, name: 'Rahul' }];
+  const friendById = new Map(friends.map((friend) => [friend.id, friend]));
+  const solo = { id: 1, viewer_role: 'owner', members: [] } as unknown as Parameters<typeof composerFriendOptions>[0];
+
+  it('names nobody on the split screen, not every friend', () => {
+    expect(composerFriendOptions(solo, friends, friendById)).toEqual([]);
+    expect(composerFriendOptions(null, friends, friendById)).toEqual(friends);
+    const withRahul = { ...solo, members: [{ friend_id: 8 }] } as unknown as typeof solo;
+    expect(composerFriendOptions(withRahul, friends, friendById)).toEqual([friends[1]]);
+  });
+
+  it('asks the owner about people before the first expense only', () => {
+    const owner = { groupHasMembers: false, canManage: true, hasFriends: true };
+    expect(soloGroupFirstStep({ ...owner, groupHasExpenses: false })).toBe('ask');
+    expect(soloGroupFirstStep({ ...owner, groupHasExpenses: true })).toBe('add_expense');
+    expect(soloGroupFirstStep({ ...owner, hasFriends: false, groupHasExpenses: true })).toBe('add_expense');
+    expect(soloGroupFirstStep({ ...owner, groupHasMembers: true, groupHasExpenses: false })).toBe('add_expense');
+    expect(soloGroupFirstStep({ groupHasMembers: false, canManage: false, hasFriends: false, groupHasExpenses: false })).toBe('add_friend');
   });
 });

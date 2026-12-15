@@ -1030,7 +1030,10 @@ export function TransactionFormModal({
       clearTimeout(timer);
     };
   }, [authToken, form.amount, form.emiRatePct, form.emiTenureMonths, isEMICreditCard, visible]);
-  const paymentLanguage = getPaymentLanguage(form.type);
+  // Somebody else's payment is theirs to describe, not one of the user's
+  // accounts: the row asks only how they paid.
+  const paymentLanguage =
+    splitContext && !personalPayment ? { label: 'They paid' } : getPaymentLanguage(form.type);
   const modeOptions = useMemo(
     () =>
       form.type === 'Income'
@@ -2547,6 +2550,11 @@ export function TransactionFormModal({
                       {isFlagged('title') ? <CheckTag /> : null}
                     </View>
 
+                    {/* Who paid comes before what they paid with. Below it, the
+                        user met "Paid with" and their own accounts first, with
+                        no way yet to say that a friend had paid. */}
+                    {splitContext?.fields ? <View style={formStyles.splitFields}>{splitContext.fields}</View> : null}
+
                     <View
                       style={[
                         formStyles.fieldsCard,
@@ -2769,8 +2777,6 @@ export function TransactionFormModal({
                     ) : null}
 
                     <View style={formStyles.feedback}>{renderAutoCreateFeedback()}</View>
-
-                    {splitContext?.fields ? <View style={formStyles.splitFields}>{splitContext.fields}</View> : null}
 
                     <View style={formStyles.block}>
                       <FormDisclosure
