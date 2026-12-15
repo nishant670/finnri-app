@@ -1,6 +1,7 @@
 import {
   composerFriendOptions,
   soloGroupFirstStep,
+  splitWithNobodyStep,
   computeSplitShares,
   CURRENT_USER_KEY,
   defaultSplitToComposerKeys,
@@ -358,5 +359,38 @@ describe('a group nobody else has joined', () => {
     expect(soloGroupFirstStep({ ...owner, hasFriends: false, groupHasExpenses: true })).toBe('add_expense');
     expect(soloGroupFirstStep({ ...owner, groupHasMembers: true, groupHasExpenses: false })).toBe('add_expense');
     expect(soloGroupFirstStep({ groupHasMembers: false, canManage: false, hasFriends: false, groupHasExpenses: false })).toBe('add_friend');
+  });
+});
+
+describe('splitWithNobodyStep', () => {
+  const managed = { name: 'Goa', viewer_can_manage: true };
+  const joined = { name: 'Goa', viewer_can_manage: false };
+
+  it('stays out of the way when somebody else can be named', () => {
+    expect(splitWithNobodyStep({ othersCount: 1, group: joined, canChangeGroup: false })).toBeNull();
+    expect(splitWithNobodyStep({ othersCount: 2, group: null, canChangeGroup: true })).toBeNull();
+  });
+
+  it('splits with the whole group only in a group the user manages', () => {
+    expect(splitWithNobodyStep({ othersCount: 0, group: managed, canChangeGroup: false })).toEqual({
+      kind: 'split_with_group',
+    });
+  });
+
+  it('sends someone with no group and no friends to add a friend', () => {
+    expect(splitWithNobodyStep({ othersCount: 0, group: null, canChangeGroup: true })).toMatchObject({
+      kind: 'nobody',
+      canAddFriend: true,
+    });
+  });
+
+  it("tells a member of someone else's empty group where to go instead", () => {
+    const free = splitWithNobodyStep({ othersCount: 0, group: joined, canChangeGroup: true });
+    expect(free).toMatchObject({ kind: 'nobody', canAddFriend: false });
+    expect(free?.kind === 'nobody' && free.message).toMatch(/only its owner can add people/);
+    expect(free?.kind === 'nobody' && free.message).toMatch(/choose No group or another group/);
+
+    const locked = splitWithNobodyStep({ othersCount: 0, group: joined, canChangeGroup: false });
+    expect(locked?.kind === 'nobody' && locked.message).toMatch(/Ask them to add people/);
   });
 });

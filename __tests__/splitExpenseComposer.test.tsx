@@ -188,12 +188,22 @@ it('asks who paid before what it was paid with', async () => {
   expect(order.indexOf('Change split.')).toBeLessThan(order.indexOf('Paid with'));
 });
 
+const aloneSelection = {
+  selfKey: 'me',
+  payerKey: 'me',
+  fullAmount: false,
+  participantKeys: ['me'],
+  tab: 'equally' as const,
+  weights: {},
+};
+
 it('offers only your own payment in a group nobody else has joined', async () => {
   const onSelectPayer = jest.fn();
   const ui = await render(
     <SplitChoiceScreen
       people={[{ key: 'me', label: 'You', subtitle: '' }]}
-      selection={{ selfKey: 'me', payerKey: 'me', fullAmount: false, participantKeys: ['me'], tab: 'equally', weights: {} }}
+      selection={aloneSelection}
+      group={{ name: 'Goa', viewer_can_manage: true }}
       onBack={jest.fn()}
       onSelectPayer={onSelectPayer}
       onMoreOptions={jest.fn()}
@@ -203,4 +213,100 @@ it('offers only your own payment in a group nobody else has joined', async () =>
   expect(ui.queryByText('You are owed the full amount.')).toBeNull();
   expect(ui.queryByText(/paid, split equally/)).toBeNull();
   expect(ui.queryByText('More options')).toBeNull();
+});
+
+// #233 follow-up: only a group's manager can save a split with everyone who
+// joins, so nobody else is offered it and then refused at Save.
+it('offers no split with the group to someone who cannot manage it', async () => {
+  const onSelectPayer = jest.fn();
+  const ui = await render(
+    <SplitChoiceScreen
+      people={[{ key: 'me', label: 'You', subtitle: '' }]}
+      selection={aloneSelection}
+      group={{ name: 'Goa', viewer_can_manage: false }}
+      canChangeGroup
+      onBack={jest.fn()}
+      onSelectPayer={onSelectPayer}
+      onMoreOptions={jest.fn()}
+      onAddFriend={jest.fn()}
+    />
+  );
+  expect(await ui.findByText('Nobody to split this with yet')).toBeTruthy();
+  expect(ui.getByText(/choose No group or another group/)).toBeTruthy();
+  expect(ui.queryByText('You paid. Split equally with everyone who joins.')).toBeNull();
+  // Adding a friend would not put them in somebody else's group.
+  expect(ui.queryByText('Add a friend')).toBeNull();
+});
+
+it('sends someone with no group and no friends to add a friend', async () => {
+  const onAddFriend = jest.fn();
+  const ui = await render(
+    <SplitChoiceScreen
+      people={[{ key: 'me', label: 'You', subtitle: '' }]}
+      selection={aloneSelection}
+      group={null}
+      canChangeGroup
+      onBack={jest.fn()}
+      onSelectPayer={jest.fn()}
+      onMoreOptions={jest.fn()}
+      onAddFriend={onAddFriend}
+    />
+  );
+  expect(await ui.findByText('Nobody to split this with yet')).toBeTruthy();
+  expect(ui.queryByText('You paid. Split equally with everyone who joins.')).toBeNull();
+  expect(ui.queryByText('You paid, split equally.')).toBeNull();
+  await fireEvent.press(ui.getByText('Add a friend'));
+  expect(onAddFriend).toHaveBeenCalledTimes(1);
+});
+
+it('still offers the usual choices when there is somebody to split with', async () => {
+  const ui = await render(
+    <SplitChoiceScreen
+      people={[
+        { key: 'me', label: 'You', subtitle: '' },
+        { key: '3', label: 'Riya', subtitle: '' },
+      ]}
+      selection={{ ...aloneSelection, participantKeys: ['me', '3'] }}
+      group={{ name: 'Goa', viewer_can_manage: false }}
+      onBack={jest.fn()}
+      onSelectPayer={jest.fn()}
+      onMoreOptions={jest.fn()}
+    />
+  );
+  expect(await ui.findByText('You paid, split equally.')).toBeTruthy();
+  expect(ui.getByText('More options')).toBeTruthy();
+  expect(ui.queryByText('Nobody to split this with yet')).toBeNull();
+});
+
+it("says on the expense screen when there is nobody to split with", async () => {
+  const ui = await render(
+    <AddExpenseModal
+      visible
+      isEdit={false}
+      initialData={initialData}
+      accounts={accounts}
+      amount="1000"
+      onChangeAmount={jest.fn()}
+      flowScreen="expense"
+      onChangeFlowScreen={jest.fn()}
+      personalPayment
+      payerLocked={false}
+      groups={[]}
+      selectedGroup={null}
+      selectedGroupId={null}
+      isGroupLocked={false}
+      people={[{ key: 'me', label: 'You', subtitle: '' }]}
+      selection={aloneSelection}
+      onSelectGroup={jest.fn()}
+      onSelectPayer={jest.fn()}
+      onToggleParticipant={jest.fn()}
+      onToggleAllParticipants={jest.fn()}
+      onChangeAdjustSplitTab={jest.fn()}
+      onChangeSplitWeight={jest.fn()}
+      onApplySplit={jest.fn()}
+      onSave={jest.fn()}
+      onClose={jest.fn()}
+    />
+  );
+  expect(await ui.findByLabelText('Change split. Nobody to split with yet.')).toBeTruthy();
 });

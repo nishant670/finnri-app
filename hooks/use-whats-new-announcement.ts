@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { isAppRelocked, relockIfDue } from '@/lib/app-relock';
 import { currentBuild, markNotesSeen, readSeenNotes, useAppUpdateStore } from '@/lib/app-update';
 import { unseenBundledReleases, type WhatsNewRelease } from '@/lib/whats-new/releases';
 
@@ -21,10 +22,11 @@ export function useWhatsNewAnnouncement({ canInterrupt }: { canInterrupt: () => 
   const shownRef = useRef(false);
 
   const check = useCallback(async () => {
-    if (shownRef.current || !useAppUpdateStore.getState().entered) return;
+    // Never while the re-lock is up; Home checks again on unlock.
+    if (shownRef.current || !useAppUpdateStore.getState().entered || relockIfDue()) return;
     const seen = await readSeenNotes();
     const unseen = unseenBundledReleases(seen ?? { build: 0, fingerprint: null }, currentBuild());
-    if (unseen.length === 0 || shownRef.current || !canInterrupt()) return;
+    if (unseen.length === 0 || shownRef.current || isAppRelocked() || !canInterrupt()) return;
     shownRef.current = true;
     setRelease(unseen[0]);
   }, [canInterrupt]);

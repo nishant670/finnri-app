@@ -3,6 +3,7 @@ import React from 'react';
 
 import { GiftPassModal } from '@/components/billing/GiftPassModal';
 import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
+import { useAppRelock } from '@/lib/app-relock';
 import { GIFT_PASS_NOTIFICATION_TYPE, latestUnreadGift } from '@/lib/gift-pass';
 import type { AppNotification } from '@/lib/notifications';
 
@@ -78,6 +79,21 @@ describe('useGiftPassAnnouncement', () => {
     await act(async () => hook.result.current.check());
     expect(hook.result.current.gift).toBeNull();
     expect(onAnnounce).not.toHaveBeenCalled();
+  });
+
+  it('stands aside while the re-lock is up, and asks again after it', async () => {
+    mockFetchNotifications.mockResolvedValue({ notifications: [notification({ id: 7 })] });
+    const { hook } = await setup();
+    useAppRelock.setState({ locked: true });
+    try {
+      await act(async () => hook.result.current.check());
+      expect(mockFetchNotifications).not.toHaveBeenCalled();
+      expect(hook.result.current.gift).toBeNull();
+    } finally {
+      useAppRelock.setState({ locked: false, backgroundedAt: null });
+    }
+    await act(async () => hook.result.current.check());
+    expect(hook.result.current.gift?.id).toBe(7);
   });
 
   it('never asks a guest', async () => {

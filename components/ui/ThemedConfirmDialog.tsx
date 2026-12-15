@@ -6,6 +6,7 @@ import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-nat
 import { ThemedText } from '@/components/themed-text';
 import { PressableView } from '@/components/ui/PressableView';
 import { mixHex } from '@/constants/theme';
+import { useOpenAfterUnlock } from '@/hooks/use-relock-gate';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { haptics } from '@/lib/haptics';
 
@@ -155,7 +156,7 @@ type DialogFrameProps = {
  * contents read as loose text on the screen rather than as a dialog.
  */
 function DialogFrame({
-  visible,
+  visible: requested,
   lookStyle,
   iconName,
   title,
@@ -167,6 +168,9 @@ function DialogFrame({
 }: DialogFrameProps) {
   const theme = useThemeTokens();
   const { buzz } = lookStyle;
+  // Never over the re-lock's PIN screen: one asked for while it is up (a
+  // fetched invite, a failed save) opens once it is passed.
+  const visible = useOpenAfterUnlock(requested);
 
   useEffect(() => {
     if (visible && buzz) haptics.rejected();

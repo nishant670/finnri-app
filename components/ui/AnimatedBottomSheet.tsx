@@ -11,6 +11,7 @@ import {
 
 import { Motion } from '@/constants/theme';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
+import { useOpenAfterUnlock } from '@/hooks/use-relock-gate';
 import { useMotion } from '@/hooks/use-motion';
 
 /**
@@ -36,7 +37,7 @@ type AnimatedBottomSheetProps = {
 const SHEET_OFFSET = 48;
 
 export function AnimatedBottomSheet({
-  visible,
+  visible: requested,
   onClose,
   children,
   sheetStyle,
@@ -45,6 +46,9 @@ export function AnimatedBottomSheet({
   avoidKeyboard = false,
   onDismiss,
 }: AnimatedBottomSheetProps) {
+  // A sheet raised while the re-lock is up (the plans sheet after a refused
+  // AI read, the after-update notes) opens once it is passed, not over the PIN.
+  const visible = useOpenAfterUnlock(requested);
   const [isMounted, setIsMounted] = useState(visible);
   const keyboardInset = useKeyboardInset(avoidKeyboard);
   const progress = useRef(new Animated.Value(0)).current;

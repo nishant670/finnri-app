@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { PrimaryButton } from '@/components/ui/Button';
+import { useOpenAfterUnlock } from '@/hooks/use-relock-gate';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { currentBuild, markNotesSeen, readSeenNotes, useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
@@ -36,7 +37,10 @@ export function AppUpdateWatcher() {
     })();
   }, []);
 
-  return offer.kind === 'required' ? <UpdateRequiredScreen /> : null;
+  // Found on a return to the app, which is also when the re-lock comes up: it
+  // waits for the PIN rather than covering it.
+  const required = useOpenAfterUnlock(offer.kind === 'required');
+  return required ? <UpdateRequiredScreen /> : null;
 }
 
 /**

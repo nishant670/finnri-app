@@ -80,3 +80,19 @@ export const noteForegrounded = (now = Date.now()) => {
 export const unlockApp = () => useAppRelock.setState({ locked: false, backgroundedAt: null });
 
 export const isAppRelocked = () => useAppRelock.getState().locked;
+
+/**
+ * Runs `listener` each time the re-lock is passed, for the checks that stood
+ * aside while it was up (a pending invite, a gift, the after-update notes).
+ *
+ * A tick late and only while still signed in: Switch account unlocks and then
+ * signs out in the same breath, and nothing should be fetched for the person
+ * who just left. Returns the unsubscribe.
+ */
+export const onAppUnlocked = (listener: () => void) =>
+  useAppRelock.subscribe((state, previous) => {
+    if (!previous.locked || state.locked) return;
+    setTimeout(() => {
+      if (!useAppRelock.getState().locked && useAuthStore.getState().token) listener();
+    }, 0);
+  });

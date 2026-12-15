@@ -24,6 +24,7 @@ import {
   computeSplitShares,
   describeSplitTab,
   splitParticipantKeys,
+  splitWithNobodyStep,
   sumSplitWeights,
   type AdjustSplitTab,
   type SplitSelection,
@@ -80,6 +81,7 @@ export function AddExpenseModal({
   onChangeAdjustSplitTab,
   onChangeSplitWeight,
   onApplySplit,
+  onAddFriend,
   onSave,
   onClose,
 }: {
@@ -111,12 +113,21 @@ export function AddExpenseModal({
   onChangeAdjustSplitTab: (tab: AdjustSplitTab) => void;
   onChangeSplitWeight: (key: string, value: string) => void;
   onApplySplit: () => void;
+  /** Leaves the expense to add a friend: offered when there is nobody to split with. */
+  onAddFriend?: () => void;
   onSave: (form: EntryForm) => Promise<void>;
   onClose: () => void;
 }) {
+  const nobodyStep = splitWithNobodyStep({
+    othersCount: people.filter((person) => person.key !== selection.selfKey).length,
+    group: selectedGroup,
+    canChangeGroup: !isGroupLocked && groups.length > 0,
+  });
   const splitLabel = splitWithGroup
     ? 'Split equally with everyone who joins.'
-    : describeSplitChoice(selection, people);
+    : nobodyStep?.kind === 'nobody'
+      ? 'Nobody to split with yet.'
+      : describeSplitChoice(selection, people);
   const onDraftChange = useCallback(
     (form: EntryForm) => onChangeAmount(form.amount),
     [onChangeAmount]
@@ -203,6 +214,9 @@ export function AddExpenseModal({
               people={people}
               selection={selection}
               payerLocked={payerLocked}
+              group={selectedGroup}
+              canChangeGroup={!isGroupLocked && groups.length > 0}
+              onAddFriend={onAddFriend}
               onBack={() => onChangeFlowScreen('expense')}
               onSelectPayer={onSelectPayer}
               onMoreOptions={() => onChangeFlowScreen('adjust_split')}
@@ -258,6 +272,9 @@ export function SplitChoiceScreen({
   title,
   variant = 'expense',
   payerLocked = false,
+  group = null,
+  canChangeGroup = false,
+  onAddFriend,
   onBack,
   onDone,
   onSelectPayer,
@@ -265,6 +282,12 @@ export function SplitChoiceScreen({
 }: {
   people: SplitSlotPerson[];
   selection: SplitSelection;
+  /** The expense's group, or null for none. Decides what a split with nobody else can be. */
+  group?: Pick<SplitGroup, 'name' | 'viewer_can_manage'> | null;
+  /** Whether the expense screen still lets them choose another group, or none. */
+  canChangeGroup?: boolean;
+  /** Offered when there is nobody to split with and no group: go and add a friend. */
+  onAddFriend?: () => void;
   title?: string;
   /**
    * A group default is a ratio, not a record of one evening. Who laid the money
@@ -290,11 +313,20 @@ export function SplitChoiceScreen({
   const otherName = activeOther?.label ?? 'Friend';
   const payerIsFixed = variant === 'default';
   const cannotChangePayer = payerIsFixed || payerLocked;
-  // A group nobody else has joined yet. There is nobody to owe the user the
-  // full amount and nobody else who could have paid: the only expense that
-  // means anything is the user's own, shared with whoever joins.
-  const aloneInGroup = variant === 'expense' && others.length === 0;
-  const choices: { key: string; payerKey: string; fullAmount: boolean; label: string }[] = aloneInGroup
+  // Nobody else to name. In a group the user manages, the only expense that
+  // means anything is their own, shared with whoever joins: nobody can owe
+  // them the full amount and nobody else could have paid. Anywhere else that
+  // can't be saved (only a manager splits with the whole group), so the step
+  // says what to do instead of offering choices that fail at Save.
+  const nobodyStep =
+    variant === 'expense'
+      ? splitWithNobodyStep({ othersCount: others.length, group, canChangeGroup })
+      : null;
+  const aloneInGroup = nobodyStep?.kind === 'split_with_group';
+  const nobodyToSplitWith = nobodyStep?.kind === 'nobody' ? nobodyStep : null;
+  const choices: { key: string; payerKey: string; fullAmount: boolean; label: string }[] = nobodyToSplitWith
+    ? []
+    : aloneInGroup
     ? [
         {
           key: 'self_equal',
@@ -400,7 +432,29 @@ export function SplitChoiceScreen({
             </View>
           ) : null}
 
-          {aloneInGroup ? (
+          {nobodyToSplitWith ? (
+            <View testID="split-nobody" className="gap-3">
+              <TText
+                className="text-xl"
+                style={{ color: theme.text, fontFamily: Fonts.body }}>
+                Nobody to split this with yet
+              </TText>
+              <TText className="text-sm" style={{ color: theme.muted }}>
+                {nobodyToSplitWith.message}
+              </TText>
+              {nobodyToSplitWith.canAddFriend && onAddFriend ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onAddFriend}
+                  className="mt-6 min-h-14 items-center justify-center self-center rounded border px-8"
+                  style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+                  <TText variant="button" style={{ color: theme.text }}>
+                    Add a friend
+                  </TText>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : aloneInGroup ? (
             <TText className="mt-6 text-sm" style={{ color: theme.muted }}>
               Once people join, you can say who paid and split it any way you like.
             </TText>
