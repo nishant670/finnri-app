@@ -2,6 +2,7 @@ import {
   SMS_ENTRY_NOTE,
   readPastedTexts,
   readSms,
+  readSmsAmount,
   readSmsDate,
   smsDraft,
   smsHash,
@@ -275,7 +276,9 @@ describe('smsDraft', () => {
 describe('review fixes (12 Dec): texts that read as the wrong money', () => {
   it('a biller receiving your payment is money out, not income', () => {
     expect(
-      txn('We have received your payment of Rs.799.00 towards Airtel bill for 98XXXXXX12. Thank you.')
+      txn(
+        'We have received your payment of Rs.799.00 towards Airtel bill for 98XXXXXX12. Thank you.'
+      )
     ).toMatchObject({ direction: 'debit', amount: 799, category: 'Bills' });
     expect(
       txn('Payment of Rs 1,200.00 received for your BESCOM electricity bill on 10-12-2026.')
@@ -322,7 +325,9 @@ describe('review fixes (12 Dec): texts that read as the wrong money', () => {
       )
     ).toBe('skipped:promo');
     expect(
-      kindOf(readSms('Congrats! Rs.5,000 credited instantly. Get a pre-approved loan. Apply now', NOW))
+      kindOf(
+        readSms('Congrats! Rs.5,000 credited instantly. Get a pre-approved loan. Apply now', NOW)
+      )
     ).toBe('skipped:promo');
     // A real credit with an ad tacked on keeps its account number, and stays a credit.
     expect(
@@ -343,7 +348,9 @@ describe('review fixes (12 Dec): texts that read as the wrong money', () => {
 
   it("takes the person's bank, not the payee's UPI handle", () => {
     expect(
-      txn('Rs.500.00 debited from A/c XX1234 on 09-12-26 to VPA swiggy@icici UPI Ref 634512345680. -Federal Bank')
+      txn(
+        'Rs.500.00 debited from A/c XX1234 on 09-12-26 to VPA swiggy@icici UPI Ref 634512345680. -Federal Bank'
+      )
     ).toMatchObject({ bank: 'Federal', merchant: 'Swiggy' });
     expect(
       txn('Rs.500.00 debited from A/c XX1234 on 09-12-26 to VPA swiggy@icici UPI Ref 634512345680')
@@ -355,7 +362,127 @@ describe('review fixes (12 Dec): texts that read as the wrong money', () => {
     expect(readSmsDate('Spent at DMART on Dec 10, 2026.', NOW)).toBe('2026-12-10');
     expect(readSmsDate('on December 9 2026', NOW)).toBe('2026-12-09');
     expect(
-      txn('Thank you for using HDFC Bank Card XX1234 for Rs. 1500.00 at AMAZON on 2026-12-09:13:45:12')
+      txn(
+        'Thank you for using HDFC Bank Card XX1234 for Rs. 1500.00 at AMAZON on 2026-12-09:13:45:12'
+      )
     ).toMatchObject({ direction: 'debit', amount: 1500, merchant: 'Amazon', date: '2026-12-09' });
+  });
+});
+
+describe('review fixes (15 Dec): reversals, money from others, lakh amounts', () => {
+  // A reversal gives back an earlier spend: money in (a refund), never a second spend.
+  it.each([
+    [
+      'Dear Customer, your Txn of Rs.500.00 at AMAZON on 10-12-26 has been reversed to your a/c XX1234.',
+      { amount: 500, merchant: 'Amazon', date: '2026-12-10', last4: '1234' },
+    ],
+    [
+      'Your purchase of Rs 499 at Amazon on HDFC Bank Card xx1234 has been refunded.',
+      { amount: 499, merchant: 'Amazon', bank: 'HDFC', last4: '1234' },
+    ],
+    [
+      'Rs.500 debited from a/c XX1234 on 10-12-26 has been reversed. UPI Ref 123456789012',
+      { amount: 500, merchant: null, date: '2026-12-10' },
+    ],
+    [
+      'Amount of Rs 500 debited from your a/c XX1234 on 10-Dec-26 has been credited back. -HDFC',
+      { amount: 500, merchant: null, bank: 'HDFC' },
+    ],
+    [
+      'Refund of Rs 499 from AMAZON credited to your HDFC Bank Credit Card XX1234 on 09-12-26.',
+      { amount: 499, merchant: 'Amazon', mode: 'Credit Card' },
+    ],
+  ])('reads "%s" as a refund', (text, expected) => {
+    const r = txn(text);
+    expect(r).toMatchObject({ ...expected, direction: 'credit', refund: true, category: 'Refund' });
+    expect(smsDraft(r)).toMatchObject({ type: 'income' });
+  });
+
+  it.each([
+    [
+      'skipped:failed',
+      'Your txn of Rs 500 at SWIGGY failed. The amount will be reversed to your a/c XX1234 within 5 days',
+    ],
+    [
+      'skipped:failed',
+      'Your UPI txn of Rs 500 to abc@ybl failed. Amount debited will be refunded in 48 hrs.',
+    ],
+    [
+      'skipped:refund_due',
+      'Rs.500 debited from A/c XX1234 on 10-12-26 will be reversed within 5 working days. -SBI',
+    ],
+    [
+      'skipped:refund_due',
+      'Refund of Rs 499 for your Amazon order will be credited to A/c XX1234 in 5-7 days.',
+    ],
+  ])('a failed payment or a refund still to come is not drafted (%s)', (expected, text) => {
+    expect(kindOf(readSms(text, NOW))).toBe(expected);
+  });
+
+  it.each([
+    [
+      'RAHUL has paid you Rs 500 to your HDFC Bank A/c XX1234 UPI Ref 634512345678',
+      { amount: 500, merchant: 'Rahul', bank: 'HDFC', last4: '1234', mode: 'UPI' },
+    ],
+    [
+      'Rs.500 sent to you by RAHUL; credited to a/c XX1234 on 10-12-26',
+      { amount: 500, merchant: 'Rahul', last4: '1234', date: '2026-12-10' },
+    ],
+  ])('money someone paid you is money in: "%s"', (text, expected) => {
+    expect(txn(text)).toMatchObject({ ...expected, direction: 'credit', refund: false });
+  });
+
+  it.each([
+    ['Rs 1.5 lakh credited to your a/c XX1234 on 10-12-26 -SBI', 150000],
+    ['Rs 2 lakhs credited to your a/c XX1234 on 10-12-26 -SBI', 200000],
+    ['INR 3 lac received in A/c XX1234 from ACME on 10-12-26', 300000],
+    ['Rs 5L credited to A/c XX1234 on 10-12-26 by NEFT from ACME', 500000],
+    ['Rs 1.2 crore credited to A/c XX1234 on 10-12-26 by RTGS from ACME', 12000000],
+    ['Rs.1,00,000.00 credited to A/c XX1234 on 10-12-26', 100000],
+  ])('reads "%s" as %d', (text, amount) => {
+    expect(txn(text).amount).toBe(amount);
+  });
+
+  it('does not take "Cr" (credited) for crore', () => {
+    expect(readSmsAmount('INR 500.00 Cr to A/c XX1234 on 10-12-26')).toBe(500);
+  });
+
+  it('keeps titles and trailing words out of merchant names', () => {
+    expect(
+      txn('Rs 2,000.00 debited from A/c XX1234 on 09-12-26 -Transferred to Mr. RAHUL KUMAR')
+        .merchant
+    ).toBe('Rahul Kumar');
+  });
+
+  // Ordinary alerts read exactly as before.
+  it.each([
+    [
+      'Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 10/12/26 Ref 634512345678',
+      { direction: 'debit', amount: 250, merchant: 'Swiggy', mode: 'UPI', refund: false },
+    ],
+    [
+      'Spent Rs.1,299.00 On HDFC Bank Card 5678 At AMAZON On 2026-12-09:13:45:12 Bal Rs.45,210.50',
+      { direction: 'debit', amount: 1299, merchant: 'Amazon', mode: 'Credit Card', refund: false },
+    ],
+    [
+      'Rs 300 paid to RAJU STORE via UPI from A/c XX1234 on 09-12-26 Ref 634500001234',
+      { direction: 'debit', amount: 300, merchant: 'Raju Store', mode: 'UPI' },
+    ],
+    [
+      'Your A/c XX1234 is credited with INR 85,000.00 on 01-12-26 by NEFT from ACME TECHNOLOGIES PVT LTD towards SALARY DEC. -HDFC',
+      { direction: 'credit', amount: 85000, category: 'Salary', refund: false },
+    ],
+    [
+      'Received Rs.500.00 in your HDFC Bank A/C *1234 from VPA rahul.sharma@okicici on 09-12-26',
+      { direction: 'credit', amount: 500, merchant: 'Rahul Sharma', refund: false },
+    ],
+  ])('still reads "%s"', (text, expected) => {
+    expect(txn(text)).toMatchObject(expected);
+  });
+
+  it('still skips an ATM withdrawal', () => {
+    expect(
+      kindOf(readSms('Rs 2000.00 withdrawn at ATM S1AW1234 from A/c XX1234 on 10-12-26.', NOW))
+    ).toBe('skipped:atm');
   });
 });

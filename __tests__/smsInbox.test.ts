@@ -8,9 +8,12 @@ import {
   countWaiting,
   describeAdded,
   emptyInbox,
+  inboxSession,
+  joinInboxSession,
   loadInbox,
   saveInbox,
   settleItems,
+  showInboxSession,
   subscribeSmsInbox,
 } from '@/lib/sms-inbox';
 import { SKIP_LABELS, readPastedTexts, readSms } from '@/lib/sms-parse';
@@ -111,5 +114,38 @@ describe('storage', () => {
     expect(
       Object.keys((await loadInbox('u1', start + 181 * 24 * 60 * 60 * 1000)).done)
     ).toHaveLength(0);
+  });
+});
+
+describe('inboxSession', () => {
+  it('is one inbox in memory per person while any screen shows it', async () => {
+    await saveInbox(addReadings(emptyInbox('u1'), readPastedTexts(SWIGGY, NOW)).inbox);
+    const first = inboxSession('u1');
+    const seen: number[] = [];
+    const leaveFirst = joinInboxSession('u1', first, (inbox) => seen.push(inbox.items.length));
+    await first.ready;
+    expect(first.inbox.current?.items).toHaveLength(1);
+
+    const second = inboxSession('u1');
+    expect(second).toBe(first);
+    const leaveSecond = joinInboxSession('u1', second, () => undefined);
+    showInboxSession(second, emptyInbox('u1'));
+    // The first screen hears the second's change and holds no copy of its own.
+    expect(seen).toEqual([0]);
+    expect(first.inbox.current?.items).toHaveLength(0);
+    expect(inboxSession('u2')).not.toBe(first);
+
+    leaveSecond();
+    expect(inboxSession('u1')).toBe(first);
+    leaveFirst();
+    // The last screen gone, the next one reads the phone's copy again.
+    expect(inboxSession('u1')).not.toBe(first);
+  });
+
+  it('signed out, each screen has its own empty inbox', async () => {
+    const session = inboxSession(null);
+    await session.ready;
+    expect(session.inbox.current).toBeNull();
+    expect(inboxSession(null)).not.toBe(session);
   });
 });
