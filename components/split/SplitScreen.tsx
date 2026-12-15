@@ -175,6 +175,7 @@ import {
   getSafeExportFileName,
   buildGroupExportCsv,
   formatFriendlySplitError,
+  groupRosterUpdate,
   type ParticipantDraft,
   type DuplicateFriendPair,
 } from '@/lib/split-screen-helpers';
@@ -354,6 +355,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [memberPickerGroupId, setMemberPickerGroupId] = useState<number | null>(null);
   const [memberPickerFriendIds, setMemberPickerFriendIds] = useState<number[]>([]);
+  /** The group's members when the picker opened; see `groupRosterUpdate`. */
+  const [memberPickerOpenMemberIds, setMemberPickerOpenMemberIds] = useState<number[]>([]);
   /** Contacts tapped in the picker; they only become friends on save. */
   const [memberPickerContactIds, setMemberPickerContactIds] = useState<string[]>([]);
   /** The picker opened from Friends, to add friends rather than group members. */
@@ -434,6 +437,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     null
   );
   const [selectedGroupFriendIds, setSelectedGroupFriendIds] = useState<number[]>([]);
+  /** The group's members when the editor opened; see `groupRosterUpdate`. */
+  const [groupEditorOpenMemberIds, setGroupEditorOpenMemberIds] = useState<number[]>([]);
   /** P28: names typed into a new group that are not friends yet. */
   const [newGroupMemberNames, setNewGroupMemberNames] = useState<string[]>([]);
 
@@ -1103,6 +1108,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setGroupBalanceAlertEnabled(false);
     setGroupBalanceAlertAmount('');
     setSelectedGroupFriendIds([]);
+    setGroupEditorOpenMemberIds([]);
     setNewGroupMemberNames([]);
   };
 
@@ -1205,6 +1211,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
             name: group.name,
             kind: group.kind ?? 'other',
             friend_ids: nextFriendIds,
+            // Only adding: nobody leaves, including anyone who joined since
+            // this list was loaded.
+            removed_friend_ids: [],
           });
           setSelectedGroupDetailId(group.id);
         }
@@ -1323,7 +1332,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           ? Math.round(balanceAlertAmount * 100) / 100
           : 0,
         ...(photoUrl === undefined ? {} : { photo_url: photoUrl }),
-        friend_ids: [...selectedGroupFriendIds, ...createdFriendIds],
+        ...(editingGroupId
+          ? groupRosterUpdate(groupEditorOpenMemberIds, [
+              ...selectedGroupFriendIds,
+              ...createdFriendIds,
+            ])
+          : { friend_ids: [...selectedGroupFriendIds, ...createdFriendIds] }),
       };
       const savedGroup = editingGroupId
         ? await updateSplitGroup(token, editingGroupId, payload)
@@ -1818,6 +1832,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setGroupBalanceAlertEnabled(alertAmount > 0);
     setGroupBalanceAlertAmount(alertAmount > 0 ? String(alertAmount) : '');
     setSelectedGroupFriendIds(summary.memberIds);
+    setGroupEditorOpenMemberIds(summary.memberIds);
     setEditingGroupId(summary.group.id);
     setError(null);
     setModal('group');
@@ -1927,6 +1942,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setGroupSettingsId(null);
     setMemberPickerGroupId(summary.group.id);
     setMemberPickerFriendIds(summary.memberIds);
+    setMemberPickerOpenMemberIds(summary.memberIds);
     setMemberSearchQuery('');
     setError(null);
   };
@@ -2036,6 +2052,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     const groupId = memberPickerGroupId;
     setMemberPickerGroupId(null);
     setMemberPickerFriendIds([]);
+    setMemberPickerOpenMemberIds([]);
     setMemberPickerContactIds([]);
     setMemberSearchQuery('');
     if (returnToGroup && groupId) {
@@ -2123,9 +2140,10 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       const savedGroup = await updateSplitGroup(token, memberPickerSummary.group.id, {
         name: memberPickerSummary.group.name,
         kind: memberPickerSummary.kind,
-        friend_ids: [
-          ...new Set([...memberPickerFriendIds, ...createdFriends.map((friend) => friend.id)]),
-        ],
+        ...groupRosterUpdate(memberPickerOpenMemberIds, [
+          ...memberPickerFriendIds,
+          ...createdFriends.map((friend) => friend.id),
+        ]),
       });
       reportMemberInvites(savedGroup.member_invites ?? []);
       const groupId = memberPickerSummary.group.id;
