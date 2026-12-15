@@ -1,6 +1,7 @@
 /**
  * B7 route C: bank texts pasted into the inbox are kept or ignored one by one,
- * each reaches the ledger once, and the text itself never leaves the phone.
+ * each reaches the ledger once, and the text itself never leaves the phone
+ * unless the person asks for a paid AI read of it.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, within } from '@testing-library/react-native';

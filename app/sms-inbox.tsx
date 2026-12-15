@@ -89,8 +89,10 @@ const draftFor = (item: InboxItem): ParseDraft | null =>
 
 /**
  * B7 route C: bank texts pasted into Finnri, read on the phone,
- * kept or ignored one by one. Nothing is saved until the person keeps it, and
- * the text itself never leaves the phone. Plan: docs/sms-inbox/PLAN_2026-12-10.md.
+ * kept or ignored one by one. Nothing is saved until the person keeps it. The
+ * text itself stays on the phone unless the person chooses the paid "Read with
+ * AI" for it (`readWithAi`, behind a confirm that says so): that sends that one
+ * text to Finnri's AI reader. Plan: docs/sms-inbox/PLAN_2026-12-10.md.
  */
 export default function SmsInboxScreen() {
   const router = useRouter();
@@ -601,8 +603,8 @@ export default function SmsInboxScreen() {
         <View style={[styles.privacy, { backgroundColor: colors.secondary }]}>
           <MaterialCommunityIcons name="cellphone-lock" size={18} color={colors.text} />
           <ThemedText variant="caption" style={styles.flex}>
-            Read on your phone, free. The texts never leave it, and nothing is saved until you keep
-            it.
+            Read on your phone, free. A text leaves it only if you choose Read with AI. Nothing is
+            saved until you keep it.
           </ThemedText>
         </View>
 

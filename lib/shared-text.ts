@@ -7,7 +7,7 @@ import { requireOptionalNativeModule } from 'expo';
  * opens `/sms-inbox`; the link carries no text, so nothing of it reaches logs
  * or the router. The inbox screen takes it from here exactly once and reads it
  * as if it had been pasted (`addReadings(readPastedTexts(text))`). The text
- * never leaves the phone.
+ * stays on the phone unless the person chooses the paid "Read with AI" for it.
  *
  * The link goes through the launch gate like any other (`app/+native-intent.ts`):
  * under the splash or the PIN screen it is held, and the inbox opens once the

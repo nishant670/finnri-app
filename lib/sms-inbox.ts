@@ -11,7 +11,8 @@ import type { UnconfirmedSave } from '@/lib/tray-save';
  * Each person has their own inbox under their own key, so a second account on
  * the phone never sees the first one's texts. The texts stay here; only what a
  * person keeps leaves the phone, as an ordinary entry without the text
- * (`docs/sms-inbox/PLAN_2026-12-10.md` §5).
+ * (`docs/sms-inbox/PLAN_2026-12-10.md` §5). The one exception is a text the
+ * person chooses to send to the paid "Read with AI" (`app/sms-inbox.tsx`).
  *
  * Kept and ignored texts are remembered by their hash for a while, so pasting
  * or sharing the same alert again doesn't bring it back.
