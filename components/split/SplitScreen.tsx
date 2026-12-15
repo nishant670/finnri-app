@@ -3269,10 +3269,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
             handleSelectBillGroup(groupId);
           }}
           onChangeFlowScreen={setExpenseFlowScreen}
-          onSelectPayer={(payerKey, fullAmount) => {
+          onSelectPayer={(payerKey, fullAmount, splitEqually) => {
             billAllocationChanged.current = true;
             setSplitPayerKey(payerKey);
             setSplitFullAmount(fullAmount);
+            // The typed weights stay, so More options still shows them.
+            if (splitEqually) setAdjustSplitTab('equally');
           }}
           onToggleParticipant={(key) => {
             billAllocationChanged.current = true;

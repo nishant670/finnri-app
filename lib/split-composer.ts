@@ -1,6 +1,12 @@
 import type { EntryForm } from '@/components/transactions/TransactionFormModal';
 import { toAmountInputValue, roundToPaise } from './money';
-import { CURRENT_USER_KEY, friendSplitKey, type SplitSelection } from './split-preferences';
+import {
+  CURRENT_USER_KEY,
+  friendSplitKey,
+  isEqualSplit,
+  splitParticipantKeys,
+  type SplitSelection,
+} from './split-preferences';
 import type { SplitBill, SplitBillPayload } from './splits';
 import { formatApiDate, parseDateLabel } from './transactions';
 import { toApiTime } from './datetime';
@@ -20,7 +26,13 @@ export function billToComposerForm(bill: SplitBill): Partial<EntryForm> {
   };
 }
 
-/** Restore money, not an equal-split guess, when editing an existing bill. */
+/**
+ * Restore money, not an equal-split guess, when editing an existing bill.
+ *
+ * A bill whose shares are an equal split of its people, to the paisa, reopens
+ * as "split equally", so a new total divides again. Anything uneven reopens as
+ * exact amounts, which must still add up to the total at Save.
+ */
 export function billToSplitSelection(bill: SplitBill): SplitSelection {
   const debt = bill.participants.find(
     (participant) => participant.direction === 'user_owes_friend'
@@ -39,7 +51,7 @@ export function billToSplitSelection(bill: SplitBill): SplitSelection {
     });
     weights[CURRENT_USER_KEY] = toAmountInputValue(roundToPaise(bill.total_amount - friendsTotal));
   }
-  return {
+  const selection: SplitSelection = {
     selfKey: CURRENT_USER_KEY,
     payerKey: debt ? friendSplitKey(debt.friend_id) : CURRENT_USER_KEY,
     fullAmount: debt
@@ -49,6 +61,8 @@ export function billToSplitSelection(bill: SplitBill): SplitSelection {
     tab: 'unequally',
     weights,
   };
+  const shares = splitParticipantKeys(selection).map((key) => Number(weights[key] || 0));
+  return isEqualSplit(bill.total_amount, shares) ? { ...selection, tab: 'equally' } : selection;
 }
 
 export function buildSplitBillPayload(
