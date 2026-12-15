@@ -132,6 +132,7 @@ import { describeReceiptBalanceUpdate } from '@/lib/receipt-balance';
 import { clampDateToStatementCycle } from '@/lib/statement-composer';
 import { requestMicAccess } from '@/lib/microphone-access';
 import { formatTime } from '@/lib/datetime';
+import { maskAmountsInText } from '@/lib/money';
 import {
   applyParsedDraftToForm,
   buildAiReview,
@@ -2194,6 +2195,7 @@ export default function HomeScreen() {
             onFix={(item) => openAutopayCharge(item, true)}
             onOpen={(item) => openAutopayCharge(item, false)}
             onSeeAll={() => router.push('/notifications')}
+            hideAmounts={isStealthMode}
           />
 
           {showGuestUpgradePrompt ? (
@@ -2215,6 +2217,7 @@ export default function HomeScreen() {
             isSending={isSendingOfflineQueue}
             onSendNow={() => void flushOfflineQueue()}
             onDiscard={(item) => void handleDiscardOfflineSave(item.idempotencyKey)}
+            hideAmounts={isStealthMode}
           />
 
           <SmsInboxCard />
@@ -2336,11 +2339,16 @@ export default function HomeScreen() {
               loading={isMonthLoading}
               previousSummary={closedMonthSummary}
               onAddIncome={handleOpenIncomeEntry}
+              hideAmounts={isStealthMode}
               onPress={() =>
                 router.push({ pathname: '/(tabs)/insight', params: { period: 'this_month' } })
               }
             />
-            <OwedToYouRow amount={owedTotal} onPress={() => router.push('/(tabs)/split')} />
+            <OwedToYouRow
+              amount={owedTotal}
+              hideAmount={isStealthMode}
+              onPress={() => router.push('/(tabs)/split')}
+            />
             <GoalStrip hideAmounts={isStealthMode} />
           </View>
 
@@ -2379,7 +2387,9 @@ export default function HomeScreen() {
 
       {saveConfirmation && (
         <SaveConfirmationToast
-          message={saveConfirmation}
+          // Bill and Speak-your-day toasts carry totals ("3 bills saved ·
+          // ₹1,240"); stealth mode hides them like every other figure here.
+          message={maskAmountsInText(saveConfirmation, isStealthMode)}
           anim={saveConfirmationAnim}
           actionLabel={saveUndoIds.length > 0 ? 'Undo' : undefined}
           onAction={saveUndoIds.length > 0 ? () => void undoDaySave() : undefined}

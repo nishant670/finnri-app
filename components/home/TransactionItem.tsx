@@ -1,9 +1,8 @@
 import { ThemedText } from '@/components/themed-text';
-import { CURRENCY_SYMBOL } from '@/constants/Currency';
 import { getMoodIconName } from '@/constants/theme';
 import { categoryTile, UNKNOWN_VISUAL } from '@/lib/categories';
 import { rowTimeLabel } from '@/lib/datetime';
-import { formatMoney, MINUS_SIGN } from '@/lib/money';
+import { formatMoneyOrMask, MINUS_SIGN } from '@/lib/money';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -435,9 +434,9 @@ export function TransactionItem({
     { color: color || UNKNOWN_VISUAL.color, bgColor: bgColor || UNKNOWN_VISUAL.bgColor },
     theme.mode
   );
-  const signedAmount = `${isIncome ? '+' : MINUS_SIGN}${
-    maskAmount ? `${CURRENCY_SYMBOL}••••` : formatMoney(amount, { sign: 'never' })
-  }`;
+  const signedAmount = `${isIncome ? '+' : MINUS_SIGN}${formatMoneyOrMask(amount, maskAmount, {
+    sign: 'never',
+  })}`;
   const meta = [category, subtitle].filter(Boolean).join(' · ');
 
   const body = (
@@ -681,7 +680,7 @@ export function TransactionItem({
                   isList ? styles.listAmountText : styles.cardAmountText,
                 ]}>
                 {isIncome ? '+' : '-'}
-                {maskAmount ? `${CURRENCY_SYMBOL}••••` : formatMoney(amount, { sign: 'never' })}
+                {formatMoneyOrMask(amount, maskAmount, { sign: 'never' })}
               </ThemedText>
               {date ? (
                 <ThemedText
