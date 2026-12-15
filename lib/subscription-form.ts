@@ -532,8 +532,18 @@ export const buildRecurringPayload = ({
         }
       : {}),
     ...(logged ? { log_payment_on: logged.date } : {}),
+    // The schedule as the form read it: the save is refused (409) when
+    // autopay or Mark paid moved the item since, rather than putting the old
+    // due date, status and EMI count back.
+    ...(editing ? expectedSchedule(editing) : {}),
   };
 };
+
+/** What an update sends so the server can tell the item has not moved on. */
+export const expectedSchedule = (item: Pick<Subscription, 'next_due_date' | 'status'>) => ({
+  expected_next_due_date: toApiDateOnly(item.next_due_date),
+  expected_status: item.status,
+});
 
 /** The investment and loan figures the form holds as typed text. */
 export type RecurringExtraFigures = {

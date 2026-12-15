@@ -58,9 +58,10 @@ import {
   markSubscriptionPaid,
   syncSubscriptionReminders,
   updateSubscription,
+  SubscriptionChangedError,
 } from '@/lib/subscriptions';
 
-import { apiDateToLocalDate, dateToApiDate, defaultReminderDays, looksLikeCardBill, defaultSubscriptionCategory, formatDueDateLabel, intervalOptions, nextMonthISO, parseAmount, reminderLabel, sanitizeAmount, statusOptions, toApiDateOnly, toParam, todayISO, buildRecurringPayload, buildSummaryLine, countDueSoon, projectMonthlyTotal, suggestLoanFigures, validateRecurringForm } from '@/lib/subscription-form';
+import { apiDateToLocalDate, dateToApiDate, defaultReminderDays, expectedSchedule, looksLikeCardBill, defaultSubscriptionCategory, formatDueDateLabel, intervalOptions, nextMonthISO, parseAmount, reminderLabel, sanitizeAmount, statusOptions, toApiDateOnly, toParam, todayISO, buildRecurringPayload, buildSummaryLine, countDueSoon, projectMonthlyTotal, suggestLoanFigures, validateRecurringForm } from '@/lib/subscription-form';
 import { Field } from '@/components/money/subscriptions/Field';
 import { Pill } from '@/components/money/subscriptions/Pill';
 import { SubscriptionAdvancedFields } from '@/components/money/subscriptions/SubscriptionAdvancedFields';
@@ -711,6 +712,10 @@ export function SubscriptionsPanel({
       await loadCandidates();
     } catch (saveError) {
       haptics.rejected();
+      if (saveError instanceof SubscriptionChangedError) {
+        await showChangedMeanwhile(saveError);
+        return;
+      }
       setError(
         getFriendlyErrorMessage(
           saveError,
@@ -720,6 +725,29 @@ export function SubscriptionsPanel({
     } finally {
       setSaving(false);
     }
+  };
+
+  /**
+   * Autopay, or Mark paid on another phone, moved the item after the form was
+   * opened. Saving the form as it stood would put the old due date and EMI
+   * count back (a paid-off loan reopened for one more EMI), so the server
+   * refused it. Close the form, show the item as it now stands, and say so.
+   */
+  const showChangedMeanwhile = async (changed: SubscriptionChangedError) => {
+    const current = changed.current;
+    resetForm();
+    setShowForm(false);
+    await load();
+    const name = current?.name ?? 'This payment';
+    await dialog.alert({
+      title: 'Updated while you were editing',
+      message:
+        current?.status === 'cancelled'
+          ? `${name} was paid off or closed after you opened it, so your changes weren't saved. Open it again if you still want to change something.`
+          : `${name} was updated after you opened it (paid, moved to its next date or paused), so your changes weren't saved. Check it and edit again if needed.`,
+      tone: 'warning',
+      iconName: 'refresh',
+    });
   };
 
   const openMarkPaid = (subscription: Subscription) => {
@@ -760,10 +788,17 @@ export function SubscriptionsPanel({
         cancel_before_due: false,
         notes: subscription.notes,
         account_id: subscription.account_id ?? null,
+        ...expectedSchedule(subscription),
       });
       if (editing?.id === subscription.id) resetForm();
       await load();
     } catch (cancelError) {
+      if (cancelError instanceof SubscriptionChangedError) {
+        // The list was out of date; show it as it is and let them decide again.
+        await load();
+        setListError(`${subscription.name} changed a moment ago. Check it and try again.`);
+        return;
+      }
       setListError(getFriendlyErrorMessage(cancelError, 'Unable to cancel this subscription.'));
     }
   };
