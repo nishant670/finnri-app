@@ -161,6 +161,37 @@ export const computeSplitShares = ({
 };
 
 /**
+ * Whether saved rupee shares are an equal split of `total`, to the paisa.
+ *
+ * An edit has only the shares to go on, so this is how a bill that was split
+ * equally reopens as "split equally" rather than as exact amounts that no
+ * longer add up once the total changes. The app divides evenly in two ways and
+ * both are recognised:
+ * - the split composer's, {@link computeSplitShares} on the `equally` tab,
+ *   where any person may hold the spare paise (100 over 3 is 33.34/33.33/33.33);
+ * - the transaction form's, which rounds every friend's share to the paisa and
+ *   leaves whatever is over with the payer.
+ * The order of the shares does not matter: who holds the spare paisa depends on
+ * the order the people were listed in when it was saved.
+ */
+export const isEqualSplit = (total: number, shares: number[]): boolean => {
+  const count = shares.length;
+  if (count === 0 || !Number.isFinite(total) || total <= 0) return false;
+  const toPaise = (value: number) => Math.round(value * 100);
+  const sorted = (values: number[]) => values.map(toPaise).sort((a, b) => a - b);
+  const saved = sorted(shares);
+  if (saved[0] <= 0) return false;
+  const same = (values: number[]) => {
+    const candidate = sorted(values);
+    return candidate.every((value, index) => value === saved[index]);
+  };
+  if (same(allocate(total, shares.map(() => 1)))) return true;
+  const rounded = roundToPaise(total / count);
+  const rest = roundToPaise(total - rounded * (count - 1));
+  return same([...shares.slice(1).map(() => rounded), rest]);
+};
+
+/**
  * Switching to a weighted tab with every field blank reads as broken, so the
  * first view of it is the equal split the user was already on, written out —
  * 50/50 to edit into 60/40 rather than nothing to start from.

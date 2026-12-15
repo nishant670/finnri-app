@@ -107,7 +107,12 @@ export function AddExpenseModal({
   onChangeAmount: (value: string) => void;
   onSelectGroup: (groupId: number | null) => void;
   onChangeFlowScreen: (screen: ExpenseFlowScreen) => void;
-  onSelectPayer: (payerKey: string, fullAmount: boolean) => void;
+  /**
+   * `splitEqually` is set by the quick choices ("You paid, split equally", "…
+   * is owed the full amount"): each of them is an equal split, so the caller
+   * moves the split back to the Equally tab. Changing only who paid leaves it.
+   */
+  onSelectPayer: (payerKey: string, fullAmount: boolean, splitEqually?: boolean) => void;
   onToggleParticipant: (key: string) => void;
   onToggleAllParticipants: () => void;
   onChangeAdjustSplitTab: (tab: AdjustSplitTab) => void;
@@ -300,7 +305,8 @@ export function SplitChoiceScreen({
   payerLocked?: boolean;
   onBack: () => void;
   onDone?: () => void;
-  onSelectPayer: (payerKey: string, fullAmount: boolean) => void;
+  /** `splitEqually` is true for the quick choices, which all split equally. */
+  onSelectPayer: (payerKey: string, fullAmount: boolean, splitEqually?: boolean) => void;
   onMoreOptions: () => void;
 }) {
   const theme = useThemeTokens().colors;
@@ -383,18 +389,23 @@ export function SplitChoiceScreen({
           {choices
             .filter((choice) => !payerLocked || choice.payerKey === selection.payerKey)
             .map((choice) => {
+              // Every quick choice is an equal split. Exact amounts, shares or
+              // percentages from More options tick none of them, or "split
+              // equally" would read as chosen while Save used the other tab.
               const selected =
                 selection.payerKey === choice.payerKey &&
-                selection.fullAmount === choice.fullAmount;
+                selection.fullAmount === choice.fullAmount &&
+                selection.tab === 'equally';
               const paidBySelf = choice.payerKey === selection.selfKey;
               return (
                 <Pressable
                   key={choice.key}
+                  testID={`split-choice-${choice.key}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => {
                     haptics.select();
-                    onSelectPayer(choice.payerKey, choice.fullAmount);
+                    onSelectPayer(choice.payerKey, choice.fullAmount, true);
                   }}
                   className="min-h-[92px] flex-row items-center gap-5">
                   <SplitAvatarStack

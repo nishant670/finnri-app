@@ -310,3 +310,59 @@ it("says on the expense screen when there is nobody to split with", async () => 
   );
   expect(await ui.findByLabelText('Change split. Nobody to split with yet.')).toBeTruthy();
 });
+
+it('titles the sheet for an edit', async () => {
+  const ui = await render(<Composer onSave={jest.fn()} />);
+  expect(await ui.findByText('Edit split expense')).toBeTruthy();
+  expect(ui.queryByText('New split expense')).toBeNull();
+});
+
+it('titles the sheet for a new expense', async () => {
+  const ui = await render(<Composer onSave={jest.fn()} isEdit={false} />);
+  expect(await ui.findByText('New split expense')).toBeTruthy();
+});
+
+it('ticks "split equally" only on the Equally tab, and picking it asks for that tab', async () => {
+  const onSelectPayer = jest.fn();
+  const people = [
+    { key: 'me', label: 'You', subtitle: '' },
+    { key: '3', label: 'Riya', subtitle: '' },
+    { key: '4', label: 'Kabir', subtitle: '' },
+  ];
+  const selection = {
+    ...aloneSelection,
+    participantKeys: ['me', '3', '4'],
+    tab: 'unequally' as const,
+    weights: { me: '100', '3': '150', '4': '50' },
+  };
+  const ui = await render(
+    <SplitChoiceScreen
+      people={people}
+      selection={selection}
+      onBack={jest.fn()}
+      onSelectPayer={onSelectPayer}
+      onMoreOptions={jest.fn()}
+    />
+  );
+  const equal = () => ui.findByTestId('split-choice-self_equal');
+  expect((await equal()).props.accessibilityState).toMatchObject({ selected: false });
+
+  await fireEvent.press(await equal());
+  expect(onSelectPayer).toHaveBeenLastCalledWith('me', false, true);
+  await fireEvent.press(await ui.findByTestId('split-choice-self_full'));
+  expect(onSelectPayer).toHaveBeenLastCalledWith('me', true, true);
+  // Naming who paid keeps the split's shape.
+  await fireEvent.press(ui.getByText('Kabir'));
+  expect(onSelectPayer).toHaveBeenLastCalledWith('4', false);
+
+  await ui.rerender(
+    <SplitChoiceScreen
+      people={people}
+      selection={{ ...selection, tab: 'equally' }}
+      onBack={jest.fn()}
+      onSelectPayer={onSelectPayer}
+      onMoreOptions={jest.fn()}
+    />
+  );
+  expect((await equal()).props.accessibilityState).toMatchObject({ selected: true });
+});

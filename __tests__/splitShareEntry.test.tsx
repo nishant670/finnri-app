@@ -178,3 +178,60 @@ describe('entering split shares', () => {
     );
   });
 });
+
+describe('editing a saved split from its entry', () => {
+  const saved = (shares: string[], amount: string) => ({
+    amount,
+    splitParticipants: shares.map((shareAmount, index) => ({
+      friendId: index === 0 ? 11 : 12,
+      friendName: '',
+      shareAmount,
+      direction: 'friend_owes_user' as const,
+    })),
+  });
+
+  it('opens an equal split on Equally and divides a new total again', async () => {
+    const screen = await renderSplitForm(saved(['100.00', '100.00'], '300'));
+
+    await fireEvent.changeText(screen.getByTestId('entry-amount-input'), '450');
+    await waitFor(() => expect(screen.getByTestId('split-your-share').props.children).toBe('₹150'));
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+
+    await waitFor(() => expect(screen.onSave).toHaveBeenCalledTimes(1));
+    expect(screen.onSave.mock.calls[0][0].splitParticipants).toEqual([
+      expect.objectContaining({ friendId: 11, shareAmount: '150.00' }),
+      expect.objectContaining({ friendId: 12, shareAmount: '150.00' }),
+    ]);
+  });
+
+  it('saves an untouched equal split with the shares it opened on', async () => {
+    const screen = await renderSplitForm(saved(['33.34', '33.33'], '100'));
+
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+
+    await waitFor(() => expect(screen.onSave).toHaveBeenCalledTimes(1));
+    expect(screen.onSave.mock.calls[0][0].splitParticipants).toEqual([
+      expect.objectContaining({ friendId: 11, shareAmount: '33.34' }),
+      expect.objectContaining({ friendId: 12, shareAmount: '33.33' }),
+    ]);
+  });
+
+  it('refuses a new total for exact amounts left as they were', async () => {
+    const screen = await renderSplitForm(saved(['150.00', '50.00'], '300'));
+
+    await fireEvent.changeText(screen.getByTestId('entry-amount-input'), '400');
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+
+    expect(
+      await screen.findByText(
+        'Shares add up to ₹300 of ₹400. Change the shares, or choose Equally to divide the new total.'
+      )
+    ).toBeTruthy();
+    expect(screen.onSave).not.toHaveBeenCalled();
+
+    // Changing a share is the user's own say; what is left is theirs again.
+    await fireEvent.changeText(screen.getAllByPlaceholderText('₹0')[0], '200');
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+    await waitFor(() => expect(screen.onSave).toHaveBeenCalledTimes(1));
+  });
+});
