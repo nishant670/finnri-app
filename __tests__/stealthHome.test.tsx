@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import type { ReactTestRendererJSON } from 'react-test-renderer';
 
 import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
@@ -251,15 +251,42 @@ describe('AutopayReviewCard in stealth mode', () => {
 });
 
 describe('OfflineQueueCard in stealth mode', () => {
-  const items = [queued('a', 1250, 'waiting'), queued('b', 640, 'attention')];
-  const props = { items, isSending: false, onSendNow: jest.fn(), onDiscard: jest.fn() };
+  const items = [queued('a', 1250, 'waiting'), queued('b', 640, 'attention'), queued('c', 99, 'failed')];
+  const props = {
+    items,
+    isSending: false,
+    onSendNow: jest.fn(),
+    onDiscard: jest.fn(),
+    onRetry: jest.fn(),
+  };
 
   it('shows and masks what is waiting', async () => {
     const shown = allText((await render(<OfflineQueueCard {...props} />)).toJSON());
     expect(shown).toContain('₹1,250 in 1 save');
     expect(shown).toContain('₹640');
+    expect(shown).toContain('₹99');
     const hidden = allText((await render(<OfflineQueueCard {...props} hideAmounts />)).toJSON());
     expect(hidden).not.toMatch(FIGURE);
     expect(hidden).toContain(`${MASKED_AMOUNT} in 1 save`);
+  });
+
+  it('offers Try again and Discard on a save parked after server errors (BUG-3)', async () => {
+    const onRetry = jest.fn();
+    const onDiscard = jest.fn();
+    const card = await render(
+      <OfflineQueueCard {...props} onRetry={onRetry} onDiscard={onDiscard} />
+    );
+    expect(allText(card.toJSON())).toContain("Couldn't save");
+    await act(async () => {
+      fireEvent.press(card.getByLabelText('Try saving Save c again'));
+      fireEvent.press(card.getByLabelText('Discard the Save c save'));
+    });
+    expect(onRetry).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'c' }));
+    expect(onDiscard).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'c' }));
+  });
+
+  it('hides Try again while a send is running', async () => {
+    const card = await render(<OfflineQueueCard {...props} isSending />);
+    expect(card.queryByLabelText('Try saving Save c again')).toBeNull();
   });
 });

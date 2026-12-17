@@ -8,10 +8,15 @@ import {
   dropAllQueued,
   flushQueued,
   gotNoAnswer,
+  isServerFailure,
   listQueued,
+  MAX_SERVER_FAILURES,
   OFFLINE_QUEUE_STORAGE_KEY,
+  PARK_AFTER_MS,
   recordBeforeSend,
+  retryFailedQueued,
   saveOrKeepOnPhone,
+  SERVER_FAILED_MESSAGE,
 } from '@/lib/offline-queue';
 import type { ApiEntry } from '@/lib/transactions';
 
@@ -216,6 +221,261 @@ describe('offline queue', () => {
     await flushing;
 
     expect((await listQueued('me')).map((item) => item.idempotencyKey)).toEqual(['k2']);
+  });
+});
+
+describe('a save the server keeps failing on (BUG-3)', () => {
+  const failures = async (key: string) =>
+    (await listQueued('me')).find((item) => item.idempotencyKey === key)?.failures;
+
+  it('counts only a server error that is an answer', () => {
+    expect(isServerFailure(new ApiError('boom', 500))).toBe(true);
+    expect(isServerFailure(new ApiError('boom', 501))).toBe(true);
+    for (const status of [502, 503, 504, 408, 401, 429, 422]) {
+      expect(isServerFailure(new ApiError('x', status))).toBe(false);
+    }
+    expect(isServerFailure(new TypeError('Network request failed'))).toBe(false);
+  });
+
+  /** A flush at `at` ms. */
+  const flushAt = (server: ReturnType<typeof fakeServer>, at: number) =>
+    flushQueued('t', 'me', server.send, () => true, () => at);
+  const MINUTE = 60_000;
+
+  /** Fails `key` enough times, over long enough, that the next failure parks it. */
+  const failUntilParked = async (server: ReturnType<typeof fakeServer>) => {
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES - 1; attempt += 1) {
+      await flushAt(server, attempt * MINUTE);
+    }
+    return flushAt(server, PARK_AFTER_MS);
+  };
+
+  it('keeps waiting, in order, however many errors come inside 30 minutes', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'bad' ? new ApiError('Something broke', 500) : null));
+
+    // A database restart: a try every half minute for 29 minutes.
+    for (let at = 0; at < PARK_AFTER_MS; at += MINUTE / 2) {
+      const result = await flushAt(server, at);
+      expect(result).toEqual(expect.objectContaining({ stopped: true, failed: 0 }));
+    }
+
+    expect(server.send.mock.calls.map((call) => call[2])).not.toContain('good');
+    expect((await listQueued('me')).map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ['bad', 'waiting'],
+      ['good', 'waiting'],
+    ]);
+    expect(await failures('bad')).toBe(PARK_AFTER_MS / (MINUTE / 2));
+    expect((await listQueued('me'))[0].firstFailedAt).toBe(0);
+  });
+
+  it('keeps waiting past 30 minutes until it has failed 5 times', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    server.failWith(() => new ApiError('Something broke', 500));
+
+    await flushAt(server, 0);
+    const late = await flushAt(server, PARK_AFTER_MS * 2);
+
+    expect(late).toEqual(expect.objectContaining({ stopped: true, failed: 0 }));
+    expect((await listQueued('me'))[0].state).toBe('waiting');
+  });
+
+  it('parks it once both hold, and sends the rest', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'bad' ? new ApiError('Something broke', 500) : null));
+
+    const last = await failUntilParked(server);
+
+    expect(last).toEqual(expect.objectContaining({ stopped: false, failed: 1 }));
+    expect(last.saved).toHaveLength(1);
+    expect(server.saved.has('good')).toBe(true);
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({
+        idempotencyKey: 'bad',
+        state: 'failed',
+        failures: MAX_SERVER_FAILURES,
+        message: SERVER_FAILED_MESSAGE,
+      }),
+    ]);
+
+    // Parked: a later flush leaves it alone, and new saves still go.
+    server.send.mockClear();
+    await recordBeforeSend('me', 'later', payload('300'), 3);
+    await flushAt(server, PARK_AFTER_MS * 2);
+    expect(server.send.mock.calls.map((call) => call[2])).toEqual(['later']);
+  });
+
+  it('starts the half hour again when the clock went back', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    server.failWith(() => new ApiError('Something broke', 500));
+    const future = 10 * PARK_AFTER_MS;
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES - 1; attempt += 1) {
+      await flushAt(server, future + attempt * MINUTE);
+    }
+
+    // The clock goes back an hour before the first failure was counted.
+    const back = future - 2 * PARK_AFTER_MS;
+    await flushAt(server, back);
+    expect((await listQueued('me'))[0]).toEqual(
+      expect.objectContaining({ state: 'waiting', firstFailedAt: back })
+    );
+
+    const result = await flushAt(server, back + PARK_AFTER_MS);
+    expect(result.failed).toBe(1);
+    expect((await listQueued('me'))[0].state).toBe('failed');
+  });
+
+  it('does not let the saves behind it jump a park that was not written down', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'bad' ? new ApiError('Something broke', 500) : null));
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES - 1; attempt += 1) {
+      await flushAt(server, attempt * MINUTE);
+    }
+
+    // The count is written; the park is not.
+    const write = (AsyncStorage.setItem as jest.Mock).getMockImplementation()!;
+    jest
+      .spyOn(AsyncStorage, 'setItem')
+      .mockImplementationOnce(write)
+      .mockRejectedValueOnce(new Error('disk full'));
+    const result = await flushAt(server, PARK_AFTER_MS);
+    expect(await failures('bad')).toBe(MAX_SERVER_FAILURES);
+
+    expect(result).toEqual(expect.objectContaining({ stopped: true, failed: 0 }));
+    expect(server.saved.has('good')).toBe(false);
+    expect((await listQueued('me')).map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ['bad', 'waiting'],
+      ['good', 'waiting'],
+    ]);
+  });
+
+  it('does not let the saves behind it jump a refusal that was not written down', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'refused', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'refused' ? new ApiError('That account was deleted.', 422) : null));
+
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    const result = await flushQueued('t', 'me', server.send);
+
+    expect(result).toEqual(expect.objectContaining({ stopped: true, attention: 0 }));
+    expect(server.saved.has('good')).toBe(false);
+    expect((await listQueued('me')).map((item) => item.state)).toEqual(['waiting', 'waiting']);
+  });
+
+  it('parks nothing on a count the phone could not write down', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'bad' ? new ApiError('Something broke', 500) : null));
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES - 1; attempt += 1) {
+      await flushAt(server, attempt * MINUTE);
+    }
+
+    // The one write this flush makes is the count.
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    const result = await flushAt(server, PARK_AFTER_MS);
+
+    expect(result).toEqual(expect.objectContaining({ stopped: true, failed: 0 }));
+    expect(server.saved.has('good')).toBe(false);
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'bad', state: 'waiting', failures: MAX_SERVER_FAILURES - 1 }),
+      expect.objectContaining({ idempotencyKey: 'good', state: 'waiting' }),
+    ]);
+  });
+
+  it.each([
+    ['502', () => new ApiError('Bad gateway', 502)],
+    ['503', () => new ApiError('Unavailable', 503)],
+    ['504', () => new ApiError('Timeout', 504)],
+    ['no connection', () => new TypeError('Network request failed')],
+    ['401', () => new ApiError('Signed out', 401)],
+    ['429', () => new ApiError('Slow down', 429)],
+  ])('never counts %s, however often', async (_name, error) => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith(() => error());
+
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES * 2; attempt += 1) {
+      expect((await flushQueued('t', 'me', server.send)).stopped).toBe(true);
+    }
+
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'k1', state: 'waiting' }),
+    ]);
+    expect(await failures('k1')).toBeUndefined();
+  });
+
+  it('leaves nothing once it saves after a few failures', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith((_key, call) => (call <= 2 ? new ApiError('boom', 500) : null));
+
+    await flushQueued('t', 'me', server.send);
+    await flushQueued('t', 'me', server.send);
+    const result = await flushQueued('t', 'me', server.send);
+
+    expect(result.saved).toHaveLength(1);
+    expect(await listQueued('me')).toEqual([]);
+  });
+
+  it('"Try again" makes a parked save wait again from zero, and it is sent', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith(() => new ApiError('boom', 500));
+    await failUntilParked(server);
+    expect((await listQueued('me'))[0].state).toBe('failed');
+
+    await retryFailedQueued('k1');
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'k1', state: 'waiting', failures: 0 }),
+    ]);
+    expect((await listQueued('me'))[0].message).toBeUndefined();
+    expect((await listQueued('me'))[0].firstFailedAt).toBeUndefined();
+
+    server.failWith(() => null);
+    const result = await flushQueued('t', 'me', server.send);
+    expect(result.saved).toHaveLength(1);
+    expect(await listQueued('me')).toEqual([]);
+  });
+
+  it('"Try again" leaves a refused save as it is', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith(() => new ApiError('That account was deleted.', 422));
+    await flushQueued('t', 'me', server.send);
+
+    await retryFailedQueued('k1');
+
+    expect((await listQueued('me'))[0]).toEqual(
+      expect.objectContaining({ state: 'attention', message: 'That account was deleted.' })
+    );
+  });
+
+  it('loads a save kept before failures were counted, and counts from there', async () => {
+    await AsyncStorage.setItem(
+      OFFLINE_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        { owner: 'me', idempotencyKey: 'old', payload: payload('100'), createdAt: 1, state: 'waiting' },
+      ])
+    );
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'old', state: 'waiting' }),
+    ]);
+
+    const server = fakeServer();
+    server.failWith(() => new ApiError('boom', 500));
+    await flushQueued('t', 'me', server.send);
+
+    expect(await failures('old')).toBe(1);
   });
 });
 

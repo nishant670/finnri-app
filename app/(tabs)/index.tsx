@@ -265,6 +265,7 @@ export default function HomeScreen() {
     noteKept: noteOfflineSaveKept,
     flush: flushOfflineQueue,
     discard: discardOfflineSave,
+    retryFailed: retryFailedOfflineSave,
   } = useOfflineQueue(token, user?.uuid);
   const smartSorting = useAppSettingsStore((state) => state.smartSorting);
   const isStealthMode = !!user?.stealth_mode;
@@ -2218,6 +2219,7 @@ export default function HomeScreen() {
             isSending={isSendingOfflineQueue}
             onSendNow={() => void flushOfflineQueue()}
             onDiscard={(item) => void handleDiscardOfflineSave(item.idempotencyKey)}
+            onRetry={(item) => void retryFailedOfflineSave(item.idempotencyKey)}
             hideAmounts={isStealthMode}
           />
 

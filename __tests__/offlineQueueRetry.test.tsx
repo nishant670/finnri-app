@@ -15,6 +15,7 @@ import {
   dropAllQueued,
   flushQueued,
   listQueued,
+  PARK_AFTER_MS,
   recordBeforeSend,
   saveOrKeepOnPhone,
 } from '@/lib/offline-queue';
@@ -320,6 +321,105 @@ describe('no timer without a reason', () => {
 
     await wait(RETRY_MAX_MS * 5);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a save the server keeps failing on (BUG-3)', () => {
+  const failOn = (bad: string) =>
+    send.mockImplementation(async (token, body, key) => {
+      if (key === bad) throw new ApiError('Something broke', 500);
+      return answer(token, body, key);
+    });
+
+  /** Quiet tries, backing off, for longer than parking needs. */
+  const outlastParking = async () => {
+    for (let waited = 0; waited <= PARK_AFTER_MS + RETRY_MAX_MS; waited += RETRY_MAX_MS) {
+      await wait(RETRY_MAX_MS);
+    }
+  };
+
+  it('is still waiting, and first in line, after a few minutes of errors', async () => {
+    const home = await openHome();
+    online = false;
+    await saveOffline(home, 'bad');
+    await saveOffline(home, 'good');
+    online = true;
+    failOn('bad');
+
+    await wait(10 * 60_000);
+    expect(saved.has('good')).toBe(false);
+    expect(home.result.current.items.map((item) => item.state)).toEqual(['waiting', 'waiting']);
+  });
+
+  it('is parked after half an hour, the save behind it goes, and "Try again" sends it', async () => {
+    const home = await openHome();
+    online = false;
+    await saveOffline(home, 'bad');
+    await saveOffline(home, 'good');
+    online = true;
+    failOn('bad');
+
+    await outlastParking();
+    expect(saved.has('good')).toBe(true);
+    expect(home.result.current.items).toEqual([
+      expect.objectContaining({ idempotencyKey: 'bad', state: 'failed' }),
+    ]);
+    // Nothing waits, so nothing is tried again by itself.
+    expect(retryTimers()).toBe(0);
+    const callsWhenParked = send.mock.calls.length;
+    await wait(RETRY_MAX_MS * 3);
+    expect(send).toHaveBeenCalledTimes(callsWhenParked);
+
+    send.mockImplementation(answer);
+    await act(async () => {
+      await home.result.current.retryFailed('bad');
+    });
+    expect(saved.has('bad')).toBe(true);
+    expect(home.result.current.items).toEqual([]);
+    expect(await listQueued('me')).toEqual([]);
+  });
+
+  it('"Try again" while a flush is running still sends it', async () => {
+    const home = await openHome();
+    online = false;
+    await saveOffline(home, 'bad');
+    await saveOffline(home, 'slow');
+    online = true;
+    failOn('bad');
+    await outlastParking();
+    expect(home.result.current.items.map((item) => item.state)).toEqual(['failed']);
+
+    // Another save waits; its send hangs, so a flush is running when Try again lands.
+    online = false;
+    await saveOffline(home, 'later');
+    online = true;
+    let release = () => {};
+    send.mockImplementation(async (token, body, key) => {
+      if (key === 'later') await new Promise<void>((resolve) => (release = resolve));
+      return answer(token, body, key);
+    });
+    await act(async () => {
+      void home.result.current.flush();
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+    let retried: Promise<void> | undefined;
+    await act(async () => {
+      retried = home.result.current.retryFailed('bad');
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    // The row stops saying "Couldn't save" while it is resent.
+    expect(home.result.current.items.find((item) => item.idempotencyKey === 'bad')?.state).toBe(
+      'waiting'
+    );
+
+    await act(async () => {
+      release();
+      await retried;
+    });
+    expect(saved.has('bad')).toBe(true);
+    expect(saved.has('later')).toBe(true);
+    expect(await listQueued('me')).toEqual([]);
   });
 });
 

@@ -6,7 +6,9 @@ import { createEntry } from '@/lib/entries';
 import {
   discardQueued,
   flushQueued,
+  flushRunning,
   listSettledQueued,
+  retryFailedQueued,
   type DiscardResult,
   type QueuedSave,
 } from '@/lib/offline-queue';
@@ -118,7 +120,8 @@ export function useOfflineQueue(token: string | null | undefined, owner: string 
           createEntry,
           () => mounted.current && isSession(session)
         );
-        answered = result.saved.length > 0 || result.dropped > 0 || result.attention > 0;
+        answered =
+          result.saved.length > 0 || result.dropped > 0 || result.attention > 0 || result.failed > 0;
         if (result.saved.length > 0 || result.dropped > 0) notifyTransactionsChanged();
       } finally {
         if (answered) resetDelay();
@@ -146,6 +149,33 @@ export function useOfflineQueue(token: string | null | undefined, owner: string 
       return result;
     },
     [arm, refresh]
+  );
+
+  /**
+   * "Try again" on a save parked after repeated server errors: it waits again
+   * and is sent at once, with the backoff back at its start. A flush already
+   * running may have passed it, so that one is let finish and, if the save
+   * still waits, a new one sends it.
+   */
+  const retryFailed = useCallback(
+    async (idempotencyKey: string) => {
+      await retryFailedQueued(idempotencyKey);
+      resetDelay();
+      await refresh();
+      await flushRunning();
+      const session = readSession();
+      const stillWaiting =
+        !!session &&
+        (await listSettledQueued(session.owner)).some(
+          (item) => item.idempotencyKey === idempotencyKey && item.state === 'waiting'
+        );
+      if (stillWaiting) await flush();
+      else {
+        await refresh();
+        await arm();
+      }
+    },
+    [arm, flush, refresh, resetDelay]
   );
 
   /** A save was just kept on the phone: show it, and start trying again soon. */
@@ -180,5 +210,5 @@ export function useOfflineQueue(token: string | null | undefined, owner: string 
     return () => subscription.remove();
   }, [disarm, flush, resetDelay]);
 
-  return { items, isSending, noteKept, flush: sendNow, discard };
+  return { items, isSending, noteKept, flush: sendNow, discard, retryFailed };
 }
