@@ -8,10 +8,14 @@ import {
   dropAllQueued,
   flushQueued,
   gotNoAnswer,
+  isServerFailure,
   listQueued,
+  MAX_SERVER_FAILURES,
   OFFLINE_QUEUE_STORAGE_KEY,
   recordBeforeSend,
+  retryFailedQueued,
   saveOrKeepOnPhone,
+  SERVER_FAILED_MESSAGE,
 } from '@/lib/offline-queue';
 import type { ApiEntry } from '@/lib/transactions';
 
@@ -216,6 +220,142 @@ describe('offline queue', () => {
     await flushing;
 
     expect((await listQueued('me')).map((item) => item.idempotencyKey)).toEqual(['k2']);
+  });
+});
+
+describe('a save the server keeps failing on (BUG-3)', () => {
+  const failures = async (key: string) =>
+    (await listQueued('me')).find((item) => item.idempotencyKey === key)?.failures;
+
+  it('counts only a server error that is an answer', () => {
+    expect(isServerFailure(new ApiError('boom', 500))).toBe(true);
+    expect(isServerFailure(new ApiError('boom', 501))).toBe(true);
+    for (const status of [502, 503, 504, 408, 401, 429, 422]) {
+      expect(isServerFailure(new ApiError('x', status))).toBe(false);
+    }
+    expect(isServerFailure(new TypeError('Network request failed'))).toBe(false);
+  });
+
+  it('waits behind it, in order, until the cap; then parks it and sends the rest', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'bad' ? new ApiError('Something broke', 500) : null));
+
+    for (let attempt = 1; attempt < MAX_SERVER_FAILURES; attempt += 1) {
+      const result = await flushQueued('t', 'me', server.send);
+      expect(result).toEqual(expect.objectContaining({ stopped: true, failed: 0 }));
+      expect(result.saved).toHaveLength(0);
+      expect(await failures('bad')).toBe(attempt);
+    }
+    expect(server.send.mock.calls.map((call) => call[2])).not.toContain('good');
+
+    const last = await flushQueued('t', 'me', server.send);
+
+    expect(last).toEqual(expect.objectContaining({ stopped: false, failed: 1 }));
+    expect(last.saved).toHaveLength(1);
+    expect(server.saved.has('good')).toBe(true);
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({
+        idempotencyKey: 'bad',
+        state: 'failed',
+        failures: MAX_SERVER_FAILURES,
+        message: SERVER_FAILED_MESSAGE,
+      }),
+    ]);
+
+    // Parked: a later flush leaves it alone, and new saves still go.
+    server.send.mockClear();
+    await recordBeforeSend('me', 'later', payload('300'), 3);
+    await flushQueued('t', 'me', server.send);
+    expect(server.send.mock.calls.map((call) => call[2])).toEqual(['later']);
+  });
+
+  it.each([
+    ['502', () => new ApiError('Bad gateway', 502)],
+    ['503', () => new ApiError('Unavailable', 503)],
+    ['504', () => new ApiError('Timeout', 504)],
+    ['no connection', () => new TypeError('Network request failed')],
+    ['401', () => new ApiError('Signed out', 401)],
+    ['429', () => new ApiError('Slow down', 429)],
+  ])('never counts %s, however often', async (_name, error) => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith(() => error());
+
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES * 2; attempt += 1) {
+      expect((await flushQueued('t', 'me', server.send)).stopped).toBe(true);
+    }
+
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'k1', state: 'waiting' }),
+    ]);
+    expect(await failures('k1')).toBeUndefined();
+  });
+
+  it('leaves nothing once it saves after a few failures', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith((_key, call) => (call <= 2 ? new ApiError('boom', 500) : null));
+
+    await flushQueued('t', 'me', server.send);
+    await flushQueued('t', 'me', server.send);
+    const result = await flushQueued('t', 'me', server.send);
+
+    expect(result.saved).toHaveLength(1);
+    expect(await listQueued('me')).toEqual([]);
+  });
+
+  it('"Try again" makes a parked save wait again from zero, and it is sent', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith(() => new ApiError('boom', 500));
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES; attempt += 1) {
+      await flushQueued('t', 'me', server.send);
+    }
+    expect((await listQueued('me'))[0].state).toBe('failed');
+
+    await retryFailedQueued('k1');
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'k1', state: 'waiting', failures: 0 }),
+    ]);
+    expect((await listQueued('me'))[0].message).toBeUndefined();
+
+    server.failWith(() => null);
+    const result = await flushQueued('t', 'me', server.send);
+    expect(result.saved).toHaveLength(1);
+    expect(await listQueued('me')).toEqual([]);
+  });
+
+  it('"Try again" leaves a refused save as it is', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'k1', payload('100'), 1);
+    server.failWith(() => new ApiError('That account was deleted.', 422));
+    await flushQueued('t', 'me', server.send);
+
+    await retryFailedQueued('k1');
+
+    expect((await listQueued('me'))[0]).toEqual(
+      expect.objectContaining({ state: 'attention', message: 'That account was deleted.' })
+    );
+  });
+
+  it('loads a save kept before failures were counted, and counts from there', async () => {
+    await AsyncStorage.setItem(
+      OFFLINE_QUEUE_STORAGE_KEY,
+      JSON.stringify([
+        { owner: 'me', idempotencyKey: 'old', payload: payload('100'), createdAt: 1, state: 'waiting' },
+      ])
+    );
+    expect(await listQueued('me')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'old', state: 'waiting' }),
+    ]);
+
+    const server = fakeServer();
+    server.failWith(() => new ApiError('boom', 500));
+    await flushQueued('t', 'me', server.send);
+
+    expect(await failures('old')).toBe(1);
   });
 });
 
