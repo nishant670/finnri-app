@@ -323,6 +323,7 @@ function SettlementHistoryRow({
         {row.standing?.yourMove ? (
           <View className="mt-3 flex-row gap-2">
             <Pressable
+              hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel={`Deny: ${row.title}`}
               disabled={disabled}
@@ -334,6 +335,7 @@ function SettlementHistoryRow({
               </TText>
             </Pressable>
             <Pressable
+              hitSlop={4}
               testID={`settlement-confirm-${row.settlementId}`}
               accessibilityRole="button"
               accessibilityLabel={`Confirm: ${row.title}`}

@@ -251,6 +251,7 @@ function HeaderDoneAction({ saving, onDone }: { saving: boolean; onDone: () => v
   const theme = useThemeTokens().colors;
   return (
     <Pressable
+      hitSlop={4}
       accessibilityRole="button"
       accessibilityLabel="Save"
       disabled={saving}
@@ -782,6 +783,7 @@ export function AdjustSplitScreen({
               Paid by
             </TText>
             <Pressable
+              hitSlop={4}
               accessibilityRole="button"
               onPress={() => setPayerPickerVisible(false)}
               className="h-10 w-10 items-center justify-center rounded-full"

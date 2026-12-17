@@ -287,6 +287,7 @@ export function StatementFormSheet({
             {initial ? 'Edit statement' : 'Add statement'}
           </TText>
           <Pressable
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={onClose}

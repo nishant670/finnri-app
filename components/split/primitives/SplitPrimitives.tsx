@@ -85,6 +85,7 @@ export function MemberToggleChip({
   const theme = useThemeTokens().colors;
   return (
     <Pressable
+      hitSlop={6}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
       onPress={() => {

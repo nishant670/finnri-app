@@ -3140,6 +3140,7 @@ export function TransactionFormModal({
                 ) : null}
                 {draftReview && isParsing ? (
                   <Pressable
+                    hitSlop={4}
                     testID="entry-cancel-reading"
                     accessibilityRole="button"
                     accessibilityHint="Stops reading this entry. No credits are used."
@@ -3152,6 +3153,7 @@ export function TransactionFormModal({
                 ) : null}
                 {onDelete && (
                   <Pressable
+                    hitSlop={4}
                     accessibilityRole="button"
                     accessibilityState={{ disabled: isDeleting || isSaving, busy: isDeleting }}
                     disabled={isDeleting || isSaving}

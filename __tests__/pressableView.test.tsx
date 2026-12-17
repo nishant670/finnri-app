@@ -33,6 +33,81 @@ describe('PressableView', () => {
   });
 });
 
+// Audit A11Y-2: 113 touchables were under 44 dp even with their own hitSlop.
+// A PressableView now measures itself and takes the slop it is short of.
+describe('PressableView touch area', () => {
+  const laidOut = (width: number, height: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width, height } } });
+  const slopOf = (screen: Awaited<ReturnType<typeof render>>) => screen.getByTestId('target').props.hitSlop;
+
+  it('pads a 32 dp chip out to 48 dp without moving it', async () => {
+    const screen = await render(
+      <PressableView testID="target" style={{ height: 32, width: 32 }}>
+        <Text>×</Text>
+      </PressableView>
+    );
+    expect(slopOf(screen)).toBeUndefined();
+
+    await fireEvent(screen.getByTestId('target'), 'layout', laidOut(32, 32));
+    expect(slopOf(screen)).toEqual({ top: 8, bottom: 8, left: 8, right: 8 });
+    expect(StyleSheet.flatten(screen.getByTestId('target').props.style)).toMatchObject({ height: 32, width: 32 });
+  });
+
+  it('pads only the short side of a wide row', async () => {
+    const screen = await render(
+      <PressableView testID="target">
+        <Text>See all</Text>
+      </PressableView>
+    );
+    await fireEvent(screen.getByTestId('target'), 'layout', laidOut(320, 40));
+    expect(slopOf(screen)).toEqual({ top: 4, bottom: 4, left: 0, right: 0 });
+  });
+
+  it('leaves a target that is already big enough alone', async () => {
+    const screen = await render(
+      <PressableView testID="target">
+        <Text>Save</Text>
+      </PressableView>
+    );
+    await fireEvent(screen.getByTestId('target'), 'layout', laidOut(200, 52));
+    expect(slopOf(screen)).toBeUndefined();
+  });
+
+  it("keeps the caller's own slop where it reaches further", async () => {
+    const screen = await render(
+      <PressableView testID="target" hitSlop={12}>
+        <Text>Undo</Text>
+      </PressableView>
+    );
+    expect(slopOf(screen)).toBe(12);
+
+    await fireEvent(screen.getByTestId('target'), 'layout', laidOut(60, 20));
+    // 20 dp tall needs 14 above and below; 60 dp wide needs nothing, so the caller's 12 stays.
+    expect(slopOf(screen)).toEqual({ top: 14, bottom: 14, left: 12, right: 12 });
+  });
+
+  it('gives a collapsed row no unseen target', async () => {
+    const screen = await render(
+      <PressableView testID="target">
+        <Text>Folded</Text>
+      </PressableView>
+    );
+    await fireEvent(screen.getByTestId('target'), 'layout', laidOut(320, 0));
+    expect(slopOf(screen)).toBeUndefined();
+  });
+
+  it("still tells the caller's own onLayout", async () => {
+    const onLayout = jest.fn();
+    const screen = await render(
+      <PressableView testID="target" onLayout={onLayout}>
+        <Text>Row</Text>
+      </PressableView>
+    );
+    await fireEvent(screen.getByTestId('target'), 'layout', laidOut(100, 36));
+    expect(onLayout).toHaveBeenCalledTimes(1);
+    expect(slopOf(screen)).toEqual({ top: 6, bottom: 6, left: 0, right: 0 });
+  });
+});
+
 describe('ReceiptSourceSheet', () => {
   it('lays each choice out as a row with its label and hint', async () => {
     const onChoose = jest.fn();

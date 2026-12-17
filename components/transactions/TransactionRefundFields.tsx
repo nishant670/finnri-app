@@ -138,6 +138,7 @@ export function TransactionRefundFields({
               </ThemedText>
             </View>
             <Pressable
+              hitSlop={8}
               accessibilityRole="switch"
               accessibilityState={{ checked: reminderEnabled }}
               onPress={() => onToggleReminder()}

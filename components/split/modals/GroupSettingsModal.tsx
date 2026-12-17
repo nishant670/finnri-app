@@ -339,6 +339,7 @@ function PendingInviteRow({
         </TText>
       </View>
       <Pressable
+        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel="Share invite"
         onPress={onShare}
@@ -347,6 +348,7 @@ function PendingInviteRow({
         <MaterialCommunityIcons name="share-variant-outline" size={21} color={theme.text} />
       </Pressable>
       <Pressable
+        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel="Revoke invite"
         onPress={onRevoke}

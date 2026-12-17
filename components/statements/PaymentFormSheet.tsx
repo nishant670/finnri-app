@@ -113,6 +113,7 @@ export function PaymentFormSheet({
             {paidOff ? 'Mark card paid off' : 'Record payment'}
           </TText>
           <Pressable
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={onClose}

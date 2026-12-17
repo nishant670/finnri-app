@@ -448,6 +448,7 @@ export default function StatementDetailScreen() {
                       </TText>
                     </View>
                     <Pressable
+                      hitSlop={6}
                       accessibilityRole="button"
                       accessibilityLabel="Remove this payment"
                       onPress={() => setPaymentToRemove(payment)}

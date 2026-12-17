@@ -245,6 +245,7 @@ function CustomRangeView({
     <View style={[styles.body, styles.bodyTall]}>
       <View style={styles.header}>
         <Pressable
+          hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Back to periods"
           onPress={onBack}

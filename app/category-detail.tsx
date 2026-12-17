@@ -200,12 +200,13 @@ export default function CategoryDetailScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <View className="flex-row items-center justify-between px-5 py-4">
         <TouchableOpacity
+          hitSlop={4}
           onPress={() => router.back()}
           className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm dark:bg-gray-800">
           <MaterialCommunityIcons name="chevron-left" size={30} color={theme.text} />
         </TouchableOpacity>
         <ThemedText className="text-lg font-black">Category Detail</ThemedText>
-        <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm dark:bg-gray-800">
+        <TouchableOpacity hitSlop={4} className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm dark:bg-gray-800">
           {loading ? (
             <ActivityIndicator color={theme.accent} />
           ) : (
