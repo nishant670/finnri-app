@@ -267,6 +267,28 @@ describe('a friend EMI group in the split picker', () => {
     expect(screen.queryByText('Rahul EMI')).toBeNull();
   });
 
+  it('refuses to save into one, with the reason', async () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    const screen = await render(
+      <TransactionFormModal
+        visible
+        isEdit
+        initialData={splitForm({ amount: '900', splitGroupId: 9 })}
+        onSave={onSave}
+        onClose={jest.fn()}
+        mode="manual"
+        accounts={[cashAccount]}
+        splitFriends={friends}
+        splitGroups={[bubuDudu, emiGroup]}
+      />
+    );
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Rahul EMI is for one EMI and holds nothing else/).length).toBeGreaterThan(1)
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it('says why when one is already chosen', async () => {
     const screen = await renderWithGroups({ splitGroupId: 9 });
     expect(screen.getByText('Rahul EMI')).toBeTruthy();
