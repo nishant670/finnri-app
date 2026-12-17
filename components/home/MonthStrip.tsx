@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -11,7 +12,15 @@ import {
   type DashboardResponse,
   type DashboardSummary,
 } from '@/lib/insights';
-import { keptDetail, keptLine, keptSentence, type KeptLine } from '@/lib/kept';
+import { track } from '@/lib/analytics';
+import {
+  firstKeptLineShown,
+  keptAnalyticsLabel,
+  keptDetail,
+  keptLine,
+  keptSentence,
+  type KeptLine,
+} from '@/lib/kept';
 import { formatMoney, formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/money';
 
 /**
@@ -73,13 +82,38 @@ export function MonthStrip({
   /** A figure as a screen reader says it, never the hidden digits. */
   const spoken = (value: number) => (hideAmounts ? MASKED_AMOUNT_SPOKEN : formatMoney(value));
 
+  const kept = dashboard ? keptLine(dashboard.summary, { today, previous: previousSummary }) : null;
+  // What the strip draws: an empty month shows only the closed month's line.
+  const emptyMonth =
+    !!dashboard &&
+    dashboard.summary.transaction_count === 0 &&
+    !((dashboard.summary.total_set_aside ?? 0) > 0);
+  const shownKept = kept && (!emptyMonth || kept.kind === 'closed_month') ? kept : null;
+  // Home redraws the strip on every focus and refresh; the event is whether
+  // a line was seen at all, so each kind is counted once per month on this
+  // phone. With no month to key it on, it isn't counted.
+  const monthStart = dashboard?.period?.start;
+  const shownLabel = shownKept && monthStart ? keptAnalyticsLabel(shownKept) : null;
+  useEffect(() => {
+    if (!shownLabel || !monthStart) return;
+    void firstKeptLineShown(`${monthStart}:${shownLabel}`).then(
+      (first) => first && track('kept_line_shown', shownLabel)
+    );
+  }, [monthStart, shownLabel]);
+
+  const addIncome = onAddIncome
+    ? () => {
+        track('kept_add_income_tapped');
+        onAddIncome();
+      }
+    : undefined;
+
   // A secondary widget must not report a failure on the primary screen. With
   // nothing to show, Home is exactly what it was before this strip existed —
   // less the strip, but not the air between the header and capture.
   if (!dashboard && !loading) return <View style={styles.gapOnly} />;
 
   const month = monthLabel(dashboard?.period?.start);
-  const kept = dashboard ? keptLine(dashboard.summary, { today, previous: previousSummary }) : null;
 
   /**
    * A month with nothing in it is a line, not a panel.
@@ -93,11 +127,7 @@ export function MonthStrip({
    * and gets out of the way; the card comes back with the first expense.
    */
   // A month with only a set-aside has something logged: it just isn't spending.
-  if (
-    dashboard &&
-    dashboard.summary.transaction_count === 0 &&
-    !((dashboard.summary.total_set_aside ?? 0) > 0)
-  ) {
+  if (emptyMonth) {
     return (
       <>
         <ThemedText tone="muted" style={styles.emptyLine}>
@@ -151,7 +181,7 @@ export function MonthStrip({
           {money(summary.total_spent)}
         </ThemedText>
 
-        {kept ? <KeptRow kept={kept} money={money} onAddIncome={onAddIncome} /> : null}
+        {kept ? <KeptRow kept={kept} money={money} onAddIncome={addIncome} /> : null}
 
         <View style={styles.factRow}>
           {summary.spend_change_comparable ? (
@@ -199,12 +229,12 @@ export function MonthStrip({
       // The card is one button, so its inner "Add income" is offered as an
       // action to screen readers instead of a control they can't reach.
       accessibilityActions={
-        kept?.kind === 'no_income' && onAddIncome
+        kept?.kind === 'no_income' && addIncome
           ? [{ name: 'addIncome', label: 'Add income' }]
           : undefined
       }
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === 'addIncome') onAddIncome?.();
+        if (event.nativeEvent.actionName === 'addIncome') addIncome?.();
       }}
       onPress={onPress}
       style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>

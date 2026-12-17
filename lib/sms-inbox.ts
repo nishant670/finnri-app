@@ -302,3 +302,29 @@ export const describeAdded = (summary: AddSummary, labels: Record<SmsSkipReason,
   const line = parts.join(' · ');
   return line.charAt(0).toUpperCase() + line.slice(1);
 };
+
+/** Where the inbox can be opened from: its `?from=` and the opened event's label. */
+export const SMS_INBOX_SOURCES = ['settings', 'first_week', 'home', 'share'] as const;
+export type SmsInboxSource = (typeof SMS_INBOX_SOURCES)[number];
+
+/** A `?from=` value as a source, or undefined for anything else. */
+export const smsInboxSource = (value: unknown): SmsInboxSource | undefined =>
+  (SMS_INBOX_SOURCES as readonly unknown[]).includes(value) ? (value as SmsInboxSource) : undefined;
+
+const FIRST_WEEK_OFFER_KEY = 'finnri.sms-inbox.first-week-offer.v1';
+
+/**
+ * Whether the first-week card has made its one offer of the inbox (R9): it is
+ * done once tapped or dismissed. A phone that can't read the flag counts it as
+ * done, so the offer can't come back on every launch.
+ */
+export const firstWeekInboxOfferDone = async () => {
+  try {
+    return (await AsyncStorage.getItem(FIRST_WEEK_OFFER_KEY)) === 'done';
+  } catch {
+    return true;
+  }
+};
+
+export const markFirstWeekInboxOfferDone = () =>
+  AsyncStorage.setItem(FIRST_WEEK_OFFER_KEY, 'done').catch(() => undefined);
