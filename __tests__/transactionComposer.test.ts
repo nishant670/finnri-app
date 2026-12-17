@@ -10,7 +10,7 @@ import {
   billToSplitSelection,
   buildSplitBillPayload,
 } from '@/lib/split-composer';
-import { computeSplitShares, splitParticipantKeys } from '@/lib/split-preferences';
+import { computeSplitShares, isEqualSplit, splitParticipantKeys } from '@/lib/split-preferences';
 import { createEntry } from '@/lib/entries';
 import { createSubscription } from '@/lib/subscriptions';
 import { createCardEMIPlan } from '@/lib/emi-plans';
@@ -281,6 +281,72 @@ it.each(['friend_owes_user', 'user_owes_friend'] as const)(
     expect(shares.shares[direction === 'friend_owes_user' ? '3' : 'me']).toBe(400.25);
   }
 );
+
+describe('reopening an equal split', () => {
+  const share = (friendId: number, amount: number) => ({
+    id: friendId,
+    user_id: 1,
+    bill_id: 7,
+    friend_id: friendId,
+    share_amount: amount,
+    direction: 'friend_owes_user' as const,
+  });
+
+  it('reopens ₹300 split four ways as equal, so ₹400 divides into ₹100 each', () => {
+    const selection = billToSplitSelection(
+      bill({ total_amount: 300, participants: [share(3, 75), share(4, 75), share(5, 75)] })
+    );
+    expect(selection.tab).toBe('equally');
+    const shares = computeSplitShares({
+      amount: 400,
+      tab: selection.tab,
+      keys: splitParticipantKeys(selection),
+      weights: selection.weights,
+    });
+    expect(shares).toEqual({ ok: true, shares: { '3': 100, '4': 100, '5': 100, me: 100 } });
+  });
+
+  it.each([
+    ['you', [33.33, 33.33]],
+    ['a friend', [33.34, 33.33]],
+  ])('reopens ₹100 split three ways as equal when %s holds the spare paisa', (_, friends) => {
+    const selection = billToSplitSelection(
+      bill({ total_amount: 100, participants: [share(3, friends[0]), share(4, friends[1])] })
+    );
+    expect(selection.tab).toBe('equally');
+  });
+
+  it('reopens "owed the full amount" as equal among the friends', () => {
+    const selection = billToSplitSelection(
+      bill({ total_amount: 100, participants: [share(3, 50), share(4, 50)] })
+    );
+    expect(selection).toMatchObject({ fullAmount: true, tab: 'equally' });
+  });
+
+  it('keeps an uneven split on exact amounts', () => {
+    expect(billToSplitSelection(bill()).tab).toBe('unequally');
+    expect(
+      billToSplitSelection(
+        bill({ total_amount: 300, participants: [share(3, 100), share(4, 50), share(5, 75)] })
+      ).tab
+    ).toBe('unequally');
+  });
+});
+
+describe('isEqualSplit', () => {
+  it('accepts either way the app divides evenly, in any order', () => {
+    expect(isEqualSplit(100, [33.33, 33.34, 33.33])).toBe(true);
+    // The transaction form rounds each friend and leaves the rest with the payer.
+    expect(isEqualSplit(100, [14.26, 14.29, 14.29, 14.29, 14.29, 14.29, 14.29])).toBe(true);
+    expect(isEqualSplit(100, [14.28, 14.29, 14.29, 14.28, 14.29, 14.28, 14.29])).toBe(true);
+  });
+
+  it('refuses shares that are uneven or do not add up', () => {
+    expect(isEqualSplit(100, [33.32, 33.34, 33.34])).toBe(false);
+    expect(isEqualSplit(300, [75, 75, 75])).toBe(false);
+    expect(isEqualSplit(300, [])).toBe(false);
+  });
+});
 
 it('refuses changed inputs after a partial save instead of silently reusing a different transaction', async () => {
   jest.mocked(createSubscription).mockRejectedValueOnce(new Error('Try again'));

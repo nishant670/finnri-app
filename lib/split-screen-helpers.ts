@@ -16,7 +16,12 @@ import {
   splitParticipantKeys,
   type SplitSelection,
 } from '@/lib/split-preferences';
-import { type SplitActivityItem, type SplitDirection, type SplitFriend } from '@/lib/splits';
+import {
+  type SplitActivityItem,
+  type SplitDirection,
+  type SplitFriend,
+  type SplitGroupPayload,
+} from '@/lib/splits';
 
 export type ParticipantDraft = {
   friend_id: number;
@@ -251,4 +256,24 @@ export const formatFriendlySplitError = (error: unknown, fallback: string) => {
     (line) => !/java\.net|connectexception|\/\d{1,3}(?:\.\d{1,3}){3}:\d+|stack|trace/i.test(line)
   );
   return userSafeLines.length > 0 ? userSafeLines.join('\n') : fallback;
+};
+
+/**
+ * The roster half of a group update from an editor: who the group keeps, and
+ * who the owner took off. `openMemberIds` must be the members as they were
+ * when the editor opened, not as the group reads now — the list can refresh
+ * underneath an open editor, and somebody who joined since was never on
+ * screen to be unticked. Only an id that was on screen and is no longer
+ * picked counts as removed.
+ */
+export const groupRosterUpdate = (
+  openMemberIds: readonly number[],
+  pickedIds: readonly number[]
+): Required<Pick<SplitGroupPayload, 'friend_ids' | 'removed_friend_ids'>> => {
+  const friendIds = [...new Set(pickedIds)];
+  const kept = new Set(friendIds);
+  return {
+    friend_ids: friendIds,
+    removed_friend_ids: [...new Set(openMemberIds)].filter((id) => !kept.has(id)),
+  };
 };

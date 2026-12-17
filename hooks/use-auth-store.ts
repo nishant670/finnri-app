@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { resetAffordCheck } from '@/hooks/use-afford-store';
 import { resetDismissedPaywalls } from '@/hooks/use-entitlement-gate';
 import { dropLaunchHandoff } from '@/lib/launch-handoff';
+import { dropSharedText } from '@/lib/shared-text';
 import { resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
 
 export type User = {
@@ -48,10 +49,12 @@ export const useAuthStore = create<AuthState>()(
       clearAuth: () => {
         // A dismissed paywall must not follow one account into the next, and
         // neither must a "check later" on somebody else's group invite, or a
-        // widget recording still waiting to be read (a paid read).
+        // widget recording still waiting to be read (a paid read), or a bank
+        // text shared to Finnri and not yet in an inbox.
         resetDismissedPaywalls();
         resetDeferredSplitInvites();
         dropLaunchHandoff();
+        dropSharedText();
         resetAffordCheck();
         set({ user: null, token: null });
       },

@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { isAppRelocked, relockIfDue } from '@/lib/app-relock';
 import { GIFT_PASS_NOTIFICATION_TYPE, latestUnreadGift } from '@/lib/gift-pass';
 import {
   fetchNotifications,
@@ -32,11 +33,20 @@ export function useGiftPassAnnouncement({ token, enabled, canInterrupt, onAnnoun
   const shownIdsRef = useRef(new Set<number>());
 
   const check = useCallback(async () => {
-    if (!token || !enabled || showingRef.current) return;
+    // Never while the re-lock is up (it may be coming up on this very return
+    // to the app, hence `relockIfDue`); Home checks again on unlock.
+    if (!token || !enabled || showingRef.current || relockIfDue()) return;
     try {
       const { notifications } = await fetchNotifications(token, 'unread');
       const next = latestUnreadGift(notifications);
-      if (!next || shownIdsRef.current.has(next.id) || showingRef.current || !canInterrupt()) return;
+      if (
+        !next ||
+        shownIdsRef.current.has(next.id) ||
+        showingRef.current ||
+        isAppRelocked() ||
+        !canInterrupt()
+      )
+        return;
       shownIdsRef.current.add(next.id);
       showingRef.current = true;
       setGift(next);

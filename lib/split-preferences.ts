@@ -161,6 +161,37 @@ export const computeSplitShares = ({
 };
 
 /**
+ * Whether saved rupee shares are an equal split of `total`, to the paisa.
+ *
+ * An edit has only the shares to go on, so this is how a bill that was split
+ * equally reopens as "split equally" rather than as exact amounts that no
+ * longer add up once the total changes. The app divides evenly in two ways and
+ * both are recognised:
+ * - the split composer's, {@link computeSplitShares} on the `equally` tab,
+ *   where any person may hold the spare paise (100 over 3 is 33.34/33.33/33.33);
+ * - the transaction form's, which rounds every friend's share to the paisa and
+ *   leaves whatever is over with the payer.
+ * The order of the shares does not matter: who holds the spare paisa depends on
+ * the order the people were listed in when it was saved.
+ */
+export const isEqualSplit = (total: number, shares: number[]): boolean => {
+  const count = shares.length;
+  if (count === 0 || !Number.isFinite(total) || total <= 0) return false;
+  const toPaise = (value: number) => Math.round(value * 100);
+  const sorted = (values: number[]) => values.map(toPaise).sort((a, b) => a - b);
+  const saved = sorted(shares);
+  if (saved[0] <= 0) return false;
+  const same = (values: number[]) => {
+    const candidate = sorted(values);
+    return candidate.every((value, index) => value === saved[index]);
+  };
+  if (same(allocate(total, shares.map(() => 1)))) return true;
+  const rounded = roundToPaise(total / count);
+  const rest = roundToPaise(total - rounded * (count - 1));
+  return same([...shares.slice(1).map(() => rounded), rest]);
+};
+
+/**
  * Switching to a weighted tab with every field blank reads as broken, so the
  * first view of it is the equal split the user was already on, written out —
  * 50/50 to edit into 60/40 rather than nothing to start from.
@@ -441,3 +472,88 @@ export const describeGroupDefaultSplit = (
 };
 
 export type { SplitGroupKind as GroupKind };
+
+/**
+ * The friends an expense's split screen can name. With no group, any friend.
+ * Inside a group, its roster and nobody else, even when that is nobody:
+ * falling back to every friend put people from other groups on the split
+ * screen of a group nobody had joined, the first of them offered as the payer.
+ */
+export function composerFriendOptions<Friend extends { id: number }>(
+  group: SplitGroup | null | undefined,
+  friends: Friend[],
+  friendById: { get: (friendId: number) => Friend | undefined }
+): Friend[] {
+  if (!group) return friends;
+  return (groupComposerMembers(group) ?? [])
+    .map((member) => friendById.get(member.friend_id))
+    .filter((friend): friend is Friend => Boolean(friend));
+}
+
+/**
+ * What adding an expense to a group does first. The owner of a group with
+ * nobody else in it is asked whether to add people, but only before the
+ * group's first expense: after that they have answered, and the question on
+ * every expense only got in the way. Anybody else with nobody to split with,
+ * and no friends at all, is sent to add one.
+ */
+export function soloGroupFirstStep({
+  groupHasMembers,
+  canManage,
+  groupHasExpenses,
+  hasFriends,
+}: {
+  groupHasMembers: boolean;
+  canManage: boolean;
+  groupHasExpenses: boolean;
+  hasFriends: boolean;
+}): 'ask' | 'add_friend' | 'add_expense' {
+  if (groupHasMembers) return 'add_expense';
+  if (canManage) return groupHasExpenses ? 'add_expense' : 'ask';
+  return hasFriends ? 'add_expense' : 'add_friend';
+}
+
+/**
+ * What an expense's split step can offer when it names nobody but the reader.
+ *
+ * - `split_with_group`: a group they manage. "You paid. Split equally with
+ *   everyone who joins." saves, and the server shares it out as people join.
+ * - `nobody`: no group and no friends, or a group they can't manage whose
+ *   roster names nobody they know. Only a manager can save a split with the
+ *   whole group, so offering it here ended in "Choose at least one friend."
+ *   at Save with no way back. `message` says what to do instead, and
+ *   `canAddFriend` whether the step can send them to add one (adding a friend
+ *   doesn't put them in somebody else's group).
+ *
+ * Null when somebody else can be named: the ordinary choices apply.
+ */
+export function splitWithNobodyStep({
+  othersCount,
+  group,
+  canChangeGroup,
+}: {
+  othersCount: number;
+  group: Pick<SplitGroup, 'name' | 'viewer_can_manage'> | null | undefined;
+  /** Whether the expense screen still lets them pick another group, or none. */
+  canChangeGroup: boolean;
+}):
+  | { kind: 'split_with_group' }
+  | { kind: 'nobody'; message: string; canAddFriend: boolean }
+  | null {
+  if (othersCount > 0) return null;
+  if (group?.viewer_can_manage) return { kind: 'split_with_group' };
+  if (!group) {
+    return {
+      kind: 'nobody',
+      message: 'Add a friend to split this with. Then choose them here.',
+      canAddFriend: true,
+    };
+  }
+  return {
+    kind: 'nobody',
+    message: canChangeGroup
+      ? `Nobody in ${group.name} can be added to this yet, and only its owner can add people. Go back and choose No group or another group to split it with your friends.`
+      : `Nobody in ${group.name} can be added to this yet, and only its owner can add people. Ask them to add people to the group.`,
+    canAddFriend: false,
+  };
+}

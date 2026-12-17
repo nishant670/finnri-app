@@ -5,7 +5,9 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { ThemedConfirmDialog } from '@/components/ui/ThemedConfirmDialog';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { useOnAppUnlocked } from '@/hooks/use-relock-gate';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { relockIfDue } from '@/lib/app-relock';
 import { deferSplitInvite, isSplitInviteDeferred } from '@/lib/split-invite-deferrals';
 import { joinedGroupRoute } from '@/lib/split-joined-group';
 import {
@@ -33,7 +35,11 @@ export function SplitInvitePrompt() {
   const loadingRef = useRef(false);
 
   const loadPendingInvites = useCallback(async () => {
-    if (!token || loadingRef.current) return;
+    // Not while the re-lock is up: "Join <group>?" is somebody's name and a
+    // button that acts without the PIN. `relockIfDue` because this runs on the
+    // same return to the app that raises the lock, possibly before the lock's
+    // own listener has. It asks again once the PIN is in (below).
+    if (!token || loadingRef.current || relockIfDue()) return;
     loadingRef.current = true;
     try {
       const pending = await fetchPendingSplitGroupInvites(token);
@@ -59,6 +65,8 @@ export function SplitInvitePrompt() {
     });
     return () => subscription.remove();
   }, [loadPendingInvites]);
+
+  useOnAppUnlocked(() => void loadPendingInvites());
 
   const current = invites[0] ?? null;
 

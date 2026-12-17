@@ -1,4 +1,7 @@
 import {
+  composerFriendOptions,
+  soloGroupFirstStep,
+  splitWithNobodyStep,
   computeSplitShares,
   CURRENT_USER_KEY,
   defaultSplitToComposerKeys,
@@ -334,5 +337,60 @@ describe('describeMemberInvites', () => {
     expect(message).toContain('Arjun is not on Finnri yet');
     // The unreachable friend must not be listed twice under two headings.
     expect(message).not.toContain('Flatmate is not on Finnri yet');
+  });
+});
+
+describe('a group nobody else has joined', () => {
+  const friends = [{ id: 7, name: 'Biwi' }, { id: 8, name: 'Rahul' }];
+  const friendById = new Map(friends.map((friend) => [friend.id, friend]));
+  const solo = { id: 1, viewer_role: 'owner', members: [] } as unknown as Parameters<typeof composerFriendOptions>[0];
+
+  it('names nobody on the split screen, not every friend', () => {
+    expect(composerFriendOptions(solo, friends, friendById)).toEqual([]);
+    expect(composerFriendOptions(null, friends, friendById)).toEqual(friends);
+    const withRahul = { ...solo, members: [{ friend_id: 8 }] } as unknown as typeof solo;
+    expect(composerFriendOptions(withRahul, friends, friendById)).toEqual([friends[1]]);
+  });
+
+  it('asks the owner about people before the first expense only', () => {
+    const owner = { groupHasMembers: false, canManage: true, hasFriends: true };
+    expect(soloGroupFirstStep({ ...owner, groupHasExpenses: false })).toBe('ask');
+    expect(soloGroupFirstStep({ ...owner, groupHasExpenses: true })).toBe('add_expense');
+    expect(soloGroupFirstStep({ ...owner, hasFriends: false, groupHasExpenses: true })).toBe('add_expense');
+    expect(soloGroupFirstStep({ ...owner, groupHasMembers: true, groupHasExpenses: false })).toBe('add_expense');
+    expect(soloGroupFirstStep({ groupHasMembers: false, canManage: false, hasFriends: false, groupHasExpenses: false })).toBe('add_friend');
+  });
+});
+
+describe('splitWithNobodyStep', () => {
+  const managed = { name: 'Goa', viewer_can_manage: true };
+  const joined = { name: 'Goa', viewer_can_manage: false };
+
+  it('stays out of the way when somebody else can be named', () => {
+    expect(splitWithNobodyStep({ othersCount: 1, group: joined, canChangeGroup: false })).toBeNull();
+    expect(splitWithNobodyStep({ othersCount: 2, group: null, canChangeGroup: true })).toBeNull();
+  });
+
+  it('splits with the whole group only in a group the user manages', () => {
+    expect(splitWithNobodyStep({ othersCount: 0, group: managed, canChangeGroup: false })).toEqual({
+      kind: 'split_with_group',
+    });
+  });
+
+  it('sends someone with no group and no friends to add a friend', () => {
+    expect(splitWithNobodyStep({ othersCount: 0, group: null, canChangeGroup: true })).toMatchObject({
+      kind: 'nobody',
+      canAddFriend: true,
+    });
+  });
+
+  it("tells a member of someone else's empty group where to go instead", () => {
+    const free = splitWithNobodyStep({ othersCount: 0, group: joined, canChangeGroup: true });
+    expect(free).toMatchObject({ kind: 'nobody', canAddFriend: false });
+    expect(free?.kind === 'nobody' && free.message).toMatch(/only its owner can add people/);
+    expect(free?.kind === 'nobody' && free.message).toMatch(/choose No group or another group/);
+
+    const locked = splitWithNobodyStep({ othersCount: 0, group: joined, canChangeGroup: false });
+    expect(locked?.kind === 'nobody' && locked.message).toMatch(/Ask them to add people/);
   });
 });

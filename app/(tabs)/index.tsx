@@ -33,6 +33,7 @@ import { HomeHeader } from '@/components/home/HomeHeader';
 import { MonthStrip } from '@/components/home/MonthStrip';
 import { GoalStrip } from '@/components/home/GoalStrip';
 import { OwedToYouRow } from '@/components/home/OwedToYouRow';
+import { SmsInboxCard } from '@/components/home/SmsInboxCard';
 import { QuickPrompts } from '@/components/home/QuickPrompts';
 import { ParseErrorCard } from '@/components/home/ParseErrorCard';
 import {
@@ -48,6 +49,7 @@ import { PushPermissionCard } from '@/components/notifications/PushPermissionCar
 import { PlansOfferSheet } from '@/components/billing/PlansOfferSheet';
 import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
+import { useOnAppUnlocked } from '@/hooks/use-relock-gate';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { useWidgetHandoff } from '@/hooks/use-widget-handoff';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
@@ -130,6 +132,7 @@ import { describeReceiptBalanceUpdate } from '@/lib/receipt-balance';
 import { clampDateToStatementCycle } from '@/lib/statement-composer';
 import { requestMicAccess } from '@/lib/microphone-access';
 import { formatTime } from '@/lib/datetime';
+import { maskAmountsInText } from '@/lib/money';
 import {
   applyParsedDraftToForm,
   buildAiReview,
@@ -258,7 +261,7 @@ export default function HomeScreen() {
   const {
     items: offlineQueue,
     isSending: isSendingOfflineQueue,
-    refresh: refreshOfflineQueue,
+    noteKept: noteOfflineSaveKept,
     flush: flushOfflineQueue,
     discard: discardOfflineSave,
   } = useOfflineQueue(token, user?.uuid);
@@ -796,6 +799,15 @@ export default function HomeScreen() {
   });
   const checkForWhatsNew = whatsNew.check;
   whatsNewShowingRef.current = whatsNew.release !== null;
+
+  // Both stand aside while the re-lock is up (SEC-9): passing it is when they
+  // get their turn, as a return to the app would have given them.
+  useOnAppUnlocked(
+    useCallback(() => {
+      void checkForGift();
+      void checkForWhatsNew();
+    }, [checkForGift, checkForWhatsNew])
+  );
 
   // The focus effect below has already run by the time the splash goes, and a
   // launch that stays on Home doesn't focus it again.
@@ -1522,7 +1534,7 @@ export default function HomeScreen() {
           setSaveUndoIds([]);
           setSaveConfirmation('Saved on this phone · will send when online');
           setNewTransactionId(null);
-          void refreshOfflineQueue();
+          void noteOfflineSaveKept();
           return;
         }
         const { entry: createdEntry, convertedToEMI } = outcome.result;
@@ -1605,7 +1617,7 @@ export default function HomeScreen() {
       loggedEntries,
       modalMode,
       offerReceiptBalance,
-      refreshOfflineQueue,
+      noteOfflineSaveKept,
       recordRefund,
       refundReceived,
       router,
@@ -2183,6 +2195,7 @@ export default function HomeScreen() {
             onFix={(item) => openAutopayCharge(item, true)}
             onOpen={(item) => openAutopayCharge(item, false)}
             onSeeAll={() => router.push('/notifications')}
+            hideAmounts={isStealthMode}
           />
 
           {showGuestUpgradePrompt ? (
@@ -2204,7 +2217,10 @@ export default function HomeScreen() {
             isSending={isSendingOfflineQueue}
             onSendNow={() => void flushOfflineQueue()}
             onDiscard={(item) => void handleDiscardOfflineSave(item.idempotencyKey)}
+            hideAmounts={isStealthMode}
           />
+
+          <SmsInboxCard />
 
           {answer ? (
             <AnswerCard
@@ -2323,11 +2339,16 @@ export default function HomeScreen() {
               loading={isMonthLoading}
               previousSummary={closedMonthSummary}
               onAddIncome={handleOpenIncomeEntry}
+              hideAmounts={isStealthMode}
               onPress={() =>
                 router.push({ pathname: '/(tabs)/insight', params: { period: 'this_month' } })
               }
             />
-            <OwedToYouRow amount={owedTotal} onPress={() => router.push('/(tabs)/split')} />
+            <OwedToYouRow
+              amount={owedTotal}
+              hideAmount={isStealthMode}
+              onPress={() => router.push('/(tabs)/split')}
+            />
             <GoalStrip hideAmounts={isStealthMode} />
           </View>
 
@@ -2366,7 +2387,9 @@ export default function HomeScreen() {
 
       {saveConfirmation && (
         <SaveConfirmationToast
-          message={saveConfirmation}
+          // Bill and Speak-your-day toasts carry totals ("3 bills saved ·
+          // ₹1,240"); stealth mode hides them like every other figure here.
+          message={maskAmountsInText(saveConfirmation, isStealthMode)}
           anim={saveConfirmationAnim}
           actionLabel={saveUndoIds.length > 0 ? 'Undo' : undefined}
           onAction={saveUndoIds.length > 0 ? () => void undoDaySave() : undefined}

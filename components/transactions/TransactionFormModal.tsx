@@ -54,7 +54,14 @@ import { HapticSwitch } from '@/components/ui/HapticSwitch';
 import { calculateEMI, type EMICalculation } from '@/lib/emi';
 import { formatTime, parseTimeOfDay } from '@/lib/datetime';
 import { haptics } from '@/lib/haptics';
-import { formatMoney, toAmount, toAmountInputValue, toKeypadValue } from '@/lib/money';
+import {
+  formatMoney,
+  roundToPaise,
+  toAmount,
+  toAmountInputValue,
+  toKeypadValue,
+} from '@/lib/money';
+import { isEqualSplit } from '@/lib/split-preferences';
 import { ATTACHMENT_PICKER_TYPES } from '@/lib/uploads';
 import type { SplitFriend, SplitGroup } from '@/lib/splits';
 import type { EMIPlan } from '@/lib/emi-plans';
@@ -368,6 +375,28 @@ const equalShareAmount = (amount: number, participantCount: number) => {
   if (!Number.isFinite(amount) || amount <= 0 || participantCount <= 0) return '';
   return toAmountInputValue(amount / splitParticipantDivisor(participantCount));
 };
+
+/**
+ * Whether the friends' shares and the payer's remainder are an equal split of
+ * `amount`. An edit opens on "Equally" when they are, so a new total divides
+ * again instead of landing whole on the payer's share.
+ */
+const isEvenSplit = (amount: string, participants: SplitParticipantForm[]) => {
+  if (participants.length === 0) return false;
+  const total = roundToPaise(amount);
+  const shares = participants.map((participant) => roundToPaise(participant.shareAmount || 0));
+  const yours = roundToPaise(total - shares.reduce((sum, share) => sum + share, 0));
+  return isEqualSplit(total, [yours, ...shares]);
+};
+
+/** An edit of a split that was saved equally, with the payer among the people. */
+const opensAsEqualSplit = (form: EntryForm) =>
+  form.splitEnabled &&
+  !form.splitWithGroup &&
+  form.splitParticipants.every(
+    (participant) => !participant.direction || participant.direction === 'friend_owes_user'
+  ) &&
+  isEvenSplit(form.amount, form.splitParticipants);
 
 /**
  * The equal-split percentage, which — unlike the equal-split *amount* — can
@@ -1030,7 +1059,10 @@ export function TransactionFormModal({
       clearTimeout(timer);
     };
   }, [authToken, form.amount, form.emiRatePct, form.emiTenureMonths, isEMICreditCard, visible]);
-  const paymentLanguage = getPaymentLanguage(form.type);
+  // Somebody else's payment is theirs to describe, not one of the user's
+  // accounts: the row asks only how they paid.
+  const paymentLanguage =
+    splitContext && !personalPayment ? { label: 'They paid' } : getPaymentLanguage(form.type);
   const modeOptions = useMemo(
     () =>
       form.type === 'Income'
@@ -1626,13 +1658,15 @@ export function TransactionFormModal({
     if (visible) {
       setShowModal(true);
       setMoreDetailsToggled(null);
-      setSplitShareMode('amount');
       setIsSubscriptionOptionsOpen(false);
       refundIsFullRef.current = false;
       setIsTitleFocused(false);
       setFormError(null);
       resetAutoCreateFeedback();
       seedForm();
+      // An equal split reopens as one, so changing the total divides it again.
+      const seeded = seededFormRef.current;
+      setSplitShareMode(isEdit && seeded && opensAsEqualSplit(seeded) ? 'equal' : 'amount');
 
       // A timed slide, not a spring: the spring overshot and rang two or three
       // times, and the form can't be typed into until it stops moving.
@@ -1956,6 +1990,34 @@ export function TransactionFormModal({
         rejectSplit('The shares add up to more than the total.');
         return;
       }
+      // An edit that changes the total of an exact-amount split, leaving every
+      // share as it was, would put the whole difference on the payer's share
+      // without a word. Ask for the shares instead, as the Split screen does.
+      const seeded = seededFormRef.current;
+      const seededTotal = roundToPaise(seeded?.amount ?? 0);
+      if (
+        isEdit &&
+        seeded?.splitEnabled &&
+        splitShareMode !== 'equal' &&
+        seeded.splitParticipants.length > 0 &&
+        seededTotal > 0 &&
+        seededTotal !== roundToPaise(amountValue) &&
+        seeded.splitParticipants.length === form.splitParticipants.length &&
+        seeded.splitParticipants.every(
+          (participant, index) =>
+            participant.friendId === form.splitParticipants[index].friendId &&
+            roundToPaise(participant.shareAmount || 0) ===
+              roundToPaise(form.splitParticipants[index].shareAmount || 0)
+        )
+      ) {
+        rejectSplit(
+          `Shares add up to ${formatMoney(seededTotal, { sign: 'never' })} of ${formatMoney(
+            amountValue,
+            { sign: 'never' }
+          )}. Change the shares, or choose Equally to divide the new total.`
+        );
+        return;
+      }
     }
     if (emiRepeatActive && form.emiTotalInstalments) {
       const total = Number(form.emiTotalInstalments);
@@ -2148,6 +2210,9 @@ export function TransactionFormModal({
     setForm((prev) => {
       const count = prev.splitParticipants.length;
       if (count === 0) return prev;
+      // Already even, perhaps with the spare paisa on a friend rather than the
+      // payer: an edit that changes nothing must save the shares it opened on.
+      if (isEvenSplit(prev.amount, prev.splitParticipants)) return prev;
       const shareAmount = equalShareAmount(toAmount(prev.amount), count);
       const sharePercent = equalSharePercent(count);
       if (
@@ -2290,7 +2355,9 @@ export function TransactionFormModal({
         ? 'Edit quick prompt'
         : 'New quick prompt'
       : splitContext
-        ? 'New split expense'
+        ? isEdit
+          ? 'Edit split expense'
+          : 'New split expense'
         : // Follows the picker, so choosing "No event" drops the title too.
           !isEdit && eventsApply && selectedEvent
           ? `Add to ${selectedEvent.name}`
@@ -2547,6 +2614,11 @@ export function TransactionFormModal({
                       {isFlagged('title') ? <CheckTag /> : null}
                     </View>
 
+                    {/* Who paid comes before what they paid with. Below it, the
+                        user met "Paid with" and their own accounts first, with
+                        no way yet to say that a friend had paid. */}
+                    {splitContext?.fields ? <View style={formStyles.splitFields}>{splitContext.fields}</View> : null}
+
                     <View
                       style={[
                         formStyles.fieldsCard,
@@ -2769,8 +2841,6 @@ export function TransactionFormModal({
                     ) : null}
 
                     <View style={formStyles.feedback}>{renderAutoCreateFeedback()}</View>
-
-                    {splitContext?.fields ? <View style={formStyles.splitFields}>{splitContext.fields}</View> : null}
 
                     <View style={formStyles.block}>
                       <FormDisclosure

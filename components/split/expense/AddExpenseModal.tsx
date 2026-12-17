@@ -24,6 +24,7 @@ import {
   computeSplitShares,
   describeSplitTab,
   splitParticipantKeys,
+  splitWithNobodyStep,
   sumSplitWeights,
   type AdjustSplitTab,
   type SplitSelection,
@@ -80,6 +81,7 @@ export function AddExpenseModal({
   onChangeAdjustSplitTab,
   onChangeSplitWeight,
   onApplySplit,
+  onAddFriend,
   onSave,
   onClose,
 }: {
@@ -105,18 +107,32 @@ export function AddExpenseModal({
   onChangeAmount: (value: string) => void;
   onSelectGroup: (groupId: number | null) => void;
   onChangeFlowScreen: (screen: ExpenseFlowScreen) => void;
-  onSelectPayer: (payerKey: string, fullAmount: boolean) => void;
+  /**
+   * `splitEqually` is set by the quick choices ("You paid, split equally", "…
+   * is owed the full amount"): each of them is an equal split, so the caller
+   * moves the split back to the Equally tab. Changing only who paid leaves it.
+   */
+  onSelectPayer: (payerKey: string, fullAmount: boolean, splitEqually?: boolean) => void;
   onToggleParticipant: (key: string) => void;
   onToggleAllParticipants: () => void;
   onChangeAdjustSplitTab: (tab: AdjustSplitTab) => void;
   onChangeSplitWeight: (key: string, value: string) => void;
   onApplySplit: () => void;
+  /** Leaves the expense to add a friend: offered when there is nobody to split with. */
+  onAddFriend?: () => void;
   onSave: (form: EntryForm) => Promise<void>;
   onClose: () => void;
 }) {
+  const nobodyStep = splitWithNobodyStep({
+    othersCount: people.filter((person) => person.key !== selection.selfKey).length,
+    group: selectedGroup,
+    canChangeGroup: !isGroupLocked && groups.length > 0,
+  });
   const splitLabel = splitWithGroup
     ? 'Split equally with everyone who joins.'
-    : describeSplitChoice(selection, people);
+    : nobodyStep?.kind === 'nobody'
+      ? 'Nobody to split with yet.'
+      : describeSplitChoice(selection, people);
   const onDraftChange = useCallback(
     (form: EntryForm) => onChangeAmount(form.amount),
     [onChangeAmount]
@@ -203,6 +219,9 @@ export function AddExpenseModal({
               people={people}
               selection={selection}
               payerLocked={payerLocked}
+              group={selectedGroup}
+              canChangeGroup={!isGroupLocked && groups.length > 0}
+              onAddFriend={onAddFriend}
               onBack={() => onChangeFlowScreen('expense')}
               onSelectPayer={onSelectPayer}
               onMoreOptions={() => onChangeFlowScreen('adjust_split')}
@@ -258,6 +277,9 @@ export function SplitChoiceScreen({
   title,
   variant = 'expense',
   payerLocked = false,
+  group = null,
+  canChangeGroup = false,
+  onAddFriend,
   onBack,
   onDone,
   onSelectPayer,
@@ -265,6 +287,12 @@ export function SplitChoiceScreen({
 }: {
   people: SplitSlotPerson[];
   selection: SplitSelection;
+  /** The expense's group, or null for none. Decides what a split with nobody else can be. */
+  group?: Pick<SplitGroup, 'name' | 'viewer_can_manage'> | null;
+  /** Whether the expense screen still lets them choose another group, or none. */
+  canChangeGroup?: boolean;
+  /** Offered when there is nobody to split with and no group: go and add a friend. */
+  onAddFriend?: () => void;
   title?: string;
   /**
    * A group default is a ratio, not a record of one evening. Who laid the money
@@ -277,7 +305,8 @@ export function SplitChoiceScreen({
   payerLocked?: boolean;
   onBack: () => void;
   onDone?: () => void;
-  onSelectPayer: (payerKey: string, fullAmount: boolean) => void;
+  /** `splitEqually` is true for the quick choices, which all split equally. */
+  onSelectPayer: (payerKey: string, fullAmount: boolean, splitEqually?: boolean) => void;
   onMoreOptions: () => void;
 }) {
   const theme = useThemeTokens().colors;
@@ -290,7 +319,29 @@ export function SplitChoiceScreen({
   const otherName = activeOther?.label ?? 'Friend';
   const payerIsFixed = variant === 'default';
   const cannotChangePayer = payerIsFixed || payerLocked;
-  const choices: { key: string; payerKey: string; fullAmount: boolean; label: string }[] = [
+  // Nobody else to name. In a group the user manages, the only expense that
+  // means anything is their own, shared with whoever joins: nobody can owe
+  // them the full amount and nobody else could have paid. Anywhere else that
+  // can't be saved (only a manager splits with the whole group), so the step
+  // says what to do instead of offering choices that fail at Save.
+  const nobodyStep =
+    variant === 'expense'
+      ? splitWithNobodyStep({ othersCount: others.length, group, canChangeGroup })
+      : null;
+  const aloneInGroup = nobodyStep?.kind === 'split_with_group';
+  const nobodyToSplitWith = nobodyStep?.kind === 'nobody' ? nobodyStep : null;
+  const choices: { key: string; payerKey: string; fullAmount: boolean; label: string }[] = nobodyToSplitWith
+    ? []
+    : aloneInGroup
+    ? [
+        {
+          key: 'self_equal',
+          payerKey: selection.selfKey,
+          fullAmount: false,
+          label: 'You paid. Split equally with everyone who joins.',
+        },
+      ]
+    : [
     {
       key: 'self_equal',
       payerKey: selection.selfKey,
@@ -338,23 +389,28 @@ export function SplitChoiceScreen({
           {choices
             .filter((choice) => !payerLocked || choice.payerKey === selection.payerKey)
             .map((choice) => {
+              // Every quick choice is an equal split. Exact amounts, shares or
+              // percentages from More options tick none of them, or "split
+              // equally" would read as chosen while Save used the other tab.
               const selected =
                 selection.payerKey === choice.payerKey &&
-                selection.fullAmount === choice.fullAmount;
+                selection.fullAmount === choice.fullAmount &&
+                selection.tab === 'equally';
               const paidBySelf = choice.payerKey === selection.selfKey;
               return (
                 <Pressable
                   key={choice.key}
+                  testID={`split-choice-${choice.key}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => {
                     haptics.select();
-                    onSelectPayer(choice.payerKey, choice.fullAmount);
+                    onSelectPayer(choice.payerKey, choice.fullAmount, true);
                   }}
                   className="min-h-[92px] flex-row items-center gap-5">
                   <SplitAvatarStack
                     primaryLabel={paidBySelf ? selfName : otherName}
-                    secondaryLabel={paidBySelf ? otherName : selfName}
+                    secondaryLabel={aloneInGroup ? null : paidBySelf ? otherName : selfName}
                     tone={paidBySelf ? 'green' : 'orange'}
                   />
                   <TText
@@ -387,15 +443,43 @@ export function SplitChoiceScreen({
             </View>
           ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={onMoreOptions}
-            className="mt-12 min-h-14 items-center justify-center self-center rounded border px-8"
-            style={{ backgroundColor: theme.card, borderColor: theme.border }}>
-            <TText variant="button" style={{ color: theme.text }}>
-              More options
+          {nobodyToSplitWith ? (
+            <View testID="split-nobody" className="gap-3">
+              <TText
+                className="text-xl"
+                style={{ color: theme.text, fontFamily: Fonts.body }}>
+                Nobody to split this with yet
+              </TText>
+              <TText className="text-sm" style={{ color: theme.muted }}>
+                {nobodyToSplitWith.message}
+              </TText>
+              {nobodyToSplitWith.canAddFriend && onAddFriend ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onAddFriend}
+                  className="mt-6 min-h-14 items-center justify-center self-center rounded border px-8"
+                  style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+                  <TText variant="button" style={{ color: theme.text }}>
+                    Add a friend
+                  </TText>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : aloneInGroup ? (
+            <TText className="mt-6 text-sm" style={{ color: theme.muted }}>
+              Once people join, you can say who paid and split it any way you like.
             </TText>
-          </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onMoreOptions}
+              className="mt-12 min-h-14 items-center justify-center self-center rounded border px-8"
+              style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+              <TText variant="button" style={{ color: theme.text }}>
+                More options
+              </TText>
+            </Pressable>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -408,7 +492,8 @@ function SplitAvatarStack({
   tone,
 }: {
   primaryLabel: string;
-  secondaryLabel: string;
+  /** Null when there is nobody else to draw. */
+  secondaryLabel: string | null;
   tone: 'green' | 'orange';
 }) {
   const theme = useThemeTokens().colors;
@@ -416,9 +501,11 @@ function SplitAvatarStack({
   return (
     <View className="h-12 w-[82px] flex-row items-center">
       <AvatarCircle label={primaryLabel} size={48} borderColor={primaryColor} />
-      <View style={{ marginLeft: -18 }}>
-        <AvatarCircle label={secondaryLabel} size={42} borderColor={theme.card} />
-      </View>
+      {secondaryLabel ? (
+        <View style={{ marginLeft: -18 }}>
+          <AvatarCircle label={secondaryLabel} size={42} borderColor={theme.card} />
+        </View>
+      ) : null}
     </View>
   );
 }

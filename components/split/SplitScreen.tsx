@@ -105,7 +105,10 @@ import {
   describeGroupDefaultSplit,
   describeMemberInvites,
   friendSplitKey,
+  composerFriendOptions,
   groupComposerMembers,
+  soloGroupFirstStep,
+  splitWithNobodyStep,
   groupSplitSlots,
   isDefaultSplitTab,
   selectionToDefaultSplit,
@@ -173,6 +176,7 @@ import {
   getSafeExportFileName,
   buildGroupExportCsv,
   formatFriendlySplitError,
+  groupRosterUpdate,
   type ParticipantDraft,
   type DuplicateFriendPair,
 } from '@/lib/split-screen-helpers';
@@ -352,6 +356,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [memberPickerGroupId, setMemberPickerGroupId] = useState<number | null>(null);
   const [memberPickerFriendIds, setMemberPickerFriendIds] = useState<number[]>([]);
+  /** The group's members when the picker opened; see `groupRosterUpdate`. */
+  const [memberPickerOpenMemberIds, setMemberPickerOpenMemberIds] = useState<number[]>([]);
   /** Contacts tapped in the picker; they only become friends on save. */
   const [memberPickerContactIds, setMemberPickerContactIds] = useState<string[]>([]);
   /** The picker opened from Friends, to add friends rather than group members. */
@@ -432,6 +438,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     null
   );
   const [selectedGroupFriendIds, setSelectedGroupFriendIds] = useState<number[]>([]);
+  /** The group's members when the editor opened; see `groupRosterUpdate`. */
+  const [groupEditorOpenMemberIds, setGroupEditorOpenMemberIds] = useState<number[]>([]);
   /** P28: names typed into a new group that are not friends yet. */
   const [newGroupMemberNames, setNewGroupMemberNames] = useState<string[]>([]);
 
@@ -974,13 +982,11 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     // slot links, which leave out the row standing for themselves — the second
     // copy of them that used to make a two-person split a three-way one, while
     // the group's owner was missing from the list entirely.
-    const roster = groupComposerMembers(selectedBillGroup) ?? [];
-    if (roster.length > 0) {
-      return roster
-        .map((member) => friendById.get(member.friend_id))
-        .filter((friend): friend is SplitFriend => Boolean(friend));
-    }
-    return friends;
+    //
+    // Inside a group it is that roster and nobody else, even when it is empty.
+    // Falling back to every friend put people from other groups (and the first
+    // of them as "Biwi paid") on the split screen of a group nobody had joined.
+    return composerFriendOptions(selectedBillGroup, friends, friendById);
   }, [friendById, friends, selectedBillGroup]);
 
   const billSplitPeople = useMemo<SplitSlotPerson[]>(
@@ -1103,6 +1109,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setGroupBalanceAlertEnabled(false);
     setGroupBalanceAlertAmount('');
     setSelectedGroupFriendIds([]);
+    setGroupEditorOpenMemberIds([]);
     setNewGroupMemberNames([]);
   };
 
@@ -1205,6 +1212,9 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
             name: group.name,
             kind: group.kind ?? 'other',
             friend_ids: nextFriendIds,
+            // Only adding: nobody leaves, including anyone who joined since
+            // this list was loaded.
+            removed_friend_ids: [],
           });
           setSelectedGroupDetailId(group.id);
         }
@@ -1323,7 +1333,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           ? Math.round(balanceAlertAmount * 100) / 100
           : 0,
         ...(photoUrl === undefined ? {} : { photo_url: photoUrl }),
-        friend_ids: [...selectedGroupFriendIds, ...createdFriendIds],
+        ...(editingGroupId
+          ? groupRosterUpdate(groupEditorOpenMemberIds, [
+              ...selectedGroupFriendIds,
+              ...createdFriendIds,
+            ])
+          : { friend_ids: [...selectedGroupFriendIds, ...createdFriendIds] }),
       };
       const savedGroup = editingGroupId
         ? await updateSplitGroup(token, editingGroupId, payload)
@@ -1572,8 +1587,22 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         : built.ok
           ? built.participants
           : null;
-    if (!splitWithGroup && !participants?.length)
-      throw new Error(built.ok ? 'Choose at least one friend.' : built.error);
+    if (!splitWithGroup && !participants?.length) {
+      // Nobody but the user to name, outside a group they manage: say what to
+      // do about it rather than ask for a friend the screen can't offer.
+      const nobody = splitWithNobodyStep({
+        othersCount: billFriendOptions.length,
+        group: selectedBillGroup,
+        canChangeGroup: !isBillGroupLocked && composerGroups.length > 0,
+      });
+      throw new Error(
+        nobody?.kind === 'nobody'
+          ? nobody.message
+          : built.ok
+            ? 'Choose at least one friend.'
+            : built.error
+      );
+    }
     setSaving(true);
     setError(null);
     try {
@@ -1818,6 +1847,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setGroupBalanceAlertEnabled(alertAmount > 0);
     setGroupBalanceAlertAmount(alertAmount > 0 ? String(alertAmount) : '');
     setSelectedGroupFriendIds(summary.memberIds);
+    setGroupEditorOpenMemberIds(summary.memberIds);
     setEditingGroupId(summary.group.id);
     setError(null);
     setModal('group');
@@ -1927,6 +1957,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setGroupSettingsId(null);
     setMemberPickerGroupId(summary.group.id);
     setMemberPickerFriendIds(summary.memberIds);
+    setMemberPickerOpenMemberIds(summary.memberIds);
     setMemberSearchQuery('');
     setError(null);
   };
@@ -2036,6 +2067,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     const groupId = memberPickerGroupId;
     setMemberPickerGroupId(null);
     setMemberPickerFriendIds([]);
+    setMemberPickerOpenMemberIds([]);
     setMemberPickerContactIds([]);
     setMemberSearchQuery('');
     if (returnToGroup && groupId) {
@@ -2123,9 +2155,10 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       const savedGroup = await updateSplitGroup(token, memberPickerSummary.group.id, {
         name: memberPickerSummary.group.name,
         kind: memberPickerSummary.kind,
-        friend_ids: [
-          ...new Set([...memberPickerFriendIds, ...createdFriends.map((friend) => friend.id)]),
-        ],
+        ...groupRosterUpdate(memberPickerOpenMemberIds, [
+          ...memberPickerFriendIds,
+          ...createdFriends.map((friend) => friend.id),
+        ]),
       });
       reportMemberInvites(savedGroup.member_invites ?? []);
       const groupId = memberPickerSummary.group.id;
@@ -2306,13 +2339,21 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
      * An expense in a group of one is a valid thing to record, and sometimes
      * exactly what somebody means to do. But far more often it means they have
      * not finished making the group — so it is worth asking once, with adding
-     * people offered rather than demanded.
+     * people offered rather than demanded. Once, meaning before the group's
+     * first expense: after that the user has answered, and asking again on
+     * every expense only got in the way.
      */
-    if (!groupHasMembers && group?.viewer_can_manage) {
+    const ask = soloGroupFirstStep({
+      groupHasMembers,
+      canManage: Boolean(group?.viewer_can_manage),
+      groupHasExpenses: bills.some((bill) => bill.group_id === groupId),
+      hasFriends: friends.length > 0,
+    });
+    if (ask === 'ask') {
       setSoloGroupPromptId(groupId);
       return;
     }
-    if (!groupHasMembers && friends.length === 0) {
+    if (ask === 'add_friend') {
       setSelectedGroupDetailId(null);
       openModal('friend');
       return;
@@ -3026,11 +3067,13 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
 
         <ThemedConfirmDialog
           visible={Boolean(soloGroupPromptSummary)}
-          title="You are the only person in this group."
-          message="Add them now, or start adding expenses: each one is split equally with everyone who joins from the group link."
+          title={`Nobody else is in ${soloGroupPromptSummary?.group.name ?? 'this group'} yet`}
+          message="Add the people you split with first, or add this expense now. Expenses you add now are split equally with everyone who joins."
           iconName="account-multiple-plus-outline"
-          confirmLabel="Start adding expenses"
-          cancelLabel="Add group members"
+          confirmLabel="Add expense now"
+          cancelLabel="Add people first"
+          // Backing out answers neither question.
+          onDismiss={() => setSoloGroupPromptId(null)}
           onCancel={() => {
             const summary = soloGroupPromptSummary;
             setSoloGroupPromptId(null);
@@ -3226,10 +3269,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
             handleSelectBillGroup(groupId);
           }}
           onChangeFlowScreen={setExpenseFlowScreen}
-          onSelectPayer={(payerKey, fullAmount) => {
+          onSelectPayer={(payerKey, fullAmount, splitEqually) => {
             billAllocationChanged.current = true;
             setSplitPayerKey(payerKey);
             setSplitFullAmount(fullAmount);
+            // The typed weights stay, so More options still shows them.
+            if (splitEqually) setAdjustSplitTab('equally');
           }}
           onToggleParticipant={(key) => {
             billAllocationChanged.current = true;
@@ -3257,6 +3302,12 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
             setSplitWeights((current) => ({ ...current, [key]: value }));
           }}
           onApplySplit={applySplitChoice}
+          onAddFriend={() => {
+            // The same picker a first expense with no friends opens. Nothing
+            // in this expense could be saved without somebody to split it with.
+            closeModal();
+            openAddFriendsPicker();
+          }}
           onSave={handleCreateBill}
           onClose={closeModal}
         />

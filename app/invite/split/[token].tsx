@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -15,10 +15,11 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useEntitlementGate } from '@/hooks/use-entitlement-gate';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
-import { joinedGroupRoute } from '@/lib/split-joined-group';
+import { isInSplitGroup, joinedGroupRoute } from '@/lib/split-joined-group';
 import {
   acceptSplitGroupInvite,
   fetchSplitGroupInvite,
+  fetchSplitGroups,
   type SplitGroupInviteDetails,
 } from '@/lib/splits';
 
@@ -41,27 +42,46 @@ export default function SplitInviteScreen() {
     dismiss: dismissUpgrade,
   } = useEntitlementGate();
 
-  const loadInvite = useCallback(async () => {
-    if (!authToken || !inviteToken) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      setInvite(await fetchSplitGroupInvite(authToken, inviteToken));
-    } catch (loadError) {
-      // The invite endpoints sit inside the entitlement-gated split group.
-      if (captureEntitlement(loadError)) return;
-      setError(getFriendlyErrorMessage(loadError, 'Unable to load this invite.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [authToken, captureEntitlement, inviteToken]);
-
   useEffect(() => {
+    // Leaving the screen, or a second invite opening over it, must not be
+    // answered later by a jump into this one's group.
+    let cancelled = false;
+    const loadInvite = async () => {
+      if (!authToken || !inviteToken) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      // Not knowing who is in the group only costs a needless question, so a
+      // failure here never hides the invite.
+      const groupsRequest = fetchSplitGroups(authToken).catch(() => null);
+      try {
+        const details = await fetchSplitGroupInvite(authToken, inviteToken);
+        const groups = await groupsRequest;
+        if (cancelled) return;
+        if (groups && isInSplitGroup(groups, details.group.id)) {
+          // Nothing to accept: for the group's own people the link is simply
+          // the way in. Still "loading" on purpose, so the Join card does not
+          // show on the way out.
+          router.replace(joinedGroupRoute(details.group.id));
+          return;
+        }
+        setInvite(details);
+      } catch (loadError) {
+        if (cancelled) return;
+        // The invite endpoints sit inside the entitlement-gated split group.
+        if (!captureEntitlement(loadError)) {
+          setError(getFriendlyErrorMessage(loadError, 'Unable to load this invite.'));
+        }
+      }
+      setLoading(false);
+    };
     void loadInvite();
-  }, [loadInvite]);
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, captureEntitlement, inviteToken, router]);
 
   const acceptInvite = async () => {
     if (!authToken || !inviteToken || accepting) return;

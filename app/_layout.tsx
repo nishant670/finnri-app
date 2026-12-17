@@ -13,6 +13,8 @@ import 'react-native-reanimated';
 // compiled darkMode setting from this stylesheet and throws without it.
 import '../global.css';
 
+import { RootCrashBoundary, ScreenCrashBoundary } from '@/components/errors/CrashScreen';
+import { RelockOverlay } from '@/components/security/RelockOverlay';
 import { AppUpdateWatcher } from '@/components/update/AppUpdateWatcher';
 import { FinnriSplashScreen } from '@/components/SplashScreen';
 import { TransactionDeleteProvider } from '@/components/transactions/TransactionDeleteProvider';
@@ -30,11 +32,13 @@ import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
 import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
+import { unlockApp } from '@/lib/app-relock';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
+import { startRecentsPrivacy } from '@/lib/recents-privacy';
 import {
   isNewPushTap,
-  isSplitInviteLink,
+  openAfterLaunch,
   markAppLaunching,
   markAppOpen,
   markPushTapRead,
@@ -45,6 +49,13 @@ import {
 export const unstable_settings = {
   anchor: '(tabs)',
 };
+
+/**
+ * APP-2: the last resort, for a crash in this layout or its providers. Screen
+ * crashes stop at the Stack's `unstable_screenErrorBoundary` below, inside the
+ * providers and beside the app lock. See `components/errors/CrashScreen`.
+ */
+export const ErrorBoundary = RootCrashBoundary;
 
 // Before anything else that can throw. A crash during startup is the one this
 // app most needs to hear about and the one a late init would miss.
@@ -138,7 +149,14 @@ export default function RootLayout() {
   // "settled" from the last launch, hence the reset. Push taps and incoming
   // links are held on the same terms (`lib/push-tap`, `app/+native-intent.ts`):
   // nothing opens over the splash or the PIN screen.
+  //
+  // A re-lock left up by the last mount goes too (Try again after a root
+  // crash keeps the module's state): this launch routes to the PIN screen
+  // itself, behind the splash, and two PIN screens asked for it twice. Safe
+  // because nothing is shown before that routing but the splash, and a
+  // signed-in person with a lock always gets `/lock` (`resolveInitialRoute`).
   useEffect(() => {
+    unlockApp();
     beginLaunch();
     markAppLaunching();
   }, []);
@@ -180,17 +198,17 @@ export default function RootLayout() {
     settleLaunchFor(initialRoute);
     router.replace(initialRoute);
     // The PIN screen says so itself once it has been passed.
-    // A link that started the app opens now, over Home. For somebody signed out
-    // only an invite does, and it replaces Welcome or sign-in rather than sitting
-    // on top of it: the invite sends them through sign-in and on into the group,
-    // and Back from there must not land on a sign-in screen. Any other screen
-    // would just fail to load without an account.
+    // A link that started the app opens now, over Home; signed out, only an
+    // invite does (`openAfterLaunch`).
     const signedIn = Boolean(useAuthStore.getState().user);
     if (initialRoute !== '/lock') {
-      markAppOpen((destination) => {
-        if (signedIn) router.push(destination);
-        else if (isSplitInviteLink(destination)) router.replace(destination);
-      });
+      markAppOpen(
+        openAfterLaunch({
+          signedIn,
+          push: (destination) => router.push(destination),
+          replace: (destination) => router.replace(destination),
+        })
+      );
     }
 
     // `replace` commits on the next frame and the screen's own animation runs
@@ -217,6 +235,9 @@ export default function RootLayout() {
     const backstop = setTimeout(hideNativeSplash, NATIVE_SPLASH_BACKSTOP_MS);
     return () => clearTimeout(backstop);
   }, [hideNativeSplash, isAppReady]);
+
+  // With an app lock on, Recents shows no picture of the app (SEC-9).
+  useEffect(() => startRecentsPrivacy(), []);
 
   useEffect(() => {
     const stopInstall = startInstallAnalytics();
@@ -326,7 +347,14 @@ export default function RootLayout() {
       {showCustomSplash && (
         <FinnriSplashScreen onFirstFrame={hideNativeSplash} onAnimationComplete={handleCustomSplashComplete} />
       )}
+      {/* Every screen, tab screens included, sits in its own error boundary, so
+          a render error replaces that one screen with a way out and a report,
+          while the tab bar, Back and the RelockOverlay below keep working.
+          Layouts are not screens: a crash in a nested `_layout` (the tab bar's
+          own, say) goes to the root `ErrorBoundary` above, whose Try again
+          replays the launch, PIN screen included. */}
       <Stack
+        unstable_screenErrorBoundary={ScreenCrashBoundary}
         screenOptions={{
           headerShown: false,
           animation: 'slide_from_right',
@@ -403,6 +431,10 @@ export default function RootLayout() {
         <Stack.Screen name="help-support" />
         <Stack.Screen name="feedback" />
         <Stack.Screen name="upcoming" />
+        {/* One bank-text inbox on the stack: a share that arrives while it is
+            open (or held behind the app lock) brings this one back to the
+            top rather than pushing a second copy. */}
+        <Stack.Screen name="sms-inbox" dangerouslySingular />
         {/* The one screen in the app that does not slide, and C9 is the reason.
             Its icon and amount are drawn on top of where the tapped row's were
             and released towards where they belong, and two elements can only
@@ -428,6 +460,7 @@ export default function RootLayout() {
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <AppUpdateWatcher />
+      <RelockOverlay />
       </TransactionDeleteProvider>
       </DatePickerProvider>
       </AppDialogProvider>

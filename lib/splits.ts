@@ -455,6 +455,15 @@ export type SplitGroupPayload = {
    */
   photo_url?: string;
   friend_ids: number[];
+  /**
+   * Update only: the members taken off on this save — on the roster when the
+   * editor opened, unticked now. `[]` when only adding. With it, the server
+   * removes exactly these and keeps anybody else already in the group, so a
+   * person who joined by invite link after this screen loaded (and so is
+   * missing from `friend_ids`) is not dropped. Builds that leave it out get
+   * the old wholesale rewrite, with nobody's access ended.
+   */
+  removed_friend_ids?: number[];
 };
 
 export type SplitSettlementPayload = {

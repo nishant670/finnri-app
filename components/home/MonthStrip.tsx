@@ -12,7 +12,7 @@ import {
   type DashboardSummary,
 } from '@/lib/insights';
 import { keptDetail, keptLine, keptSentence, type KeptLine } from '@/lib/kept';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/money';
 
 /**
  * The month, at the top of Home.
@@ -47,6 +47,12 @@ type MonthStripProps = {
   previousSummary?: DashboardSummary | null;
   /** Opens the shared form as income: the "Log your salary" prompt (K2). */
   onAddIncome?: () => void;
+  /**
+   * Stealth mode ("Hide amounts on Home"): every figure is drawn as the mask
+   * and spoken as "amount hidden". Percentages stay; they need the hidden
+   * figure to turn back into rupees.
+   */
+  hideAmounts?: boolean;
   /** For tests; defaults to now. */
   today?: Date;
 };
@@ -57,10 +63,15 @@ export function MonthStrip({
   onPress,
   previousSummary,
   onAddIncome,
+  hideAmounts = false,
   today,
 }: MonthStripProps) {
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
+  /** A figure as drawn: the stealth mask keeps the line's height and place. */
+  const money = (value: number) => formatMoneyOrMask(value, hideAmounts);
+  /** A figure as a screen reader says it, never the hidden digits. */
+  const spoken = (value: number) => (hideAmounts ? MASKED_AMOUNT_SPOKEN : formatMoney(value));
 
   // A secondary widget must not report a failure on the primary screen. With
   // nothing to show, Home is exactly what it was before this strip existed —
@@ -96,7 +107,7 @@ export function MonthStrip({
             most, and nothing has been logged yet (B1, K4). */}
         {kept?.kind === 'closed_month' ? (
           <View style={styles.closedOnEmpty}>
-            <KeptRow kept={kept} />
+            <KeptRow kept={kept} money={money} />
           </View>
         ) : null}
       </>
@@ -137,10 +148,10 @@ export function MonthStrip({
           numberOfLines={1}
           adjustsFontSizeToFit
           style={[styles.amount, { color: theme.text }]}>
-          {formatMoney(summary.total_spent)}
+          {money(summary.total_spent)}
         </ThemedText>
 
-        {kept ? <KeptRow kept={kept} onAddIncome={onAddIncome} /> : null}
+        {kept ? <KeptRow kept={kept} money={money} onAddIncome={onAddIncome} /> : null}
 
         <View style={styles.factRow}>
           {summary.spend_change_comparable ? (
@@ -169,7 +180,7 @@ export function MonthStrip({
             <MaterialCommunityIcons name={categoryIcon.icon} size={16} color={categoryIcon.color} />
             <ThemedText tone="muted" style={styles.factText} numberOfLines={1}>
               <ThemedText style={[styles.line, styles.strong, { color: theme.text }]}>
-                {`${topCategory.category} ${formatMoney(topCategory.amount)}`}
+                {`${topCategory.category} ${money(topCategory.amount)}`}
               </ThemedText>
               {' · most of your spend'}
             </ThemedText>
@@ -183,8 +194,8 @@ export function MonthStrip({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${month} so far.${
-        dashboard ? ` Spent ${formatMoney(dashboard.summary.total_spent)}.` : ''
-      }${kept ? ` ${keptSentence(kept)}` : ''} Open insights.`}
+        dashboard ? ` Spent ${spoken(dashboard.summary.total_spent)}.` : ''
+      }${kept ? ` ${keptSentence(kept, spoken)}` : ''} Open insights.`}
       // The card is one button, so its inner "Add income" is offered as an
       // action to screen readers instead of a control they can't reach.
       accessibilityActions={
@@ -213,7 +224,16 @@ export function MonthStrip({
  * line under Spent. Investments count as kept; with no income logged it asks
  * for the salary instead of showing a number built on missing income.
  */
-function KeptRow({ kept, onAddIncome }: { kept: KeptLine; onAddIncome?: () => void }) {
+function KeptRow({
+  kept,
+  money,
+  onAddIncome,
+}: {
+  kept: KeptLine;
+  /** `formatMoney`, or the stealth mask. */
+  money: (value: number) => string;
+  onAddIncome?: () => void;
+}) {
   const { colors } = useThemeTokens();
 
   if (kept.kind === 'no_income') {
@@ -248,7 +268,7 @@ function KeptRow({ kept, onAddIncome }: { kept: KeptLine; onAddIncome?: () => vo
         <ThemedText
           style={[styles.line, styles.strong, styles.factText, { color: colors.negative }]}
           numberOfLines={1}>
-          {`Over income by ${formatMoney(kept.amount)}${closed ? ` in ${kept.month}` : ''}`}
+          {`Over income by ${money(kept.amount)}${closed ? ` in ${kept.month}` : ''}`}
         </ThemedText>
       </View>
     );
@@ -261,15 +281,15 @@ function KeptRow({ kept, onAddIncome }: { kept: KeptLine; onAddIncome?: () => vo
         <ThemedText tone="muted" style={styles.factText} numberOfLines={1}>
           {closed ? 'You kept ' : 'Kept so far '}
           <ThemedText style={[styles.line, styles.strong, { color: colors.text }]}>
-            {formatMoney(kept.amount)}
+            {money(kept.amount)}
           </ThemedText>
           {closed ? ` in ${kept.month}` : ''}
           {` · ${kept.pct}% of your income`}
         </ThemedText>
       </View>
-      {keptDetail(kept) ? (
+      {keptDetail(kept, money) ? (
         <ThemedText tone="muted" style={[styles.line, styles.subLine]} numberOfLines={1}>
-          {keptDetail(kept)}
+          {keptDetail(kept, money)}
         </ThemedText>
       ) : null}
     </>
