@@ -8,7 +8,9 @@ import type { WhatsNewRelease } from './types';
  * (#233, #235), invite links for members (#231, API finnri-api#175, web
  * finnri-web#76), roster saves that keep late joiners (#234, API
  * finnri-api#178), the stale recurring edit (#232, API finnri-api#177) and
- * the crash screen (#228). R8 optimisation (#192) and the server-side fixes
+ * the crash screen (#228), plus the phone-pass fixes: Stealth mode on Home
+ * (#238), editing an equal split's amount (#239) and set-asides on Accounts
+ * (API finnri-api#180). R8 optimisation (#192) and the server-side fixes
  * (API finnri-api#171–#176) change nothing people need to read about.
  */
 export const release1_9: WhatsNewRelease = {
@@ -25,29 +27,30 @@ export const release1_9: WhatsNewRelease = {
     },
     {
       kind: 'improved',
-      title: 'With an app lock on, Finnri asks for your PIN again after an hour away, and your money stays hidden in the recent apps screen.',
+      title: 'Finnri locks again after an hour away',
+      body: 'With an app lock on, it asks for your PIN after an hour in the background, and your money stays hidden in the recent apps screen.',
     },
     {
       kind: 'improved',
-      title: 'Saves made with no network now send by themselves once you’re back online.',
+      title: 'Offline saves send by themselves',
+      body: 'Saves made with no network go through on their own once you’re back online.',
+    },
+    {
+      kind: 'improved',
+      title: 'Stealth mode hides every amount on Home',
+      body: 'This month’s total and what friends owe you are hidden too.',
     },
     {
       kind: 'fix',
-      title: 'Groups with only you in them',
-      problem: 'Adding an expense to a group nobody had joined yet listed friends from other groups, asked how you paid before who paid, and showed the “only person” prompt every time.',
-      fix: 'The split screen names only the group’s people, who paid comes first, and the prompt shows once.',
+      title: 'Splits and groups',
+      problem: 'A group with only you listed friends from other groups, an invite to a group you were already in asked you to join again, and changing the amount of an equal split said the shares didn’t add up.',
+      fix: 'A group names only its own people, your invites open the group, and a new amount is split equally again.',
     },
     {
       kind: 'fix',
-      title: 'Group invites and members',
-      problem: 'Opening an invite to a group you were already in asked you to join again, and someone who joined while the group was open on your phone could drop off it when you edited the group.',
-      fix: 'An invite to your own group opens it, and editing a group never removes anyone you didn’t untick.',
-    },
-    {
-      kind: 'fix',
-      title: 'Editing a bill or loan that just changed',
-      problem: 'Saving an edit opened before an autopay went through could reopen a finished loan or add an extra EMI.',
-      fix: 'Finnri now tells you the plan changed and asks you to look again.',
+      title: 'Loans, bills and money set aside',
+      problem: 'An edit opened before an autopay went through could add an extra EMI, and money set aside for a goal counted as spending on the Accounts page.',
+      fix: 'Finnri asks you to look again when a plan has changed, and set-asides are left out of spending everywhere.',
     },
   ],
 };
