@@ -12,6 +12,10 @@ type AppHeaderProps = {
   onBack?: () => void;
   rightIcon?: keyof typeof MaterialCommunityIcons.glyphMap;
   onRightPress?: () => void;
+  /** What TalkBack says for the right icon; defaults to what the icon means. */
+  rightAccessibilityLabel?: string;
+  /** What TalkBack says for the back button. */
+  backAccessibilityLabel?: string;
   rightNode?: React.ReactNode;
   /** Drawn between the back button and the title — a group's tile, say. */
   leading?: React.ReactNode;
@@ -21,12 +25,26 @@ type AppHeaderProps = {
   style?: ViewStyle;
 };
 
+/** What the header's stock right icons do, for TalkBack. */
+const RIGHT_ICON_LABELS: Partial<Record<keyof typeof MaterialCommunityIcons.glyphMap, string>> = {
+  plus: 'Add',
+  'dots-horizontal': 'More options',
+  'dots-vertical': 'More options',
+  'help-circle-outline': 'Help',
+};
+
+/** The icon's meaning, or its name read as words when it has no entry. */
+export const iconLabel = (icon: keyof typeof MaterialCommunityIcons.glyphMap) =>
+  RIGHT_ICON_LABELS[icon] ?? icon.replace(/-outline$/, '').replace(/-/g, ' ');
+
 export function AppHeader({
   title,
   subtitle,
   onBack,
   rightIcon,
   onRightPress,
+  rightAccessibilityLabel,
+  backAccessibilityLabel = 'Go back',
   rightNode,
   leading,
   onTitlePress,
@@ -55,6 +73,8 @@ export function AppHeader({
       {onBack && (
         <Pressable
           onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel={backAccessibilityLabel}
           className="mr-4 h-10 w-10 items-center justify-center rounded-full"
           style={{ backgroundColor: colors.card }}
           hitSlop={12}>
@@ -87,6 +107,8 @@ export function AppHeader({
         (rightIcon ? (
           <Pressable
             onPress={onRightPress}
+            accessibilityRole="button"
+            accessibilityLabel={rightAccessibilityLabel ?? iconLabel(rightIcon)}
             className="ml-4 h-10 w-10 items-center justify-center rounded-full"
             style={{ backgroundColor: colors.card }}
             hitSlop={12}>

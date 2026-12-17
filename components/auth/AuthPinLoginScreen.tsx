@@ -78,19 +78,34 @@ export const AuthPinLoginScreen = ({
     setPin(pin.slice(0, -1));
   };
 
+  // TalkBack reads a key by its label. Without one the digits read as bare
+  // text at best and the backspace icon not at all, so a screen-reader user
+  // could not unlock (A11Y-2).
+  const keyA11y = (label: string) => ({
+    accessibilityRole: 'button' as const,
+    accessibilityLabel: label,
+    accessibilityState: { disabled: !!isLoading },
+  });
+
   return (
     <ScrollView
       contentContainerStyle={[styles.authScrollContent, { flexGrow: 1, justifyContent: 'center' }]}
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.textSection}>
-        <Text style={[styles.title, { color: theme.text }]}>Welcome back!</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
+          Welcome back!
+        </Text>
         <Text style={[styles.subtitle, { color: theme.text, opacity: 0.6 }]}>
           Enter your PIN to access finnri
         </Text>
       </View>
 
-      <View style={styles.pinDotsRow}>
+      <View
+        style={styles.pinDotsRow}
+        accessible
+        accessibilityLabel={`PIN, ${pin.length} of 4 digits entered`}
+      >
         {[0, 1, 2, 3].map((index) => (
           <View
             key={index}
@@ -110,6 +125,7 @@ export const AuthPinLoginScreen = ({
           style={styles.forgotPinButton}
           onPress={onForgotPin}
           disabled={isLoading}
+          {...keyA11y('Forgot PIN?')}
         >
           <Text style={[styles.forgotPinText, { color: theme.accent }]}>Forgot PIN?</Text>
         </TouchableOpacity>
@@ -120,6 +136,7 @@ export const AuthPinLoginScreen = ({
           style={styles.faceIdButton}
           onPress={handleBiometricAuth}
           disabled={isLoading}
+          {...keyA11y('Login with Biometrics')}
         >
           <View style={[styles.faceIdIconBox, { backgroundColor: tileFill('#E64A19', '#FFF4F1') }]}>
             <MaterialCommunityIcons name="face-recognition" size={22} color={tileInk('#E64A19', '#FFF4F1')} />
@@ -130,8 +147,17 @@ export const AuthPinLoginScreen = ({
 
       {/* Error Display */}
       {displayError ? (
-        <View style={[styles.smartErrorContainer, { marginTop: 20 }]}>
-          <View style={styles.errorIconBox}>
+        <View
+          style={[styles.smartErrorContainer, { marginTop: 20 }]}
+          accessibilityLiveRegion="polite"
+          accessibilityRole="alert"
+          testID="pin-error"
+        >
+          <View
+            style={styles.errorIconBox}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
             <MaterialCommunityIcons name="alert-circle" size={18} color="#D32F2F" />
           </View>
           <Text style={styles.smartErrorText} numberOfLines={2}>
@@ -143,7 +169,7 @@ export const AuthPinLoginScreen = ({
       {/* Loading Indicator */}
       {isLoading && (
         <View style={{ marginTop: 20 }}>
-          <ActivityIndicator size="large" color={theme.accent} />
+          <ActivityIndicator size="large" color={theme.accent} accessibilityLabel="Checking" />
         </View>
       )}
 
@@ -154,19 +180,35 @@ export const AuthPinLoginScreen = ({
             style={styles.keypadButton}
             onPress={() => handleDigitPress(digit)}
             disabled={isLoading}
+            {...keyA11y(digit)}
           >
             <Text style={[styles.keypadDigit, { color: theme.text }]}>{digit}</Text>
           </TouchableOpacity>
         ))}
-        <TouchableOpacity style={styles.keypadButton} onPress={() => onSecondary?.()} disabled={isLoading}>
+        <TouchableOpacity
+          style={styles.keypadButton}
+          onPress={() => onSecondary?.()}
+          disabled={isLoading}
+          {...keyA11y('Switch account')}
+        >
           <Text style={[styles.keypadHelper, { color: theme.text, opacity: 0.5 }]}>
             Switch{'\n'}Account
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.keypadButton} onPress={() => handleDigitPress('0')} disabled={isLoading}>
+        <TouchableOpacity
+          style={styles.keypadButton}
+          onPress={() => handleDigitPress('0')}
+          disabled={isLoading}
+          {...keyA11y('0')}
+        >
           <Text style={[styles.keypadDigit, { color: theme.text }]}>0</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.keypadButton} onPress={handleBackspace} disabled={isLoading}>
+        <TouchableOpacity
+          style={styles.keypadButton}
+          onPress={handleBackspace}
+          disabled={isLoading}
+          {...keyA11y('Delete last digit')}
+        >
           <MaterialCommunityIcons name="backspace-outline" size={24} color={theme.text} />
         </TouchableOpacity>
       </View>
