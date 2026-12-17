@@ -1969,6 +1969,14 @@ export function TransactionFormModal({
         }
         rejectSave(message);
       };
+      // A friend's EMI group takes nothing else (the API answers 409
+      // split_group_holds_emi). The picker no longer offers one; this catches
+      // an older draft that still has it chosen.
+      const chosenGroup = splitGroups.find((group) => group.id === form.splitGroupId);
+      if (chosenGroup?.holds_emi) {
+        rejectSplit(`${chosenGroup.name} is for one EMI and holds nothing else. Pick another group, or New.`);
+        return;
+      }
       if (form.splitParticipants.length === 0) {
         rejectSplit('Add at least one friend to split with.');
         return;

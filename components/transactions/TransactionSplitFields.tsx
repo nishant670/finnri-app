@@ -122,6 +122,12 @@ export function TransactionSplitFields({
 }: TransactionSplitFieldsProps) {
   const { colors } = useThemeTokens();
   const selectedGroup = groups.find((group) => group.id === form.splitGroupId) ?? null;
+  // A friend's EMI group holds that plan's months and nothing else, so it is
+  // not offered here. One already chosen (an older draft) stays visible with
+  // the reason, so the person can see why it won't save and pick another.
+  const offeredGroups = groups.filter(
+    (group) => !group.holds_emi || group.id === form.splitGroupId
+  );
   const selectedGroupResolution = selectedGroup
     ? resolveParticipantsForGroup(selectedGroup, form.amount)
     : null;
@@ -168,7 +174,7 @@ export function TransactionSplitFields({
 
       {form.splitEnabled ? (
         <>
-          {groups.length > 0 ? (
+          {offeredGroups.length > 0 ? (
             <View style={[styles.section, rule]}>
               <ThemedText tone="muted" style={styles.label}>
                 Group
@@ -180,7 +186,7 @@ export function TransactionSplitFields({
                     selected={form.splitGroupId === null}
                     onPress={() => setForm((previous) => ({ ...previous, splitGroupId: null }))}
                   />
-                  {groups.map((group) => (
+                  {offeredGroups.map((group) => (
                     <SplitChoiceChip
                       key={group.id}
                       label={group.name}
@@ -201,7 +207,13 @@ export function TransactionSplitFields({
                   ))}
                 </View>
               </ScrollView>
-              {selectedGroup && (selectedGroup.members?.length ?? 0) > 0 ? (
+              {selectedGroup?.holds_emi ? (
+                <View style={[styles.warning, { backgroundColor: colors.warningSurface }]}>
+                  <ThemedText tone="warning" style={styles.caption}>
+                    {selectedGroup.name} is for one EMI and holds nothing else. Pick another group, or New.
+                  </ThemedText>
+                </View>
+              ) : selectedGroup && (selectedGroup.members?.length ?? 0) > 0 ? (
                 <>
                   {selectedGroupResolution?.warning ? (
                     <View style={[styles.warning, { backgroundColor: colors.warningSurface }]}>

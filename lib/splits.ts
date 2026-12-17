@@ -157,6 +157,12 @@ export type SplitGroup = {
    */
   photo_url?: string;
   default_split?: SplitGroupDefaultSplit | null;
+  /**
+   * The group is the home of a friend's EMI: it holds that plan's months and
+   * nothing else, and the API refuses any other bill in it (409
+   * `split_group_holds_emi`). Absent on older servers and on ordinary groups.
+   */
+  holds_emi?: boolean;
   owner_name?: string;
   /** Which member friend row is the caller. Absent for the group's owner. */
   viewer_friend_id?: number | null;
@@ -730,6 +736,14 @@ export const mergeSplitFriend = async (
   if (!payload.friend) throw new Error('The merged friend response was invalid.');
   return payload.friend;
 };
+
+/**
+ * The groups a new expense can go in: all but a friend's EMI group. Add
+ * screens other than Splits list groups through this, so they never offer
+ * one the API will refuse.
+ */
+export const groupsTakingBills = (groups: SplitGroup[]) =>
+  groups.filter((group) => !group.holds_emi);
 
 export const fetchSplitGroups = async (token: string): Promise<SplitGroup[]> => {
   const response = await fetch(`${API_BASE_URL}/v1/split/groups`, {
