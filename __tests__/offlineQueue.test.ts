@@ -310,6 +310,67 @@ describe('a save the server keeps failing on (BUG-3)', () => {
     expect(server.send.mock.calls.map((call) => call[2])).toEqual(['later']);
   });
 
+  it('starts the half hour again when the clock went back', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    server.failWith(() => new ApiError('Something broke', 500));
+    const future = 10 * PARK_AFTER_MS;
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES - 1; attempt += 1) {
+      await flushAt(server, future + attempt * MINUTE);
+    }
+
+    // The clock goes back an hour before the first failure was counted.
+    const back = future - 2 * PARK_AFTER_MS;
+    await flushAt(server, back);
+    expect((await listQueued('me'))[0]).toEqual(
+      expect.objectContaining({ state: 'waiting', firstFailedAt: back })
+    );
+
+    const result = await flushAt(server, back + PARK_AFTER_MS);
+    expect(result.failed).toBe(1);
+    expect((await listQueued('me'))[0].state).toBe('failed');
+  });
+
+  it('does not let the saves behind it jump a park that was not written down', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'bad', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'bad' ? new ApiError('Something broke', 500) : null));
+    for (let attempt = 0; attempt < MAX_SERVER_FAILURES - 1; attempt += 1) {
+      await flushAt(server, attempt * MINUTE);
+    }
+
+    // The count is written; the park is not.
+    const write = (AsyncStorage.setItem as jest.Mock).getMockImplementation()!;
+    jest
+      .spyOn(AsyncStorage, 'setItem')
+      .mockImplementationOnce(write)
+      .mockRejectedValueOnce(new Error('disk full'));
+    const result = await flushAt(server, PARK_AFTER_MS);
+    expect(await failures('bad')).toBe(MAX_SERVER_FAILURES);
+
+    expect(result).toEqual(expect.objectContaining({ stopped: true, failed: 0 }));
+    expect(server.saved.has('good')).toBe(false);
+    expect((await listQueued('me')).map((item) => [item.idempotencyKey, item.state])).toEqual([
+      ['bad', 'waiting'],
+      ['good', 'waiting'],
+    ]);
+  });
+
+  it('does not let the saves behind it jump a refusal that was not written down', async () => {
+    const server = fakeServer();
+    await recordBeforeSend('me', 'refused', payload('100'), 1);
+    await recordBeforeSend('me', 'good', payload('200'), 2);
+    server.failWith((key) => (key === 'refused' ? new ApiError('That account was deleted.', 422) : null));
+
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    const result = await flushQueued('t', 'me', server.send);
+
+    expect(result).toEqual(expect.objectContaining({ stopped: true, attention: 0 }));
+    expect(server.saved.has('good')).toBe(false);
+    expect((await listQueued('me')).map((item) => item.state)).toEqual(['waiting', 'waiting']);
+  });
+
   it('parks nothing on a count the phone could not write down', async () => {
     const server = fakeServer();
     await recordBeforeSend('me', 'bad', payload('100'), 1);

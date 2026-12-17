@@ -190,7 +190,10 @@ const countServerFailure = (idempotencyKey: string, now: number) =>
       if (item.idempotencyKey !== idempotencyKey) return item;
       counted = {
         failures: (item.failures ?? 0) + 1,
-        firstFailedAt: item.firstFailedAt ?? now,
+        // A first failure "in the future" means the clock went back since:
+        // start the half hour again from now, or it would never park.
+        firstFailedAt:
+          item.firstFailedAt === undefined || item.firstFailedAt > now ? now : item.firstFailedAt,
       };
       return { ...item, ...counted };
     });
@@ -344,7 +347,12 @@ export const flushQueued = (
             counted.failures >= MAX_SERVER_FAILURES &&
             at - counted.firstFailedAt >= PARK_AFTER_MS
           ) {
-            await markFailed(item.idempotencyKey);
+            // Not written down, not parked: it would stay waiting while the
+            // saves behind it jumped it. Stop, as for any server error.
+            if (!(await markFailed(item.idempotencyKey))) {
+              result.stopped = true;
+              break;
+            }
             result.failed += 1;
             continue;
           }
@@ -363,7 +371,12 @@ export const flushQueued = (
         }
         // Refused. The first send may still have landed, so it is kept until
         // the person discards it (which settles the key first).
-        await markAttention(item.idempotencyKey, error.message);
+        // Same for a refusal the phone couldn't write down: it stays waiting
+        // and is resent (and refused) next time, so the order still holds.
+        if (!(await markAttention(item.idempotencyKey, error.message))) {
+          result.stopped = true;
+          break;
+        }
         result.attention += 1;
       }
     }
