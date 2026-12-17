@@ -6,6 +6,7 @@ import { createEntry } from '@/lib/entries';
 import {
   discardQueued,
   flushQueued,
+  flushRunning,
   listSettledQueued,
   retryFailedQueued,
   type DiscardResult,
@@ -152,15 +153,29 @@ export function useOfflineQueue(token: string | null | undefined, owner: string 
 
   /**
    * "Try again" on a save parked after repeated server errors: it waits again
-   * and is sent at once, with the backoff back at its start.
+   * and is sent at once, with the backoff back at its start. A flush already
+   * running may have passed it, so that one is let finish and, if the save
+   * still waits, a new one sends it.
    */
   const retryFailed = useCallback(
     async (idempotencyKey: string) => {
       await retryFailedQueued(idempotencyKey);
       resetDelay();
-      await flush();
+      await refresh();
+      await flushRunning();
+      const session = readSession();
+      const stillWaiting =
+        !!session &&
+        (await listSettledQueued(session.owner)).some(
+          (item) => item.idempotencyKey === idempotencyKey && item.state === 'waiting'
+        );
+      if (stillWaiting) await flush();
+      else {
+        await refresh();
+        await arm();
+      }
     },
-    [flush, resetDelay]
+    [arm, flush, refresh, resetDelay]
   );
 
   /** A save was just kept on the phone: show it, and start trying again soon. */

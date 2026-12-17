@@ -18,8 +18,10 @@ import type { ApiEntry } from '@/lib/transactions';
  * - To give up on an item, its key is cancelled first; offline that can't be
  *   done, so discarding waits for a connection.
  * - A save the server keeps failing on (a real 5xx answer, not a missing one)
- *   is tried `MAX_SERVER_FAILURES` times, then parked as `failed` so the saves
- *   behind it still go (BUG-3). The person can try it again or discard it.
+ *   is parked as `failed` once it has failed `MAX_SERVER_FAILURES` times over
+ *   at least `PARK_AFTER_MS`, so the saves behind it still go (BUG-3). A short
+ *   outage (a database restart) parks nothing. The person can try it again or
+ *   discard it.
  *
  * Only a plain entry is queued (no receipt, split, repeat, EMI plan or
  * refund): those take more than one request.
@@ -36,8 +38,8 @@ export type QueuedSave = {
   /**
    * `waiting`: no answer yet, sent again on the next flush.
    * `attention`: the server refused a resend; kept until the person discards it.
-   * `failed`: the server failed on it `MAX_SERVER_FAILURES` times; parked until
-   *   the person tries it again or discards it, so the saves behind it can go.
+   * `failed`: the server kept failing on it (see `MAX_SERVER_FAILURES`); parked
+   *   until the person tries it again or discards it, so the saves behind it can go.
    */
   state: 'waiting' | 'attention' | 'failed';
   /** Why it needs attention, in the server's words, or why it was parked. */
@@ -47,17 +49,23 @@ export type QueuedSave = {
    * (a 5xx that is an answer). Missing on items kept before it was counted.
    */
   failures?: number;
+  /** When the first of those failures was counted (ms). Missing before one was. */
+  firstFailedAt?: number;
 };
 
 /**
- * Server errors one save may get before it is parked. Below this the queue
- * stops and waits, so the order holds while the server is briefly unwell;
- * at it, the save steps aside and the rest are sent.
+ * A save is parked only after this many server errors AND once its first one
+ * is `PARK_AFTER_MS` old. Until both hold the queue stops and waits, so the
+ * order holds while the server is briefly unwell; after, the save steps aside
+ * and the rest are sent. Both, because tries come often (the backoff, the app
+ * coming back to the front, each new save), so a count alone would park every
+ * waiting save in turn during a few-minute restart.
  */
 export const MAX_SERVER_FAILURES = 5;
+export const PARK_AFTER_MS = 30 * 60_000;
 
-/** Shown on a parked save. */
-export const SERVER_FAILED_MESSAGE = "Couldn't save this. Finnri had a problem on its side.";
+/** Shown under "Couldn't save …" on a parked save. */
+export const SERVER_FAILED_MESSAGE = 'Finnri had a problem on its side.';
 
 /** A plain entry, saved in one request. Anything else fails as it does today. */
 export const canQueueOffline = (
@@ -171,17 +179,24 @@ const markAttention = (idempotencyKey: string, message: string) =>
     )
   );
 
-/** Counts one more server failure on a save; resolves to the new count. */
-const countServerFailure = (idempotencyKey: string) =>
+/**
+ * Counts one more server failure on a save. Resolves to its count and when the
+ * first was, or null when it is gone or the count couldn't be written.
+ */
+const countServerFailure = (idempotencyKey: string, now: number) =>
   serially(async () => {
-    let failures = 0;
+    let counted: { failures: number; firstFailedAt: number } | null = null;
     const items = (await read()).map((item) => {
       if (item.idempotencyKey !== idempotencyKey) return item;
-      failures = (item.failures ?? 0) + 1;
-      return { ...item, failures };
+      counted = {
+        failures: (item.failures ?? 0) + 1,
+        firstFailedAt: item.firstFailedAt ?? now,
+      };
+      return { ...item, ...counted };
     });
-    await write(items);
-    return failures;
+    // A count the phone couldn't keep isn't a count: nothing parks on it.
+    if (!counted || !(await write(items))) return null;
+    return counted as { failures: number; firstFailedAt: number };
   });
 
 const markFailed = (idempotencyKey: string) =>
@@ -201,7 +216,7 @@ export const retryFailedQueued = (idempotencyKey: string) =>
   update((items) =>
     items.map((item) =>
       item.idempotencyKey === idempotencyKey && item.state === 'failed'
-        ? { ...item, state: 'waiting', failures: 0, message: undefined }
+        ? { ...item, state: 'waiting', failures: 0, firstFailedAt: undefined, message: undefined }
         : item
     )
   );
@@ -269,6 +284,11 @@ export type FlushResult = {
 
 let flushing: { token: string; owner: string; run: Promise<FlushResult> } | null = null;
 
+/** Resolves once the flush running now, if any, has finished. */
+export const flushRunning = async () => {
+  await flushing?.run.catch(() => undefined);
+};
+
 /**
  * Sends this person's waiting saves, oldest first, one at a time. Only one
  * flush runs at once: a second call for the same session gets the same run,
@@ -281,7 +301,8 @@ export const flushQueued = (
   token: string,
   owner: string,
   send: typeof createEntry = createEntry,
-  stillSignedIn: () => boolean = () => true
+  stillSignedIn: () => boolean = () => true,
+  now: () => number = Date.now
 ): Promise<FlushResult> => {
   if (flushing && flushing.token === token && flushing.owner === owner) return flushing.run;
   const before = flushing?.run;
@@ -313,10 +334,16 @@ export const flushQueued = (
           continue;
         }
         if (isServerFailure(error)) {
-          // The server answered with its own failure. A few times, wait and
+          // The server answered with its own failure. For a while, wait and
           // keep the order; after that this save steps aside so the ones
           // behind it are not held up for ever by one it can't take.
-          if ((await countServerFailure(item.idempotencyKey)) >= MAX_SERVER_FAILURES) {
+          const at = now();
+          const counted = await countServerFailure(item.idempotencyKey, at);
+          if (
+            counted &&
+            counted.failures >= MAX_SERVER_FAILURES &&
+            at - counted.firstFailedAt >= PARK_AFTER_MS
+          ) {
             await markFailed(item.idempotencyKey);
             result.failed += 1;
             continue;
