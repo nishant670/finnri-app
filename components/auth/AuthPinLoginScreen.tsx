@@ -136,7 +136,7 @@ export const AuthPinLoginScreen = ({
           style={styles.faceIdButton}
           onPress={handleBiometricAuth}
           disabled={isLoading}
-          {...keyA11y('Log in with biometrics')}
+          {...keyA11y('Login with Biometrics')}
         >
           <View style={[styles.faceIdIconBox, { backgroundColor: tileFill('#E64A19', '#FFF4F1') }]}>
             <MaterialCommunityIcons name="face-recognition" size={22} color={tileInk('#E64A19', '#FFF4F1')} />
@@ -151,6 +151,7 @@ export const AuthPinLoginScreen = ({
           style={[styles.smartErrorContainer, { marginTop: 20 }]}
           accessibilityLiveRegion="polite"
           accessibilityRole="alert"
+          testID="pin-error"
         >
           <View
             style={styles.errorIconBox}

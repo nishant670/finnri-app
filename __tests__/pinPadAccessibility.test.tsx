@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import React from 'react';
 
 import { AuthPinLoginScreen } from '@/components/auth/AuthPinLoginScreen';
@@ -55,7 +55,7 @@ describe('PIN pad for TalkBack', () => {
     expect(onSecondary).toHaveBeenCalled();
     await fireEvent.press(screen.getByRole('button', { name: 'Forgot PIN?' }));
     expect(onForgotPin).toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Log in with biometrics' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Login with Biometrics' })).toBeTruthy();
   });
 
   it('says the keys are unavailable while the PIN is checked, and announces the error', async () => {
@@ -66,8 +66,9 @@ describe('PIN pad for TalkBack', () => {
     expect(screen.getByRole('button', { name: '5' }).props.accessibilityState).toEqual(
       expect.objectContaining({ disabled: true })
     );
-    const error = screen.getByText('Wrong PIN. 4 tries left.').parent;
-    expect(error?.props.accessibilityLiveRegion).toBe('polite');
+    const error = screen.getByTestId('pin-error');
+    expect(error.props.accessibilityLiveRegion).toBe('polite');
+    expect(within(error).getByText('Wrong PIN. 4 tries left.')).toBeTruthy();
   });
 
   it('labels the same pad when creating a PIN', async () => {
