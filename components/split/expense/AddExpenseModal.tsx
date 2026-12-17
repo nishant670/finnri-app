@@ -931,7 +931,7 @@ function SplitWeightRow({
             {label}
           </TText>
           {preview ? (
-            <TText className="mt-1 text-base" style={{ color: theme.accent }}>
+            <TText className="mt-1 text-base" style={{ color: theme.accentText }}>
               {preview}
             </TText>
           ) : subtitle ? (

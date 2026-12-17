@@ -39,7 +39,7 @@ export function AvatarCircle({
         borderWidth: borderColor ? 2 : 0,
       }}>
       <TText
-        style={{ color: theme.accent, fontFamily: Fonts.title, fontSize: Math.max(13, size / 3) }}>
+        style={{ color: theme.accentTextOnSecondary, fontFamily: Fonts.title, fontSize: Math.max(13, size / 3) }}>
         {getMonogram(label, '?')}
       </TText>
     </View>

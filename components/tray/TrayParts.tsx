@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { PressableView } from '@/components/ui/PressableView';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { accentTextOn } from '@/constants/theme';
 import { haptics } from '@/lib/haptics';
 
 /**
@@ -187,16 +188,20 @@ export function UndoToast({
   const colors = theme.colors;
   const motion = useMotion();
   const dark = theme.mode === 'dark';
+  // The toast inverts the screen in light mode, so "Undo" is checked against
+  // the toast itself, not the card the `accentText` role is worked out for.
+  const surface = dark ? colors.card : colors.text;
+  const ink = dark ? colors.text : colors.background;
   return (
     <Animated.View
       entering={motion.reduced ? undefined : FadeIn.duration(motion.duration('instant'))}
       exiting={motion.reduced ? undefined : FadeOut.duration(motion.exitDuration('instant'))}
-      style={[styles.undo, { bottom, backgroundColor: dark ? colors.card : colors.text }]}>
-      <ThemedText variant="bodyStrong" style={{ color: dark ? colors.text : colors.background }}>
+      style={[styles.undo, { bottom, backgroundColor: surface }]}>
+      <ThemedText variant="bodyStrong" style={{ color: ink }}>
         {message}
       </ThemedText>
       <PressableView accessibilityRole="button" onPress={onUndo} style={styles.undoButton} pressedStyle={styles.pressed}>
-        <ThemedText variant="bodyStrong" style={{ color: colors.accent }}>
+        <ThemedText variant="bodyStrong" style={{ color: accentTextOn(surface, colors.accent, ink) }}>
           Undo
         </ThemedText>
       </PressableView>

@@ -84,7 +84,7 @@ export function OfflineQueueCard({
               onPress={onSendNow}
               style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' }}
               pressedStyle={{ opacity: 0.6 }}>
-              <ThemedText className="text-sm font-bold" style={{ color: colors.accent }}>
+              <ThemedText className="text-sm font-bold" style={{ color: colors.accentText }}>
                 Send now
               </ThemedText>
             </PressableView>

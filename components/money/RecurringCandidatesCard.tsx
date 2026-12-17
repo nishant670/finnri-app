@@ -72,7 +72,7 @@ export function RecurringCandidatesCard({
   const router = useRouter();
   const { token } = useAuthStore();
   const colors = useThemeTokens().colors;
-  const muted = `${colors.text}99`;
+  const muted = colors.muted;
 
   // Everything starts selected. The headline counts what the user is about to
   // agree to, so the default has to be the thing the headline describes.

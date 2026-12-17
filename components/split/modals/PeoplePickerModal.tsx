@@ -126,7 +126,7 @@ export function PeoplePickerModal({
                 {saving ? (
                   <ActivityIndicator color={theme.accent} />
                 ) : (
-                  <TText variant="button" style={{ color: theme.accent }}>
+                  <TText variant="button" style={{ color: theme.accentText }}>
                     {forGroup ? 'Save' : 'Add'}
                   </TText>
                 )}

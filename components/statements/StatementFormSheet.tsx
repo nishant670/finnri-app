@@ -368,7 +368,7 @@ export function StatementFormSheet({
                   <Pressable accessibilityRole="link" onPress={onSeePlans} hitSlop={6}>
                     <TText
                       className="text-[11px]"
-                      style={{ fontFamily: Fonts.title, color: theme.accent }}>
+                      style={{ fontFamily: Fonts.title, color: theme.accentText }}>
                       See plans
                     </TText>
                   </Pressable>
@@ -441,7 +441,7 @@ export function StatementFormSheet({
                 onPress={onSeePlans}
                 hitSlop={6}
                 className="mt-1 self-start">
-                <TText className="text-[11px]" style={{ fontFamily: Fonts.title, color: theme.accent }}>
+                <TText className="text-[11px]" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
                   See plans
                 </TText>
               </Pressable>
@@ -492,7 +492,7 @@ export function StatementFormSheet({
             onPress={() => setKeptDate(statementDate)}
             hitSlop={6}
             className="mt-1 self-start">
-            <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accent }}>
+            <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
               My statement shows this date
             </TText>
           </Pressable>

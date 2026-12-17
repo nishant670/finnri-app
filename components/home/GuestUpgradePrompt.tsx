@@ -36,7 +36,7 @@ export function GuestUpgradePrompt({
             Save {entryCount === 1 ? 'this transaction' : `these ${entryCount} transactions`} to
             your account?
           </ThemedText>
-          <ThemedText className="mt-1 text-xs" style={{ color: `${theme.colors.text}99` }}>
+          <ThemedText className="mt-1 text-xs" style={{ color: theme.colors.muted }}>
             Your guest entries are linked to this phone. Sign in with Google so you can access them
             on your next phone with the same account.
           </ThemedText>
@@ -52,7 +52,7 @@ export function GuestUpgradePrompt({
               accessibilityRole="button"
               onPress={onDismiss}
               className="rounded-full px-4 py-2">
-              <ThemedText className="text-xs font-bold" style={{ color: `${theme.colors.text}99` }}>
+              <ThemedText className="text-xs font-bold" style={{ color: theme.colors.muted }}>
                 Not now
               </ThemedText>
             </Pressable>

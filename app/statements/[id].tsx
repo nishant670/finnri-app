@@ -393,7 +393,7 @@ export default function StatementDetailScreen() {
             className="mt-4 flex-row items-center justify-center gap-2 rounded-full border py-3.5"
             style={{ borderColor: theme.border, backgroundColor: theme.card }}>
             <MaterialCommunityIcons name="file-search-outline" size={17} color={theme.accent} />
-            <TText className="text-sm" style={{ fontFamily: Fonts.title, color: theme.accent }}>
+            <TText className="text-sm" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
               Read statement PDF
             </TText>
           </Pressable>
@@ -403,7 +403,7 @@ export default function StatementDetailScreen() {
               This cycle
             </TText>
             <Pressable accessibilityRole="button" onPress={openCycleTransactions}>
-              <TText className="text-sm" style={{ fontFamily: Fonts.title, color: theme.accent }}>
+              <TText className="text-sm" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
                 See all
               </TText>
             </Pressable>

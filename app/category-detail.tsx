@@ -240,7 +240,7 @@ export default function CategoryDetailScreen() {
             className="mt-5 flex-row items-center rounded-full px-5 py-3"
             style={{ backgroundColor: theme.secondary }}>
             <MaterialCommunityIcons name="chart-donut" size={18} color={theme.accent} />
-            <ThemedText className="ml-2 text-base font-black" style={{ color: theme.accent }}>
+            <ThemedText className="ml-2 text-base font-black" style={{ color: theme.accentTextOnSecondary }}>
               {filtered.length} transactions{label ? ` • ${label}` : ''}
             </ThemedText>
           </View>
@@ -310,7 +310,7 @@ export default function CategoryDetailScreen() {
                     </ThemedText>
                     <ThemedText
                       className="mt-1 text-[10px] font-bold"
-                      style={{ color: theme.accent }}>
+                      style={{ color: theme.accentText }}>
                       Details
                     </ThemedText>
                   </View>

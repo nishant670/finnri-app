@@ -269,6 +269,40 @@ export function withAlpha(hex: string, alpha: number): string {
   return `${hex.slice(0, 7)}${byte.toString(16).padStart(2, '0').toUpperCase()}`;
 }
 
+/** WCAG relative luminance of a six-digit hex colour; any alpha suffix is ignored. */
+function relativeLuminance(hex: string): number {
+  const [red, green, blue] = [0, 1, 2].map((index) => {
+    const channel = parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** WCAG contrast ratio between two six-digit hex colours, from 1 to 21. */
+export function contrastRatio(a: string, b: string): number {
+  const [lighter, darker] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** What WCAG 2.2 AA asks of body text against its surface. */
+export const TEXT_MIN_CONTRAST = 4.5;
+
+/**
+ * The accent as ink, where it can be read.
+ *
+ * The accent is a fill colour first. As words it is 2.2:1 on Finnri's light
+ * background and 2.9:1 on Plum's dark card (audit A11Y-1), which is why the
+ * palette update of 11 Oct 2026 ruled that "accent is never text on a light
+ * surface; links use the text colour, bolder". This applies that rule by
+ * measuring instead of by mode, because Sky and Plum fail in dark, not light:
+ * the accent is kept wherever it reaches 4.5:1 on every surface it may sit on,
+ * and `fallback` (the surface's own ink) is used where it does not.
+ */
+export function accentTextOn(surfaces: string | string[], accent: string, fallback: string): string {
+  const all = Array.isArray(surfaces) ? surfaces : [surfaces];
+  return all.every((surface) => contrastRatio(accent, surface) >= TEXT_MIN_CONTRAST) ? accent : fallback;
+}
+
 /**
  * A chosen chip, tile or row (boards R2-Entry, R2-Category, R2-Payment): the
  * card tinted toward the accent, with a firmer ring of the same tint. The
@@ -309,6 +343,14 @@ function createColors(mood: MoodPalette) {
       selectedFill: mixHex(mood.light.card, mood.accent, SELECTED_FILL_MIX),
       selectedBorder: mixHex(mood.light.card, mood.accent, SELECTED_BORDER_MIX),
       onAccent: mood.onAccent,
+      /**
+       * Accent-coloured words on a card or the screen: an inline action such
+       * as "Remind" or "Add income". Use this, never `accent`, for text; a
+       * label *on* an accent fill is `onAccent`. See `accentTextOn`.
+       */
+      accentText: accentTextOn([mood.light.card, mood.light.background], mood.accent, mood.light.text),
+      /** The same words on a `secondary` tile or pill, which is a shade further from the accent. */
+      accentTextOnSecondary: accentTextOn(mood.light.secondary, mood.accent, mood.light.text),
       onNegative: '#FFFFFF',
       /** Outlined buttons. See `BORDER_STRONG_MIX`. */
       borderStrong: mixHex(mood.light.border, mood.light.text, BORDER_STRONG_MIX),
@@ -346,6 +388,8 @@ function createColors(mood: MoodPalette) {
       selectedFill: mixHex(mood.dark.card, mood.accent, SELECTED_FILL_MIX),
       selectedBorder: mixHex(mood.dark.card, mood.accent, SELECTED_BORDER_MIX),
       onAccent: mood.onAccent,
+      accentText: accentTextOn([mood.dark.card, mood.dark.background], mood.accent, mood.dark.text),
+      accentTextOnSecondary: accentTextOn(mood.dark.secondary, mood.accent, mood.dark.text),
       /**
        * Not white, because `negative` is not the same kind of colour in the
        * two modes. In light it is a deep red that white sits on cleanly; in

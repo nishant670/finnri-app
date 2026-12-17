@@ -386,7 +386,7 @@ function GroupBalanceActionRow({
                   accessibilityLabel="Settle the full balance"
                   onPress={() => setAmount('')}
                   className="min-h-11 justify-center pl-3">
-                  <TText className="text-sm" style={{ color: theme.accent, fontFamily: Fonts.title }}>
+                  <TText className="text-sm" style={{ color: theme.accentText, fontFamily: Fonts.title }}>
                     Full
                   </TText>
                 </Pressable>

@@ -112,7 +112,7 @@ export function StatementTotalsCard({
                 onPress={onFixDate}
                 hitSlop={6}
                 className="mt-1 self-start">
-                <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accent }}>
+                <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
                   Correct the statement date
                 </TText>
               </Pressable>

@@ -283,7 +283,7 @@ export function AutopayReviewCard({
                   onPress={guard(onSeeAll)}
                   pressedStyle={{ opacity: 0.6 }}
                   hitSlop={8}>
-                  <ThemedText variant="captionStrong" style={{ color: theme.accent }}>
+                  <ThemedText variant="captionStrong" style={{ color: theme.accentText }}>
                     {`1 of ${items.length} · See all`}
                   </ThemedText>
                 </PressableView>
