@@ -9,10 +9,8 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { countWaiting, subscribeSmsInbox } from '@/lib/sms-inbox';
 
-/** "3 bank texts to review" on Home, only while the inbox has some (B7, R9). */
-export function SmsInboxCard() {
-  const colors = useThemeTokens().colors;
-  const router = useRouter();
+/** How many bank texts wait in the inbox, kept current on focus and on change. */
+export function useSmsWaitingCount() {
   const owner = useAuthStore((state) => state.user?.uuid ?? null);
   const [count, setCount] = useState(0);
 
@@ -26,6 +24,17 @@ export function SmsInboxCard() {
 
   useFocusEffect(refresh);
   useEffect(() => subscribeSmsInbox(refresh), [refresh]);
+  return count;
+}
+
+/**
+ * "3 bank texts to review", only while the inbox has some (B7, R9). It sits
+ * under "Needs you" in Notifications; Home names it on its Needs-you line.
+ */
+export function SmsInboxCard() {
+  const colors = useThemeTokens().colors;
+  const router = useRouter();
+  const count = useSmsWaitingCount();
 
   if (count === 0) return null;
   return (

@@ -1,0 +1,165 @@
+import type { MaterialCommunityIcons } from '@expo/vector-icons';
+
+/**
+ * Home's one "Needs you" line (cleaner screens, C4, 17 Dec 2026).
+ *
+ * Home used to stack a card for every prompt: autopay, the update, bank
+ * texts, guest save, first week, account set-up, notifications off. Now it
+ * names the top one with its one action and counts the rest; the full cards
+ * live in Notifications under "Needs you" (`NeedsYouCards`).
+ */
+export type NeedsYouKind =
+  | 'autopay'
+  | 'sms'
+  | 'first_week'
+  | 'guest'
+  | 'update'
+  | 'account'
+  | 'push'
+  | 'get_started';
+
+export type NeedsYouItem = {
+  /** `autopay:<occurrence id>`, or the kind for the ones there is one of. */
+  key: string;
+  kind: NeedsYouKind;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  /** "Netflix ₹649" */
+  title: string;
+  /** "Added by autopay" */
+  detail: string;
+  /** "Confirm". Empty when there is nothing to tap yet (an update downloading). */
+  action: string;
+};
+
+export type NeedsYouInput = {
+  /** Autopay charges waiting for a look, in the order the card shows them. */
+  autopay?: { id: number; name: string; amount: string }[];
+  /** Bank texts in the inbox. */
+  smsCount?: number;
+  /** The first-week card's title, while it shows. */
+  firstWeekTitle?: string | null;
+  /** Entries a guest would save by signing in; null when not asked. */
+  guestEntryCount?: number | null;
+  update?: { title: string; phase: 'ready' | 'downloading' | 'downloaded' } | null;
+  /** The account set-up notification's title. */
+  accountTitle?: string | null;
+  /** Notifications are off and the phone can still ask. */
+  pushOff?: boolean;
+  getStarted?: { done: number; total: number } | null;
+};
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+/**
+ * Everything waiting, most pressing first: money already written (autopay),
+ * then drafts waiting to be kept, the first week (it is dated), the guest's
+ * data, and set-up last.
+ */
+export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
+  const items: NeedsYouItem[] = [];
+  (input.autopay ?? []).forEach((charge) =>
+    items.push({
+      key: `autopay:${charge.id}`,
+      kind: 'autopay',
+      icon: 'bank-transfer',
+      title: `${charge.name} ${charge.amount}`.trim(),
+      detail: 'Added by autopay',
+      action: 'Confirm',
+    })
+  );
+  const sms = input.smsCount ?? 0;
+  if (sms > 0) {
+    items.push({
+      key: 'sms',
+      kind: 'sms',
+      icon: 'message-text-outline',
+      title: `${sms} bank ${plural(sms, 'text', 'texts')} to review`,
+      detail: 'Nothing is saved until you keep it',
+      action: 'Review',
+    });
+  }
+  if (input.firstWeekTitle) {
+    items.push({
+      key: 'first_week',
+      kind: 'first_week',
+      icon: 'calendar-star',
+      title: input.firstWeekTitle,
+      detail: 'Based on what you logged',
+      action: 'See',
+    });
+  }
+  if (input.guestEntryCount != null && input.guestEntryCount > 0) {
+    const count = input.guestEntryCount;
+    items.push({
+      key: 'guest',
+      kind: 'guest',
+      icon: 'cloud-upload-outline',
+      title: `Save ${plural(count, 'this transaction', `these ${count} transactions`)}`,
+      detail: 'Linked to this phone',
+      action: 'Sign in',
+    });
+  }
+  if (input.update) {
+    const { phase, title } = input.update;
+    items.push({
+      key: 'update',
+      kind: 'update',
+      icon: 'download-outline',
+      title,
+      detail:
+        phase === 'downloaded'
+          ? 'Restart to finish'
+          : phase === 'downloading'
+            ? 'Downloading in the background'
+            : 'New features and fixes',
+      action: phase === 'downloaded' ? 'Restart' : phase === 'downloading' ? '' : 'Update',
+    });
+  }
+  if (input.accountTitle) {
+    items.push({
+      key: 'account',
+      kind: 'account',
+      icon: 'wallet-plus-outline',
+      title: input.accountTitle,
+      detail: 'A few details are missing',
+      action: 'Set up',
+    });
+  }
+  if (input.pushOff) {
+    items.push({
+      key: 'push',
+      kind: 'push',
+      icon: 'bell-off-outline',
+      title: 'Notifications are off',
+      detail: 'Get bill reminders on your phone',
+      action: 'Turn on',
+    });
+  }
+  if (input.getStarted && input.getStarted.done < input.getStarted.total) {
+    items.push({
+      key: 'get_started',
+      kind: 'get_started',
+      icon: 'flag-checkered',
+      title: 'Finish setting up',
+      detail: `${input.getStarted.done} of ${input.getStarted.total} done`,
+      action: 'Next step',
+    });
+  }
+  return items;
+};
+
+/** The line Home draws: the top item, and how many wait behind it. */
+export const needsYouLine = (items: NeedsYouItem[]) => {
+  const top = items[0];
+  if (!top) return null;
+  const more = items.length - 1;
+  const moreText = more > 0 ? `${more} more ${plural(more, 'needs', 'need')} you` : '';
+  return {
+    top,
+    more,
+    /** "2 more need you"; empty when the top item is the only one. */
+    moreText,
+    detail: [top.detail, moreText].filter(Boolean).join(' · '),
+    spoken: [top.title, top.detail, moreText].filter(Boolean).join('. '),
+  };
+};

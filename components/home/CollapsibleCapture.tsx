@@ -75,6 +75,8 @@ type CollapsibleCaptureProps = {
    * that stays on screen while scrolling carries both ways in.
    */
   onAddPress?: () => void;
+  /** Scan a bill from the bar (cleaner screens, 17 Dec): the card's third way in. */
+  onScanPress?: () => void;
   isRecording: boolean;
   /**
    * Held open regardless of scroll — while recording, or with a draft or a
@@ -93,6 +95,7 @@ export function CollapsibleCapture({
   onExpand,
   onMicPress,
   onAddPress,
+  onScanPress,
   isRecording,
   locked = false,
   onExpandedHeightChange,
@@ -181,7 +184,7 @@ export function CollapsibleCapture({
           pillStyle,
         ]}
         pointerEvents={pillActive ? 'auto' : 'none'}>
-        {/* The label, +, and mic are siblings: a button inside a button is
+        {/* The label, camera, +, and mic are siblings: a button inside a button is
             invalid on web and confuses screen readers. */}
         <View style={[styles.pill, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Pressable
@@ -193,6 +196,17 @@ export function CollapsibleCapture({
               {isRecording ? 'Listening…' : 'Log an expense'}
             </ThemedText>
           </Pressable>
+          {onScanPress && !isRecording ? (
+            <Pressable
+              testID="capture-bar-scan"
+              accessibilityRole="button"
+              accessibilityLabel="Scan a bill"
+              onPress={onScanPress}
+              hitSlop={4}
+              style={styles.pillScan}>
+              <MaterialCommunityIcons name="camera-outline" size={22} color={theme.text} />
+            </Pressable>
+          ) : null}
           {onAddPress && !isRecording ? (
             <Pressable
               accessibilityRole="button"
@@ -223,7 +237,7 @@ export function CollapsibleCapture({
 
 /**
  * Board R3-Home-Proposals: a 56dp bar on the card, an outlined 44dp + and the
- * mic as a 44dp accent circle at its end.
+ * mic as a 44dp accent circle at its end. Round 22 added the camera before them.
  */
 const styles = StyleSheet.create({
   pill: {
@@ -245,6 +259,14 @@ const styles = StyleSheet.create({
   pillLabel: {
     fontSize: 15,
     lineHeight: 20,
+  },
+  /** No ring of its own: three circles in a row crowded the bar. */
+  pillScan: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pillAdd: {
     width: 44,
