@@ -400,3 +400,45 @@ describe('bill tray: what analytics hears (GRW-7)', () => {
     expect(trayEvents()).toEqual(['tray_save_failed receipt']);
   });
 });
+
+describe('bill tray: One total says what it will not keep (UX-11)', () => {
+  // A read bill carries its own photo as the receipt, as `readBill` sets it.
+  const withPhotos = (overrides: Record<string, Partial<EntryForm>> = {}) =>
+    threeBills().map((item) => ({
+      ...item,
+      form: { ...(item.form as EntryForm), attachment: item.uri, ...overrides[item.key] },
+    }));
+
+  it('warns before Save when a bill carries a split, and offers the way back', async () => {
+    await saveBillBatch({
+      batchId: 'bills-test',
+      phase: 'tray',
+      origin: 'library',
+      items: withPhotos({ 'bill-b': { splitEnabled: true } }),
+    });
+    const ui = await openStoredTray();
+    expect(ui.queryByText(/One total won't keep/)).toBeNull();
+
+    await switchToTotal(ui);
+    expect(ui.getByText("One total won't keep the split on Fuel. Save separately to keep it.")).toBeTruthy();
+
+    await press(ui, 'Save separately');
+    expect(ui.queryByText(/One total won't keep/)).toBeNull();
+    expect(ledger.amounts()).toEqual([]);
+  });
+
+  it("says in the hint, not in a warning, that only the bigger bill's photo is kept", async () => {
+    // True of every bill total, so an amber notice for it would show every time.
+    await saveBillBatch({ batchId: 'bills-test', phase: 'tray', origin: 'library', items: withPhotos() });
+    const ui = await openStoredTray();
+    await switchToTotal(ui);
+    expect(ui.queryByText(/One total won't keep/)).toBeNull();
+    expect(ui.getByText(/Category, payment and photo come from the bigger bill\./)).toBeTruthy();
+  });
+
+  it('stays quiet when the bills hold nothing the total would drop', async () => {
+    const ui = await openTray();
+    await switchToTotal(ui);
+    expect(ui.queryByText(/One total won't keep/)).toBeNull();
+  });
+});

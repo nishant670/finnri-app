@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DayTrayRow, TimeTile } from '@/components/batch/DayTrayRow';
 import { ThemedText } from '@/components/themed-text';
 import {
+  OneTotalLossNotice,
   SaveModeSwitch,
   TrayFooter,
   TrayHeader,
@@ -76,6 +77,7 @@ import {
   withChecksCleared,
   type DayItem,
 } from '@/lib/voice-batch';
+import { oneTotalLossMessage, oneTotalLosses } from '@/lib/one-total-losses';
 
 /** How long a saved row shows its tick before it folds away (bill tray timings, R20-Motion). */
 const SAVED_FOLD_MS = 420;
@@ -787,6 +789,18 @@ export default function DayBatchScreen() {
   const summary = useMemo(() => daySummary(items), [items]);
   const ways = useMemo(() => paymentWays(items), [items]);
   const mergedOut = Number(mergedForm?.amount ?? 0);
+  // UX-11: what the fold drops, said before Save. Every day total (one, or one
+  // per way paid) drops the same details, so one check covers both.
+  const totalLossMessage = useMemo(
+    () =>
+      oneTotalLossMessage(
+        oneTotalLosses(
+          items.filter(foldsIntoTotal).map((item) => item.form),
+          mergedForm
+        )
+      ),
+    [items, mergedForm]
+  );
   const incomeToSave = items.filter((item) => isPendingSave(item) && isIncome(item));
   const unpriced = items.filter((item) => isPendingSave(item) && !isIncome(item) && itemAmount(item) <= 0);
   const shownOut = useCountUp(summary.out);
@@ -971,6 +985,10 @@ export default function DayBatchScreen() {
                   ))}
               </View>
             </PressableView>
+
+            {totalLossMessage ? (
+              <OneTotalLossNotice message={totalLossMessage} onSaveSeparately={() => setSaveMode('separate')} />
+            ) : null}
 
             {ways.length > 1 ? (
               <View

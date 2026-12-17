@@ -96,6 +96,38 @@ export function SaveModeSwitch({
   );
 }
 
+/**
+ * What One total will not keep, said before Save with the way out beside it
+ * (audit UX-11). Amber like the tray's other cautions: a heads-up, not a stop.
+ * The sentence comes from `oneTotalLossMessage`.
+ */
+export function OneTotalLossNotice({
+  message,
+  onSaveSeparately,
+}: {
+  message: string;
+  onSaveSeparately: () => void;
+}) {
+  const { colors } = useThemeTokens();
+  return (
+    <View
+      accessibilityRole="summary"
+      style={[styles.notice, { backgroundColor: colors.warningSurface, borderColor: colors.warningBorder }]}>
+      <ThemedText variant="body">{message}</ThemedText>
+      <PressableView
+        accessibilityRole="button"
+        onPress={() => {
+          haptics.select();
+          onSaveSeparately();
+        }}
+        style={[styles.noticeButton, { borderColor: colors.warningBorder, backgroundColor: colors.card }]}
+        pressedStyle={styles.pressed}>
+        <ThemedText variant="captionStrong">Save separately</ThemedText>
+      </PressableView>
+    </View>
+  );
+}
+
 /** Cancel on the left, the one accent button on the right. */
 export function TrayFooter({
   bottomInset,
@@ -375,6 +407,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
+  },
+  notice: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 8,
+  },
+  noticeButton: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    justifyContent: 'center',
   },
   footer: {
     paddingTop: 12,
