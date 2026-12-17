@@ -127,7 +127,7 @@ export const AuthPinLoginScreen = ({
           disabled={isLoading}
           {...keyA11y('Forgot PIN?')}
         >
-          <Text style={[styles.forgotPinText, { color: theme.accent }]}>Forgot PIN?</Text>
+          <Text style={[styles.forgotPinText, { color: theme.accentText }]}>Forgot PIN?</Text>
         </TouchableOpacity>
       ) : null}
 

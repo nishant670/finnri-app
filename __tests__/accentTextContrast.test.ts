@@ -93,26 +93,13 @@ describe('no screen writes words in the raw accent', () => {
   /**
    * `color:` in a style object only ever colours text, so this catches a label
    * and never an icon (icons take `color={…}` as a prop).
-   *
-   * One line is still waiting: the PIN screen's "Forgot PIN?" sits inside the
-   * lines finnri-app#240 rewrites. Change it and empty this list once that
-   * pull request is merged.
    */
-  const waiting = ['components/auth/AuthPinLoginScreen.tsx'];
-
   it('uses accentText, not accent or tint, as a text colour', () => {
     const rawAccent = /\bcolor:\s*[A-Za-z.]*\.(?:accent|tint)\b(?!Text)/;
-    const violations = appSources()
-      .filter((file) => !waiting.includes(file.name))
-      .flatMap((file) =>
-        file.lines.flatMap((line, index) => (rawAccent.test(line) ? [`${file.name}:${index + 1}`] : []))
-      );
+    const violations = appSources().flatMap((file) =>
+      file.lines.flatMap((line, index) => (rawAccent.test(line) ? [`${file.name}:${index + 1}`] : []))
+    );
     expect(violations).toEqual([]);
-  });
-
-  it('still finds the line that is waiting, so the list cannot go stale', () => {
-    const source = readFileSync(join(process.cwd(), waiting[0]), 'utf8');
-    expect(source).toMatch(/color:\s*theme\.accent\b(?!Text)/);
   });
 
   it('writes captions in the muted role, not the text colour at 60%', () => {
