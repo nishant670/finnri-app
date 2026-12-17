@@ -13,7 +13,14 @@ import {
   type DashboardSummary,
 } from '@/lib/insights';
 import { track } from '@/lib/analytics';
-import { keptAnalyticsLabel, keptDetail, keptLine, keptSentence, type KeptLine } from '@/lib/kept';
+import {
+  firstKeptLineShown,
+  keptAnalyticsLabel,
+  keptDetail,
+  keptLine,
+  keptSentence,
+  type KeptLine,
+} from '@/lib/kept';
 import { formatMoney, formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/money';
 
 /**
@@ -32,16 +39,6 @@ import { formatMoney, formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/mone
  * window the backend sends no percentage, and this says why instead of printing
  * a 0% that would read as "flat".
  */
-
-/**
- * The kept lines already reported this run, as "<month start>:<label>". Home
- * redraws the strip on every focus and refresh; the event is about whether a
- * line was seen at all, so each line of each month is counted once.
- */
-const keptLinesShown = new Set<string>();
-
-/** Test seam. */
-export const resetKeptLinesShownForTests = () => keptLinesShown.clear();
 
 const monthLabel = (isoDate?: string) => {
   const match = isoDate?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -92,14 +89,17 @@ export function MonthStrip({
     dashboard.summary.transaction_count === 0 &&
     !((dashboard.summary.total_set_aside ?? 0) > 0);
   const shownKept = kept && (!emptyMonth || kept.kind === 'closed_month') ? kept : null;
-  const shownKey = shownKept
-    ? `${dashboard?.period?.start ?? ''}:${keptAnalyticsLabel(shownKept)}`
-    : null;
+  // Home redraws the strip on every focus and refresh; the event is whether
+  // a line was seen at all, so each kind is counted once per month on this
+  // phone. With no month to key it on, it isn't counted.
+  const monthStart = dashboard?.period?.start;
+  const shownLabel = shownKept && monthStart ? keptAnalyticsLabel(shownKept) : null;
   useEffect(() => {
-    if (!shownKey || keptLinesShown.has(shownKey)) return;
-    keptLinesShown.add(shownKey);
-    track('kept_line_shown', shownKey.slice(shownKey.indexOf(':') + 1));
-  }, [shownKey]);
+    if (!shownLabel || !monthStart) return;
+    void firstKeptLineShown(`${monthStart}:${shownLabel}`).then(
+      (first) => first && track('kept_line_shown', shownLabel)
+    );
+  }, [monthStart, shownLabel]);
 
   const addIncome = onAddIncome
     ? () => {

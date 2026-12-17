@@ -18,7 +18,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { accountForParsedDraft, fetchAccounts, type Account } from '@/lib/accounts';
-import { relockIfDue, useAppRelock } from '@/lib/app-relock';
+import { isAppRelocked, relockIfDue, useAppRelock } from '@/lib/app-relock';
 import { track } from '@/lib/analytics';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { captureCreditsFor } from '@/lib/credit-gate';
@@ -193,6 +193,21 @@ export default function SmsInboxScreen() {
     return !!shared;
   }, [addText, inboxRef]);
 
+  /**
+   * `sms_inbox_opened`, once per screen. A share opens the plain path (the
+   * link carries nothing), so a text taken on opening is what says it came
+   * from one. Under the re-lock nothing is taken until the PIN is in, so the
+   * event waits for that first look rather than going out unlabelled.
+   */
+  const reportOpened = useCallback(
+    (tookShared: boolean) => {
+      if (openedTracked.current) return;
+      openedTracked.current = true;
+      track('sms_inbox_opened', openedFrom ?? (tookShared ? 'share' : null));
+    },
+    [openedFrom]
+  );
+
   useEffect(() => {
     if (!owner) return;
     let alive = true;
@@ -201,25 +216,23 @@ export default function SmsInboxScreen() {
       if (!alive || !stored) return;
       setInbox(stored);
       const tookShared = takeShared();
-      // Once per screen. A share opens the plain path (the link carries
-      // nothing), so a text taken on opening is what says it came from one.
-      if (!openedTracked.current) {
-        openedTracked.current = true;
-        track('sms_inbox_opened', openedFrom ?? (tookShared ? 'share' : null));
-      }
+      if (!isAppRelocked()) reportOpened(tookShared);
     });
     return () => {
       alive = false;
     };
-  }, [inboxRef, openedFrom, owner, session, takeShared]);
+  }, [inboxRef, owner, reportOpened, session, takeShared]);
 
   // Unlocked: a text shared while the PIN was up is taken now.
   useEffect(
     () =>
       useAppRelock.subscribe((state, previous) => {
-        if (previous.locked && !state.locked) takeShared();
+        if (previous.locked && !state.locked) {
+          const tookShared = takeShared();
+          if (inboxRef.current) reportOpened(tookShared);
+        }
       }),
-    [takeShared]
+    [inboxRef, reportOpened, takeShared]
   );
 
   useEffect(() => {
@@ -381,8 +394,12 @@ export default function SmsInboxScreen() {
       try {
         const first = await finishFirst([request]);
         if (first === 'declined') throw new DuplicateSaveCancelled();
-        if (first === 'clear') await send(request, true);
-        if (first === 'clear' || first === 'finished') track('sms_draft_kept', 'one');
+        if (first === 'clear') {
+          await send(request, true);
+          // Only a save made here. 'finished' was an earlier send settling
+          // (saved before, or deleted since): this keep sent nothing.
+          track('sms_draft_kept', 'one');
+        }
         closeForm();
         haptics.saved();
         notifyTransactionsChanged();

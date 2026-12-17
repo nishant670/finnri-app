@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import type { DashboardSummary } from './insights';
 import { formatMoney } from './money';
 
@@ -103,6 +105,43 @@ export const keptLine = (
   }
 
   return figures ? { kind: 'month', ...figures } : { kind: 'no_income' };
+};
+
+const KEPT_LINES_SHOWN_KEY = 'finnri.kept-lines-shown.v1';
+/** Month-and-kind keys kept on the phone: a few months of every kind. */
+export const KEPT_LINES_SHOWN_KEEP = 16;
+let keptLinesShown: Promise<string[]> | null = null;
+
+const loadKeptLinesShown = () =>
+  (keptLinesShown ??= AsyncStorage.getItem(KEPT_LINES_SHOWN_KEY)
+    .then((raw) => {
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((key): key is string => typeof key === 'string')
+        : [];
+    })
+    .catch(() => [] as string[]));
+
+/**
+ * Whether this phone has not yet reported this kept line (`<month start>:<label>`),
+ * and records it if so. Kept on the phone, so a cold start doesn't send the
+ * same line again; only the last few are kept. Two calls for one key settle
+ * in turn on the same list, so only the first says yes.
+ */
+export const firstKeptLineShown = (key: string): Promise<boolean> =>
+  loadKeptLinesShown().then(async (shown) => {
+    if (shown.includes(key)) return false;
+    shown.push(key);
+    shown.splice(0, Math.max(0, shown.length - KEPT_LINES_SHOWN_KEEP));
+    await AsyncStorage.setItem(KEPT_LINES_SHOWN_KEY, JSON.stringify(shown)).catch(
+      () => undefined
+    );
+    return true;
+  });
+
+/** Test seam: forget the in-memory copy, as a cold start does. */
+export const forgetKeptLinesLoadedForTests = () => {
+  keptLinesShown = null;
 };
 
 /** The `kept_line_shown` label: which line Home drew, never a figure. */

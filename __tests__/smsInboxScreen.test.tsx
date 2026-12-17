@@ -53,7 +53,9 @@ jest.mock('@/hooks/use-motion', () => ({
   }),
 }));
 
-/** The review sheet, reduced to "Save what it was opened with". */
+/** An edit made in the review sheet before Save, or null for none. */
+let mockFormEdit: Record<string, unknown> | null = null;
+/** The review sheet, reduced to "Save what it was opened with" (plus `mockFormEdit`). */
 jest.mock('@/components/transactions/TransactionFormModal', () => {
   const rn = jest.requireActual('react-native');
   const react = jest.requireActual('react');
@@ -62,7 +64,13 @@ jest.mock('@/components/transactions/TransactionFormModal', () => {
       visible
         ? react.createElement(
             rn.Pressable,
-            { testID: 'form-save', onPress: () => onSave(initialData).catch(() => undefined) },
+            {
+              testID: 'form-save',
+              onPress: () =>
+                onSave(mockFormEdit ? { ...initialData, ...mockFormEdit } : initialData).catch(
+                  () => undefined
+                ),
+            },
             react.createElement(rn.Text, null, `form ${initialData.title} ${initialData.amount}`)
           )
         : null,
@@ -148,6 +156,7 @@ beforeEach(async () => {
   mockDialog.alert.mockClear();
   mockShared = null;
   mockParams = {};
+  mockFormEdit = null;
   mockTrack.mockClear();
   appStateListeners = [];
   linkListeners = [];
@@ -430,6 +439,48 @@ describe('bank text inbox product events', () => {
     expect(tracked()).toEqual(['sms_draft_kept:all']);
     // Nothing from the texts went into an event.
     expect(JSON.stringify(mockTrack.mock.calls)).not.toMatch(/swiggy|rapido|zepto|250|120|99/i);
+  });
+
+  it('a keep that only finishes an earlier send is not counted again', async () => {
+    // A server that can't cancel a key: the earlier send is finished as it
+    // was first sent ('finished'), and this keep sends nothing of its own.
+    ledger.setCanCancel(false);
+    const ui = await open();
+    await paste(ui, SWIGGY);
+    ledger.next('lost-response');
+    await fireEvent.press(ui.getByText('Keep all 1'));
+    await settle(500);
+    expect(ui.getByText(/May be saved already/)).toBeTruthy();
+    mockTrack.mockClear();
+    mockDialog.alert.mockClear();
+
+    // Edited before saving: a different request, so the earlier send is
+    // finished first and this one is not sent.
+    mockFormEdit = { title: 'Swiggy dinner' };
+    await fireEvent.press(ui.getByText('Keep'));
+    await settle();
+    await fireEvent.press(ui.getByTestId('form-save'));
+    await settle(500);
+    expect(mockDialog.alert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Earlier save finished' })
+    );
+    expect(ledger.amounts('expense')).toEqual([250]);
+    expect(tracked().filter((event) => event.startsWith('sms_draft_kept'))).toEqual([]);
+  });
+
+  it('a share that opens the inbox under the re-lock is labelled once the PIN is in', async () => {
+    mockShared = SWIGGY;
+    useAppRelock.setState({ locked: true, backgroundedAt: null });
+    const ui = await open();
+    expect(ui.queryByText('Swiggy')).toBeNull();
+    expect(tracked()).toEqual([]);
+
+    await act(async () => {
+      unlockApp();
+    });
+    await settle();
+    expect(ui.getByText('Swiggy')).toBeTruthy();
+    expect(tracked()).toEqual(['sms_texts_added:share', 'sms_inbox_opened:share']);
   });
 
   it('a save that fails is not counted as kept', async () => {
