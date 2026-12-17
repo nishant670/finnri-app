@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +19,7 @@ import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { accountForParsedDraft, fetchAccounts, type Account } from '@/lib/accounts';
 import { relockIfDue, useAppRelock } from '@/lib/app-relock';
+import { track } from '@/lib/analytics';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { captureCreditsFor } from '@/lib/credit-gate';
 import { haptics } from '@/lib/haptics';
@@ -49,6 +50,7 @@ import {
   updateItem,
   type InboxItem,
   type StoredInbox,
+  smsInboxSource,
 } from '@/lib/sms-inbox';
 import { SKIP_LABELS, SMS_ENTRY_NOTE, readPastedTexts, smsDraft } from '@/lib/sms-parse';
 import { dropSharedText, takeSharedText } from '@/lib/shared-text';
@@ -96,6 +98,9 @@ const draftFor = (item: InboxItem): ParseDraft | null =>
  */
 export default function SmsInboxScreen() {
   const router = useRouter();
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const [openedFrom] = useState(() => smsInboxSource(from));
+  const openedTracked = useRef(false);
   const { token, user } = useAuthStore();
   const [owner] = useState(() => user?.uuid ?? null);
   const theme = useThemeTokens();
@@ -159,9 +164,11 @@ export default function SmsInboxScreen() {
   );
 
   const addText = useCallback(
-    async (text: string) => {
+    async (text: string, how: 'paste' | 'share') => {
       const current = inboxRef.current;
       if (!current || !text.trim()) return;
+      // One per paste or share, however many texts it carries.
+      track('sms_texts_added', how);
       const { inbox: next, summary } = addReadings(current, readPastedTexts(text));
       await commit(next);
       setNotice(describeAdded(summary, SKIP_LABELS));
@@ -180,9 +187,10 @@ export default function SmsInboxScreen() {
    * asking: this screen may hear "back to the front" before the lock does.
    */
   const takeShared = useCallback(() => {
-    if (!inboxRef.current || relockIfDue()) return;
+    if (!inboxRef.current || relockIfDue()) return false;
     const shared = takeSharedText();
-    if (shared) void addText(shared);
+    if (shared) void addText(shared, 'share');
+    return !!shared;
   }, [addText, inboxRef]);
 
   useEffect(() => {
@@ -192,12 +200,18 @@ export default function SmsInboxScreen() {
       const stored = inboxRef.current;
       if (!alive || !stored) return;
       setInbox(stored);
-      takeShared();
+      const tookShared = takeShared();
+      // Once per screen. A share opens the plain path (the link carries
+      // nothing), so a text taken on opening is what says it came from one.
+      if (!openedTracked.current) {
+        openedTracked.current = true;
+        track('sms_inbox_opened', openedFrom ?? (tookShared ? 'share' : null));
+      }
     });
     return () => {
       alive = false;
     };
-  }, [inboxRef, owner, session, takeShared]);
+  }, [inboxRef, openedFrom, owner, session, takeShared]);
 
   // Unlocked: a text shared while the PIN was up is taken now.
   useEffect(
@@ -368,6 +382,7 @@ export default function SmsInboxScreen() {
         const first = await finishFirst([request]);
         if (first === 'declined') throw new DuplicateSaveCancelled();
         if (first === 'clear') await send(request, true);
+        if (first === 'clear' || first === 'finished') track('sms_draft_kept', 'one');
         closeForm();
         haptics.saved();
         notifyTransactionsChanged();
@@ -401,6 +416,7 @@ export default function SmsInboxScreen() {
       }
       haptics.select();
       await commit(settleItems(current, [item.hash], 'ignored'));
+      track('sms_draft_ignored');
     },
     [commit, dialog, inboxRef, mayBeSaved, saving]
   );
@@ -518,6 +534,7 @@ export default function SmsInboxScreen() {
     if (kept > 0) {
       haptics.saved();
       notifyTransactionsChanged();
+      track('sms_draft_kept', 'all');
     }
     const parts = [
       kept > 0 ? `Kept ${kept}` : null,
@@ -634,7 +651,7 @@ export default function SmsInboxScreen() {
             onPress={() => {
               const text = pasted;
               setPasted('');
-              void addText(text);
+              void addText(text, 'paste');
             }}
           />
           {notice ? (

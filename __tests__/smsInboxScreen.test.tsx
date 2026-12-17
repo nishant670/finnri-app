@@ -15,7 +15,22 @@ import { countWaiting, loadInbox } from '@/lib/sms-inbox';
 import { createFakeLedger } from '../test-support/fakeLedger';
 
 const mockRouter = { back: jest.fn(), push: jest.fn() };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+let mockParams: { from?: string } = {};
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+}));
+
+const mockTrack = jest.fn();
+jest.mock('@/lib/analytics', () => ({
+  ...jest.requireActual('@/lib/analytics'),
+  track: (...args: unknown[]) => mockTrack(...args),
+}));
+/** The SMS inbox events sent, as "name" or "name:label". */
+const tracked = () =>
+  mockTrack.mock.calls
+    .filter(([name]) => String(name).startsWith('sms_'))
+    .map(([name, label]) => (label ? `${name}:${label}` : String(name)));
 jest.mock('@/hooks/use-auth-store', () => ({
   useAuthStore: () => ({ token: 'test-token', user: { uuid: 'u1' } }),
 }));
@@ -132,6 +147,8 @@ beforeEach(async () => {
   mockDialog.confirm.mockReset().mockResolvedValue(true);
   mockDialog.alert.mockClear();
   mockShared = null;
+  mockParams = {};
+  mockTrack.mockClear();
   appStateListeners = [];
   linkListeners = [];
   unlockApp();
@@ -353,5 +370,75 @@ describe('bank text inbox', () => {
     expect(Object.values(stored.done).map((done) => done.how)).toEqual(['ignored']);
     await paste(below(), SWIGGY);
     expect(below().queryByText('Swiggy')).toBeNull();
+  });
+});
+
+// HALF-2 (B7-REST): whether paste/share is used, and what happens to drafts.
+// One event per action, a single-word label, never the text.
+describe('bank text inbox product events', () => {
+  it('opened from a known place, once, with where from', async () => {
+    mockParams = { from: 'settings' };
+    const ui = await open();
+    await paste(ui, SWIGGY);
+    expect(tracked().filter((event) => event.startsWith('sms_inbox_opened'))).toEqual([
+      'sms_inbox_opened:settings',
+    ]);
+  });
+
+  it('a link-opened share counts as opened from a share; a plain open has no label', async () => {
+    mockShared = SWIGGY;
+    const shared = await open();
+    expect(tracked()).toEqual(['sms_texts_added:share', 'sms_inbox_opened:share']);
+    await shared.unmount();
+
+    mockTrack.mockClear();
+    mockParams = { from: 'somewhere-else' };
+    await open();
+    expect(tracked()).toEqual(['sms_inbox_opened']);
+  });
+
+  it('one event per paste, however many texts it holds', async () => {
+    const ui = await open();
+    mockTrack.mockClear();
+    await paste(ui, `${SWIGGY}\n\n${RAPIDO}`);
+    expect(tracked()).toEqual(['sms_texts_added:paste']);
+  });
+
+  it('keep one, keep all and ignore each say so once', async () => {
+    const ui = await open();
+    await paste(ui, `${SWIGGY}\n\n${RAPIDO}`);
+    mockTrack.mockClear();
+
+    await fireEvent.press(ui.getAllByText('Ignore')[1]);
+    await settle();
+    expect(tracked()).toEqual(['sms_draft_ignored']);
+
+    mockTrack.mockClear();
+    await fireEvent.press(ui.getByText('Keep'));
+    await settle();
+    await fireEvent.press(ui.getByTestId('form-save'));
+    await settle();
+    expect(tracked()).toEqual(['sms_draft_kept:one']);
+
+    await paste(
+      ui,
+      'Sent Rs.99.00 From HDFC Bank A/C *1234 To ZEPTO On 11/12/26 Ref 634512345699 Not You? Call 18002586161'
+    );
+    mockTrack.mockClear();
+    await fireEvent.press(ui.getByText('Keep all 1'));
+    await settle(500);
+    expect(tracked()).toEqual(['sms_draft_kept:all']);
+    // Nothing from the texts went into an event.
+    expect(JSON.stringify(mockTrack.mock.calls)).not.toMatch(/swiggy|rapido|zepto|250|120|99/i);
+  });
+
+  it('a save that fails is not counted as kept', async () => {
+    const ui = await open();
+    await paste(ui, SWIGGY);
+    mockTrack.mockClear();
+    ledger.next('invalid');
+    await fireEvent.press(ui.getByText('Keep all 1'));
+    await settle(500);
+    expect(tracked()).not.toContain('sms_draft_kept:all');
   });
 });

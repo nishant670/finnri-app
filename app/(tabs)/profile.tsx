@@ -298,7 +298,7 @@ export default function ProfileScreen() {
             title="Bank texts"
             subtitle="Paste bank alerts to log them; read free on your phone"
             divider
-            onPress={() => router.push('/sms-inbox')}
+            onPress={() => router.push({ pathname: '/sms-inbox', params: { from: 'settings' } })}
           />
           <SettingsRow
             icon="calculator-variant-outline"

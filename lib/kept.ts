@@ -105,6 +105,14 @@ export const keptLine = (
   return figures ? { kind: 'month', ...figures } : { kind: 'no_income' };
 };
 
+/** The `kept_line_shown` label: which line Home drew, never a figure. */
+export const keptAnalyticsLabel = (
+  line: KeptLine
+): 'kept' | 'over' | 'no_income' | 'closed_month' => {
+  if (line.kind === 'no_income' || line.kind === 'closed_month') return line.kind;
+  return line.over ? 'over' : 'kept';
+};
+
 /** The line as one plain sentence, for screen readers (the strip is one button). */
 export const keptSentence = (
   line: KeptLine,

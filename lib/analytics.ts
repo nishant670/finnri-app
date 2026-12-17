@@ -64,6 +64,17 @@ export const PRODUCT_EVENTS = [
   'afford_start_moved',
   'afford_last_option_opened',
   'afford_committed',
+  // Kept so far on Home (B1). kept_line_shown: the line's kind (kept, over,
+  // no_income, closed_month), once per month and kind; never an amount.
+  'kept_line_shown',
+  'kept_add_income_tapped',
+  // The bank SMS inbox (B7). sms_inbox_opened: where from (settings,
+  // first_week, home, share); sms_texts_added: paste or share; sms_draft_kept:
+  // one or all. Never a text, a bank, a merchant or an amount.
+  'sms_inbox_opened',
+  'sms_texts_added',
+  'sms_draft_kept',
+  'sms_draft_ignored',
   'notification_permission',
   'screen_opened',
 ] as const;

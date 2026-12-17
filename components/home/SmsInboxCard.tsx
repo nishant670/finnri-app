@@ -32,7 +32,7 @@ export function SmsInboxCard() {
     <PressableView
       accessibilityRole="button"
       accessibilityLabel={`${count} bank ${count === 1 ? 'text' : 'texts'} to review`}
-      onPress={() => router.push('/sms-inbox')}
+      onPress={() => router.push({ pathname: '/sms-inbox', params: { from: 'home' } })}
       className="mx-4 mb-3 flex-row items-center gap-3 rounded-2xl border p-4"
       style={{ backgroundColor: colors.card, borderColor: colors.border }}
       pressedStyle={{ opacity: 0.7 }}>

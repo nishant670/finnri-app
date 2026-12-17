@@ -28,6 +28,7 @@ import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
 import { AnswerCard } from '@/components/home/AnswerCard';
 import { CAPTURE_COLLAPSED_HEIGHT, CollapsibleCapture } from '@/components/home/CollapsibleCapture';
 import { FirstWeekCard } from '@/components/home/FirstWeekCard';
+import { FirstWeekInboxOffer } from '@/components/home/FirstWeekInboxOffer';
 import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCard';
 import { HomeHeader } from '@/components/home/HomeHeader';
 import { MonthStrip } from '@/components/home/MonthStrip';
@@ -113,7 +114,7 @@ import { resolveSplitDraft } from '@/lib/split-draft';
 import { fetchDashboard, type DashboardResponse, type DashboardSummary } from '@/lib/insights';
 import { previousMonthRange, shouldFetchClosedMonth } from '@/lib/kept';
 import { owedToYou } from '@/lib/split-share';
-import { fetchFirstWeek, type FirstWeek } from '@/lib/first-week';
+import { fetchFirstWeek, firstWeekCard, type FirstWeek } from '@/lib/first-week';
 import { track } from '@/lib/analytics';
 import { confirmSubscriptionOccurrence, fetchSubscriptionOccurrences, syncSubscriptionAutomation, type SubscriptionOccurrence } from '@/lib/subscriptions';
 import { notifyTransactionsChanged, subscribeTransactionsChanged } from '@/lib/transaction-events';
@@ -2249,6 +2250,7 @@ export default function HomeScreen() {
               router.push('/first-week');
             }}
           />
+          <FirstWeekInboxOffer visible={!!firstWeekCard(firstWeek, isStealthMode)} />
 
           {showGetStarted ? (
             <GetStartedCard
