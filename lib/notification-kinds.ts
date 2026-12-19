@@ -80,6 +80,9 @@ const KINDS: Record<string, NotificationKind> = {
   'split.settlement.disputed': { icon: 'alert-circle-outline', ...HUES.late, action: 'Open Splits' },
   // Friend's EMI. The friend's side opens their EMI screen; the owner's side
   // opens the card's plan.
+  // SPL-AUTOREMIND: a friendly reminder from Finnri, and the nudge to send one.
+  'split.reminder.friendly': { icon: 'bell-ring-outline', ...HUES.split, action: 'Open Splits' },
+  'split.reminder.nudge': { icon: 'bell-ring-outline', ...HUES.split, action: 'Send reminder' },
   'split.emi.request': { icon: 'calendar-account-outline', ...HUES.split, action: 'View the EMI' },
   'split.emi.accepted': { icon: 'check', ...HUES.done, action: 'Open the plan' },
   'split.emi.declined': { icon: 'close-circle-outline', ...HUES.late, action: 'Open the plan' },
@@ -108,6 +111,16 @@ const splitInviteTokenFromActionURL = (actionURL?: string) => {
   if (!actionURL) return null;
   const path = actionURL.trim().replace(/^(?:finnri|ezmoney):\/\//, '/');
   return path.match(/^\/invite\/split\/([^/?#]+)$/)?.[1] ?? null;
+};
+
+/**
+ * `/split/friends/:id` (a friendly reminder: open that friend) and
+ * `/split/friends/:id/remind` (the nudge: open Remind for them).
+ */
+export const splitFriendLink = (actionURL?: string | null) => {
+  const path = (actionURL ?? '').trim().replace(/^(?:finnri|ezmoney):\/\//, '/').replace(/[?#].*$/, '');
+  const match = path.match(/^\/split\/friends\/(\d+)(\/remind)?\/?$/);
+  return match ? { friendId: match[1], remind: Boolean(match[2]) } : null;
 };
 
 /** Where a declined credit request's notification points (finnri-api). */
@@ -167,8 +180,16 @@ export function notificationDestination(
   // A settlement has no screen of its own. Both sides of the decision belong on
   // Splits: the prompt to confirm or deny sits at the top of it, and the
   // outcome is a row in its activity feed.
-  // A friend has no route either; their page opens from Splits.
-  if (/^\/split\/(groups|settlements|friends)\/\d+$/.test(url ?? '')) return '/(tabs)/split';
+  // A friend has no route either; their page opens on Splits. A friendly
+  // reminder opens that friend's page; the nudge to send one opens Remind.
+  const friendLink = splitFriendLink(url);
+  if (friendLink) {
+    return {
+      pathname: '/(tabs)/split',
+      params: { friendId: friendLink.friendId, ...(friendLink.remind ? { remind: '1' } : {}) },
+    };
+  }
+  if (/^\/split\/(groups|settlements|friends)\/\d+$/.test(url ?? '') || url === '/split') return '/(tabs)/split';
   // A friend's "I've paid" from their private link (B5): the card to record
   // or dismiss it sits at the top of Splits.
   if (url === '/split/payment-claims') return '/(tabs)/split';

@@ -51,13 +51,16 @@ export const upiPayUrl = ({
 /** The page a reminder links to: finnri.app/settle/<token>. */
 export const settleUrl = (token: string) => `${SITE_URL}/settle/${encodeURIComponent(token)}`;
 
-/** The reminder text, with the link when there is one. */
+/**
+ * The reminder text, with the link when there is one. Friendly and guilt-free
+ * for both people (owner, 19 Dec 2026): "still open", never "you owe me".
+ */
 export const remindMessageWithLink = (friendName: string, amount: number, link?: string | null) => {
   const firstName = friendName.trim().split(/\s+/)[0] || friendName;
-  const base = `Hi ${firstName}, a quick reminder: you owe me ${formatMoney(Math.abs(amount))} for our shared expenses.`;
+  const base = `Hi ${firstName}! A friendly reminder about our shared expenses: ${formatMoney(Math.abs(amount))} is still open.`;
   return link
-    ? `${base} You can see what it's for and pay by UPI here: ${link}`
-    : `${base} I'm keeping track in Finnri.`;
+    ? `${base} No rush. Here's what it's for, and you can pay by UPI: ${link}`
+    : `${base} No rush, settle whenever it suits you.`;
 };
 
 /** Gross money friends owe the user, across every friend (S4). Never net. */
@@ -101,6 +104,59 @@ export const fetchShareLink = async (token: string, friendId: number): Promise<S
     throw await readApiError(response, 'Could not make the link right now.');
   }
   return response.json();
+};
+
+/**
+ * Friendly reminders for one friend (SPL-AUTOREMIND). `auto_remind` is the
+ * user's own reminders about money this friend owes them: on by default, on
+ * day 7, 14 and 28. `reminders_to_me` is only there for a friend on Finnri:
+ * whether Finnri may remind the user about money they owe this friend.
+ */
+export type FriendReminders = {
+  auto_remind: boolean;
+  on_finnri: boolean;
+  reminders_to_me?: boolean;
+};
+
+export const fetchFriendReminders = async (token: string, friendId: number): Promise<FriendReminders> => {
+  const response = await fetch(`${API_BASE_URL}/v1/split/friends/${friendId}/reminders`, {
+    headers: headers(token),
+  });
+  if (!response.ok) {
+    throw await readApiError(response, 'Could not load reminders right now.');
+  }
+  return response.json();
+};
+
+export const updateFriendReminders = async (
+  token: string,
+  friendId: number,
+  change: { auto_remind?: boolean; reminders_to_me?: boolean }
+): Promise<FriendReminders> => {
+  const response = await fetch(`${API_BASE_URL}/v1/split/friends/${friendId}/reminders`, {
+    method: 'PUT',
+    headers: headers(token, true),
+    body: JSON.stringify(change),
+  });
+  if (!response.ok) {
+    throw await readApiError(response, 'Could not change reminders right now.');
+  }
+  return response.json();
+};
+
+/** The line under the reminders switch on a friend's page. */
+export const friendRemindersLine = (
+  side: 'owed' | 'owing',
+  friendName: string,
+  onFinnri: boolean
+) => {
+  const firstName = friendName.trim().split(/\s+/)[0] || friendName;
+  if (side === 'owing') {
+    return `Finnri can send you a gentle reminder about what's open with ${firstName}.`;
+  }
+  return onFinnri
+    ? `Finnri sends ${firstName} a gentle reminder after 7, 14 and 28 days. Only while ₹100 or more is open.`
+    : `Finnri reminds you to send one after 7, 14 and 28 days. Only while ₹100 or more is open.`;
 };
 
 export type PaymentClaim = {

@@ -792,6 +792,41 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   }, [groupSummaries, pendingGroupId]);
   useFocusEffect(useCallback(() => () => setPendingGroupId(null), []));
 
+  // Arriving from a friendly reminder (SPL-AUTOREMIND): open that friend's
+  // page, or, for the nudge to send one, Remind for them. Same rules as the
+  // group above: taken off the route at once, held for this visit only.
+  const { friendId: friendIdParam, remind: remindParam } = useLocalSearchParams<{
+    friendId?: string | string[];
+    remind?: string | string[];
+  }>();
+  const requestedFriendId = readJoinedGroupParam(friendIdParam);
+  const requestedRemind = (Array.isArray(remindParam) ? remindParam[0] : remindParam) === '1';
+  const [pendingFriend, setPendingFriend] = useState<{ id: number; remind: boolean } | null>(null);
+  useEffect(() => {
+    if (requestedFriendId === null) return;
+    setPendingFriend({ id: requestedFriendId, remind: requestedRemind });
+    router.setParams({ friendId: undefined, remind: undefined });
+  }, [requestedFriendId, requestedRemind, router]);
+  useEffect(() => {
+    // Friends and balances arrive together; wait for both.
+    if (pendingFriend === null || loading) return;
+    const friend = friends.find((item) => item.id === pendingFriend.id);
+    if (!friend) return;
+    setPendingFriend(null);
+    setSelectedGroupDetailId(null);
+    if (pendingFriend.remind) {
+      const owed = balanceByFriendId.get(friend.id)?.net_balance ?? 0;
+      // Settled since the nudge: there is nothing to remind them about, so
+      // their page opens instead and says so.
+      if (owed > 0) {
+        void remindFriend(friend, owed);
+        return;
+      }
+    }
+    setSelectedFriendDetailId(friend.id);
+  }, [balanceByFriendId, friends, loading, pendingFriend, remindFriend]);
+  useFocusEffect(useCallback(() => () => setPendingFriend(null), []));
+
   const selectedGroupSummary = useMemo(
     () => groupSummaries.find((summary) => summary.group.id === selectedGroupDetailId) ?? null,
     [groupSummaries, selectedGroupDetailId]
