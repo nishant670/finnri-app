@@ -12,10 +12,12 @@ import {
 } from '@/components/transactions/TransactionFormModal';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { Button } from '@/components/ui/Button';
+import { HapticSwitch } from '@/components/ui/HapticSwitch';
 import { PressableView } from '@/components/ui/PressableView';
 import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
+import { useSmsAutoReadSwitch } from '@/hooks/use-sms-auto-read-switch';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { accountForParsedDraft, fetchAccounts, type Account } from '@/lib/accounts';
 import { isAppRelocked, relockIfDue, useAppRelock } from '@/lib/app-relock';
@@ -37,6 +39,7 @@ import {
   parseEntryDraft,
   type ParseDraft,
 } from '@/lib/parse';
+import { BACKFILL_DAYS, readNewBankTexts } from '@/lib/sms-auto-read';
 import {
   addReadings,
   clearInbox,
@@ -98,7 +101,7 @@ const draftFor = (item: InboxItem): ParseDraft | null =>
  */
 export default function SmsInboxScreen() {
   const router = useRouter();
-  const { from } = useLocalSearchParams<{ from?: string }>();
+  const { from, read } = useLocalSearchParams<{ from?: string; read?: string }>();
   const [openedFrom] = useState(() => smsInboxSource(from));
   const openedTracked = useRef(false);
   const { token, user } = useAuthStore();
@@ -108,12 +111,20 @@ export default function SmsInboxScreen() {
   const dialog = useAppDialog();
   const bottomInset = useBottomInset(16);
   const smartSorting = useAppSettingsStore((state) => state.smartSorting);
+  const autoRead = useSmsAutoReadSwitch();
 
   const [inbox, setInbox] = useState<StoredInbox | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [pasted, setPasted] = useState('');
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(() => {
+    // Just turned on (`app/sms-auto-read.tsx`): what the first read found.
+    if (smsInboxSource(from) !== 'auto_read' || read == null) return null;
+    const found = Number(read);
+    return found > 0
+      ? `Read the last ${BACKFILL_DAYS} days: ${found} to review`
+      : `No bank payments found in the last ${BACKFILL_DAYS} days. New ones show up here when you open Finnri.`;
+  });
   const [openHash, setOpenHash] = useState<string | null>(null);
   const [formData, setFormData] = useState<EntryForm | null>(null);
   const [busyHash, setBusyHash] = useState<string | null>(null);
@@ -207,6 +218,23 @@ export default function SmsInboxScreen() {
     },
     [openedFrom]
   );
+
+  /**
+   * Reading the phone's bank texts (route A), when on: the inbox is the place
+   * people go to see new ones, so it reads again on opening, pause or not.
+   * The rows arrive through the shared session like any other change.
+   */
+  useEffect(() => {
+    if (!owner || !autoRead.on) return;
+    void readNewBankTexts(owner, { force: true }).then((result) => {
+      if (result.status !== 'read' || !mounted.current) return;
+      const found = result.summary.added + result.summary.unreadable;
+      if (found > 0) {
+        track('sms_texts_added', 'auto');
+        setNotice(`Read ${found} new bank ${found === 1 ? 'text' : 'texts'}`);
+      }
+    });
+  }, [autoRead.on, owner]);
 
   useEffect(() => {
     if (!owner) return;
@@ -642,6 +670,33 @@ export default function SmsInboxScreen() {
           </ThemedText>
         </View>
 
+        {autoRead.available ? (
+          <View
+            testID="sms-auto-read-card"
+            style={[styles.pasteCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.rowTop}>
+              <View style={styles.flex}>
+                <ThemedText variant="bodyStrong">Read bank texts</ThemedText>
+                <ThemedText variant="caption" style={{ color: colors.muted }}>
+                  {autoRead.on
+                    ? 'Finnri reads new bank, card and UPI alerts on this phone each time you open it, and drafts them here.'
+                    : 'Let Finnri read bank, card and UPI alerts in your SMS and draft them here. Texts stay on your phone.'}
+                </ThemedText>
+              </View>
+              <HapticSwitch
+                accessibilityLabel="Read bank texts"
+                value={autoRead.on}
+                onValueChange={(on) =>
+                  void autoRead.setOn(on).then((off) => {
+                    // What the read found is gone with it.
+                    if (off && mounted.current) setNotice(null);
+                  })
+                }
+              />
+            </View>
+          </View>
+        ) : null}
+
         <View
           style={[styles.pasteCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <ThemedText variant="bodyStrong">Paste bank texts</ThemedText>
@@ -699,7 +754,9 @@ export default function SmsInboxScreen() {
           </View>
         ) : inbox ? (
           <ThemedText variant="caption" style={[styles.pad, { color: colors.muted }]}>
-            Nothing to review. Paste a bank text to start.
+            {autoRead.on
+              ? 'Nothing to review. New bank texts show up here when you open Finnri.'
+              : 'Nothing to review. Paste a bank text to start.'}
           </ThemedText>
         ) : null}
 

@@ -45,3 +45,6 @@ app-example
 
 # Firebase Android config: supplied by EAS as the GOOGLE_SERVICES_JSON file variable.
 google-services.json
+
+# Local Expo modules: Gradle output from a local native build
+modules/*/android/build/

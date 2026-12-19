@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    B7 route A: read bank, card and UPI alert texts already on the phone, on app
+    open, after the in-app disclosure and the person's OK. Read only: no
+    RECEIVE_SMS, no SEND_SMS (app.json blocks both). Needs Play's approved
+    Permissions Declaration (SMS-based money management) before any build with
+    this module reaches Play. See docs/sms-inbox/PLAY_DECLARATION_ROUTE_A.md.
+  -->
+  <uses-permission android:name="android.permission.READ_SMS" />
+</manifest>
