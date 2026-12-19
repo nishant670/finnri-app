@@ -31,6 +31,12 @@ export type InboxItem = {
   form?: EntryForm | null;
   /** A saved entry like this one, found before "Keep all". */
   duplicate?: string | null;
+  /**
+   * 'auto': read from the phone's messages with the person's OK (route A,
+   * `lib/sms-auto-read.ts`). Turning that off deletes these while unreviewed.
+   * Missing: pasted or shared (route C), which stay until reviewed or cleared.
+   */
+  origin?: 'auto';
 };
 
 export type InboxDone = { at: number; how: 'kept' | 'ignored' };
@@ -228,11 +234,13 @@ export type AddSummary = {
 export const addReadings = (
   inbox: StoredInbox,
   readings: SmsReading[],
-  now = Date.now()
+  now = Date.now(),
+  { origin }: { origin?: InboxItem['origin'] } = {}
 ): { inbox: StoredInbox; summary: AddSummary } => {
   const summary: AddSummary = { added: 0, already: 0, unreadable: 0, skipped: {}, overflow: 0 };
   const items = [...inbox.items];
   const known = new Set(items.map((item) => item.hash));
+  const added = new Set<string>();
   for (const reading of readings) {
     if (reading.kind === 'skipped') {
       summary.skipped[reading.reason] = (summary.skipped[reading.reason] ?? 0) + 1;
@@ -247,17 +255,64 @@ export const addReadings = (
       continue;
     }
     known.add(reading.hash);
+    added.add(reading.hash);
     items.push({
       hash: reading.hash,
       text: reading.text,
       addedAt: now,
       reading: reading.kind === 'transaction' ? reading : null,
+      ...(origin ? { origin } : null),
     });
     if (reading.kind === 'unreadable') summary.unreadable += 1;
     else summary.added += 1;
   }
-  return { inbox: { ...inbox, items: sortInbox(items) }, summary };
+  return { inbox: { ...inbox, items: sortInbox(markTwins(items, added)) }, summary };
 };
+
+/** Said on a row that reads like another text already waiting. */
+export const TWIN_LABEL = 'Looks like the same payment as another text here';
+
+const sameWord = (a: string | null, b: string | null) =>
+  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Two texts for one payment (a bank's alert and its UPI alert, a text pasted
+ * and the same payment read from the messages): the same way, amount and date,
+ * and the same account ending or payee. The newer arrival is marked, never
+ * dropped: two ₹250 Swiggy orders in a day are real too, so the person decides,
+ * and "Keep all" leaves it alone.
+ */
+const markTwins = (items: InboxItem[], added: Set<string>): InboxItem[] => {
+  if (added.size === 0) return items;
+  return items.map((item, index) => {
+    const reading = item.reading;
+    if (!added.has(item.hash) || !reading || item.duplicate) return item;
+    const twin = items.some((other, otherIndex) => {
+      const theirs = other.reading;
+      if (otherIndex === index || !theirs) return false;
+      // Of two twins read together, only the second one read is marked.
+      if (added.has(other.hash) && otherIndex > index) return false;
+      return (
+        theirs.direction === reading.direction &&
+        theirs.amount === reading.amount &&
+        !!reading.date &&
+        theirs.date === reading.date &&
+        (sameWord(theirs.last4, reading.last4) || sameWord(theirs.merchant, reading.merchant))
+      );
+    });
+    return twin ? { ...item, duplicate: TWIN_LABEL } : item;
+  });
+};
+
+/**
+ * Turning off reading the messages (route A): the texts it read and nobody
+ * reviewed leave the phone's inbox. A row with a save that may have gone
+ * through stays until it is settled; pasted and shared texts stay too.
+ */
+export const dropAutoItems = (inbox: StoredInbox, keep: (hash: string) => boolean) => ({
+  ...inbox,
+  items: inbox.items.filter((item) => item.origin !== 'auto' || keep(item.hash)),
+});
 
 const itemDate = (item: InboxItem) => item.reading?.date ?? '';
 
@@ -304,7 +359,7 @@ export const describeAdded = (summary: AddSummary, labels: Record<SmsSkipReason,
 };
 
 /** Where the inbox can be opened from: its `?from=` and the opened event's label. */
-export const SMS_INBOX_SOURCES = ['settings', 'first_week', 'home', 'share'] as const;
+export const SMS_INBOX_SOURCES = ['settings', 'first_week', 'home', 'share', 'auto_read'] as const;
 export type SmsInboxSource = (typeof SMS_INBOX_SOURCES)[number];
 
 /** A `?from=` value as a source, or undefined for anything else. */

@@ -75,6 +75,12 @@ export const PRODUCT_EVENTS = [
   'sms_texts_added',
   'sms_draft_kept',
   'sms_draft_ignored',
+  // B7 route A, reading bank texts on the phone. sms_auto_read's label: on,
+  // off, declined ("Not now" on the disclosure), denied, blocked (only
+  // Android's Settings can allow it now) or lost (the permission was taken
+  // away). sms_texts_added's label is "auto" for a
+  // read that drafted something. Never a text, a sender or a count.
+  'sms_auto_read',
   'notification_permission',
   'screen_opened',
 ] as const;

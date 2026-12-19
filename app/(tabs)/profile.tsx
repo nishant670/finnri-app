@@ -16,6 +16,7 @@ import { fetchFirstWeek, setFirstWeekOff } from '@/lib/first-week';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { useHasPassed } from '@/hooks/use-has-passed';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { useSmsAutoReadSwitch } from '@/hooks/use-sms-auto-read-switch';
 import { describeAccess, fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { userDisplayName } from '@/lib/display-name';
 import { clearGuestUpgradeSnooze } from '@/lib/guest-upgrade';
@@ -39,6 +40,7 @@ import { appVersionLabel } from '@/lib/app-version';
 export default function ProfileScreen() {
   const { colors } = useThemeTokens();
   const router = useRouter();
+  const smsAutoRead = useSmsAutoReadSwitch();
   const { user, token, clearAuth, updateUser } = useAuthStore();
   const dialog = useAppDialog();
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
@@ -296,10 +298,30 @@ export default function ProfileScreen() {
           <SettingsRow
             icon="message-text-outline"
             title="Bank texts"
-            subtitle="Paste bank alerts to log them; read free on your phone"
+            subtitle={
+              smsAutoRead.available
+                ? 'Review bank alerts as drafts; read free on your phone'
+                : 'Paste bank alerts to log them; read free on your phone'
+            }
             divider
             onPress={() => router.push({ pathname: '/sms-inbox', params: { from: 'settings' } })}
           />
+          {smsAutoRead.available ? (
+            <SettingsRow
+              icon="message-badge-outline"
+              title="Read bank texts"
+              subtitle="Draft payments from bank SMS when you open Finnri. Texts stay on your phone"
+              divider
+              testID="sms-auto-read-switch-row"
+              accessory={
+                <HapticSwitch
+                  accessibilityLabel="Read bank texts"
+                  value={smsAutoRead.on}
+                  onValueChange={(on) => void smsAutoRead.setOn(on)}
+                />
+              }
+            />
+          ) : null}
           <SettingsRow
             icon="calculator-variant-outline"
             title="Calculators"
