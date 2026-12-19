@@ -1,6 +1,6 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { render, within } from '@testing-library/react-native';
 
-import { MonthStrip } from '@/components/home/MonthStrip';
+import { GlanceCard } from '@/components/insights/InsightsGlance';
 import type { DashboardResponse, DashboardSummary } from '@/lib/insights';
 import {
   keptDetail,
@@ -210,102 +210,55 @@ describe('keptSentence (screen readers)', () => {
   });
 });
 
-describe('MonthStrip kept line', () => {
+describe('Kept on the Insights Spent card (cleaner screens, C2/C14)', () => {
   const dashboard = (values: Partial<DashboardSummary>) =>
     ({
       summary: { ...summary(values), spend_change_comparable: false },
       top_categories: [],
+      daily_spend: [],
       period: { start: '2026-12-01', end: '2026-12-15', comparison_label: '' },
     }) as unknown as DashboardResponse;
+  const card = (values: Partial<DashboardSummary>, keptSoFar = true) => (
+    <GlanceCard
+      dashboard={dashboard(values)}
+      heading="Spent in December so far"
+      onOpen={jest.fn()}
+      keptSoFar={keptSoFar}
+    />
+  );
 
   it('K3/K5: reads "Kept so far ₹X · N% of your income" under Spent', async () => {
     const screen = await render(
-      <MonthStrip
-        dashboard={dashboard({ total_income: 60000, total_spent: 35000, total_invested: 10000 })}
-        loading={false}
-        onPress={jest.fn()}
-        today={midMonth}
-      />
+      card({ total_income: 60000, total_spent: 35000, total_invested: 10000 })
     );
-    expect(screen.getByText(/Kept so far/)).toBeTruthy();
-    expect(screen.getByText(/42% of your income/)).toBeTruthy();
+    const line = screen.getByTestId('insights-kept');
+    expect(within(line).getByText(/Kept so far/)).toBeTruthy();
+    expect(within(line).getByText('₹25,000')).toBeTruthy();
+    expect(within(line).getByText(/42% of your income/)).toBeTruthy();
     expect(screen.getByText(/of it invested/)).toBeTruthy();
-    expect(screen.queryByText(/salary/)).toBeNull();
   });
 
-  it('K2: asks for the salary, and Add income opens the income form', async () => {
-    const onAddIncome = jest.fn();
-    const screen = await render(
-      <MonthStrip
-        dashboard={dashboard({ total_spent: 4000 })}
-        loading={false}
-        onPress={jest.fn()}
-        onAddIncome={onAddIncome}
-        today={midMonth}
-      />
-    );
-    expect(screen.getByText('Log your salary to see what you kept')).toBeTruthy();
+  it('shows a dash, not a prompt, when no income is logged', async () => {
+    const screen = await render(card({ total_spent: 4000 }));
+    const line = screen.getByTestId('insights-kept');
+    expect(within(line).getByText('—')).toBeTruthy();
+    expect(within(line).queryByText(/% of your income/)).toBeNull();
+    expect(screen.queryByText(/salary/i)).toBeNull();
     expect(screen.queryByText(/Over income/)).toBeNull();
-    fireEvent.press(screen.getByTestId('month-strip-add-income'));
-    expect(onAddIncome).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText(/Kept so far: no income logged/)).toBeTruthy();
   });
 
   it('K6: says "Over income by ₹X"', async () => {
-    const screen = await render(
-      <MonthStrip
-        dashboard={dashboard({ total_income: 30000, total_spent: 34200 })}
-        loading={false}
-        onPress={jest.fn()}
-        today={midMonth}
-      />
-    );
-    expect(screen.getByText(/Over income by/)).toBeTruthy();
+    const screen = await render(card({ total_income: 30000, total_spent: 34200 }));
+    expect(screen.getByText('Over income by ₹4,200')).toBeTruthy();
     expect(screen.queryByText(/% of your income/)).toBeNull();
   });
 
-  it('K4: on the 1st with nothing logged yet, last month still shows', async () => {
-    const screen = await render(
-      <MonthStrip
-        dashboard={dashboard({ transaction_count: 0 })}
-        previousSummary={summary({ total_income: 60000, total_spent: 35000 })}
-        loading={false}
-        onPress={jest.fn()}
-        today={new Date(2026, 11, 1)}
-      />
-    );
-    expect(screen.getByText(/Nothing logged in/)).toBeTruthy();
-    expect(screen.getByText(/You kept/)).toBeTruthy();
-  });
-
-  it('puts the kept line in the card label and offers Add income as an action', async () => {
-    const onAddIncome = jest.fn();
-    const screen = await render(
-      <MonthStrip
-        dashboard={dashboard({ total_spent: 4000 })}
-        loading={false}
-        onPress={jest.fn()}
-        onAddIncome={onAddIncome}
-        today={midMonth}
-      />
-    );
-    const card = screen.getByLabelText(/Log your salary to see what you kept\. Open insights\./);
-    expect(card.props.accessibilityActions).toEqual([{ name: 'addIncome', label: 'Add income' }]);
-    fireEvent(card, 'accessibilityAction', { nativeEvent: { actionName: 'addIncome' } });
-    expect(onAddIncome).toHaveBeenCalledTimes(1);
-  });
-
-  it('K4: "You kept ₹X in November" on day 2', async () => {
-    const screen = await render(
-      <MonthStrip
-        dashboard={dashboard({ total_spent: 800 })}
-        previousSummary={summary({ total_income: 60000, total_spent: 35000 })}
-        loading={false}
-        onPress={jest.fn()}
-        today={dayTwo}
-      />
-    );
-    expect(screen.getByText(/You kept/)).toBeTruthy();
-    expect(screen.getByText(/in November/)).toBeTruthy();
+  it('says "Kept", not "Kept so far", for a window that is not this month', async () => {
+    const screen = await render(card({ total_income: 60000, total_spent: 35000 }, false));
+    const line = screen.getByTestId('insights-kept');
+    expect(within(line).queryByText(/Kept so far/)).toBeNull();
+    expect(within(line).getByText(/Kept/)).toBeTruthy();
   });
 });
 

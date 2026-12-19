@@ -79,14 +79,14 @@ export function QuickPrompts({
   const colors = theme.colors;
   const chipStyle = [styles.chip, { backgroundColor: colors.card, borderColor: colors.border }];
 
-  return (
-    <View style={styles.section}>
-      <ThemedText accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-        Quick prompts
-      </ThemedText>
+  // Chips only, and nothing until the user has one (cleaner screens, C2).
+  if (!isLoading && !error && prompts.length === 0) return null;
 
+  return (
+    <View style={styles.section} testID="quick-prompts">
       <ScrollView
         horizontal
+        accessibilityLabel="Quick prompts"
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.row}>
         {isLoading ? (
@@ -154,20 +154,12 @@ export function QuickPrompts({
 }
 
 /**
- * Board R1-Home-Empty-Proposals: a 14/700 heading over a row of 40dp chips,
- * 16 in from the edge.
+ * A row of 40dp chips, 16 in from the edge. The "Quick prompts" heading went
+ * with Round 22 (cleaner screens): the chips say what they are.
  */
 const styles = StyleSheet.create({
   section: {
-    marginTop: 10,
     marginBottom: 14,
-  },
-  heading: {
-    marginHorizontal: 16,
-    marginBottom: 10,
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '700',
   },
   row: {
     paddingHorizontal: 16,

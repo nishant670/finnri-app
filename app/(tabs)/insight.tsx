@@ -283,6 +283,7 @@ export default function InsightScreen() {
               <GlanceCard
                 dashboard={dashboard}
                 heading={glanceHeading}
+                keptSoFar={currentRange.preset === 'this_month'}
                 onOpen={openSpendingAnalysis}
               />
             </Reflow>

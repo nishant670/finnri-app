@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MarkPaidSheet, type MarkPaidChoice } from '@/components/money/subscriptions/MarkPaidSheet';
+import { NeedsYouCards } from '@/components/notifications/NeedsYouCards';
 import { PushPermissionCard } from '@/components/notifications/PushPermissionCard';
 import { SwipeActionRow } from '@/components/split/rows/SwipeActionRow';
 import { ThemedText } from '@/components/themed-text';
@@ -122,7 +123,31 @@ export default function NotificationsScreen() {
     }, [load])
   );
 
-  const { needs, updates } = useMemo(() => buildNotificationSections(notifications), [notifications]);
+  const { needs: allNeeds, updates } = useMemo(
+    () => buildNotificationSections(notifications),
+    [notifications]
+  );
+  /*
+   * The prompt cards that used to sit on Home (cleaner screens, C4): how many
+   * show, and which autopay charges the swipe card holds. Those charges are
+   * also notifications; the list keeps them back until "See all", so one
+   * charge is not asked about twice on one screen.
+   */
+  const [cardCount, setCardCount] = useState(0);
+  const [cardAutopayIds, setCardAutopayIds] = useState<number[]>([]);
+  const [showAutopayList, setShowAutopayList] = useState(false);
+  const needs = useMemo(
+    () =>
+      cardAutopayIds.length > 0 && !showAutopayList
+        ? allNeeds.filter((job) => job.key !== 'subscription.autopay')
+        : allNeeds,
+    [allNeeds, cardAutopayIds, showAutopayList]
+  );
+  const reloadQuietly = useCallback(() => void load(true), [load]);
+  const revealAutopayList = useCallback(() => {
+    setShowAutopayList(true);
+    setShowAllNeeds(true);
+  }, []);
   const unreadFill = mode === 'dark' ? withAlpha(colors.accent, 0.08) : mixHex(colors.card, colors.accent, 0.07);
   /** One swiped-open row at a time (P49 swipe to clear). */
   const [openSwipeKey, setOpenSwipeKey] = useState<string | null>(null);
@@ -732,7 +757,7 @@ export default function NotificationsScreen() {
             </ThemedText>
           ) : null}
 
-          {needs.length === 0 && updates.length === 0 ? (
+          {needs.length === 0 && updates.length === 0 && cardCount === 0 ? (
             <>
               <ThemedText tone="muted" style={styles.groupLabel}>
                 Nothing yet
@@ -750,16 +775,25 @@ export default function NotificationsScreen() {
           ) : null}
 
           {/* P45: what needs you, one row per job, before what happened. */}
+          {needs.length > 0 || cardCount > 0 ? (
+            <View style={styles.sectionHead}>
+              <ThemedText accessibilityRole="header" style={styles.sectionTitle}>
+                Needs you
+              </ThemedText>
+              <ThemedText tone="muted" style={styles.sectionCount}>
+                {`${needs.length + cardCount} to sort`}
+              </ThemedText>
+            </View>
+          ) : null}
+          {/* Always mounted: it reads what it shows. */}
+          <NeedsYouCards
+            onCount={setCardCount}
+            onAutopayIds={setCardAutopayIds}
+            onSeeAllAutopay={revealAutopayList}
+            onChanged={reloadQuietly}
+          />
           {needs.length > 0 ? (
             <View testID="notifications-needs-you">
-              <View style={styles.sectionHead}>
-                <ThemedText accessibilityRole="header" style={styles.sectionTitle}>
-                  Needs you
-                </ThemedText>
-                <ThemedText tone="muted" style={styles.sectionCount}>
-                  {`${needs.length} to sort`}
-                </ThemedText>
-              </View>
               <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 {(showAllNeeds ? needs : needs.slice(0, NEEDS_YOU_PREVIEW)).map((job, index) => (
                   <Fragment key={job.key}>

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { candidateKeyOf } from '@/components/money/RecurringCandidatesCard';
@@ -27,6 +27,8 @@ import {
   type DashboardResponse,
   type InsightCard as InsightCardData,
 } from '@/lib/insights';
+import { track } from '@/lib/analytics';
+import { firstKeptLineShown, keptDetail, keptFigures } from '@/lib/kept';
 import { formatMoney } from '@/lib/money';
 import { openFilteredTransactions } from '@/lib/transaction-links';
 import { InsightCard, NavRow } from './insight-ui';
@@ -50,19 +52,45 @@ export function GlanceCard({
   dashboard,
   heading,
   onOpen,
+  keptSoFar = false,
 }: {
   dashboard: DashboardResponse;
   /** "Spent in October so far", or the window's own name. */
   heading: string;
   onOpen: () => void;
+  /** The window is the month under way: "Kept so far", not "Kept". */
+  keptSoFar?: boolean;
 }) {
   const { colors } = useThemeTokens();
   const comparison = glanceComparison(dashboard);
+  /*
+   * "Kept so far" (B1) lived on Home's month card until the cleaner-screens
+   * change (C2/C14, 17 Dec 2026); this card is its home now. Same maths
+   * (`lib/kept`): income logged minus spending, and a dash, not a prompt,
+   * when no income is logged.
+   */
+  const kept = keptFigures(dashboard.summary);
+  const keptLabel = keptSoFar ? 'Kept so far' : 'Kept';
+  const detail = kept ? keptDetail(kept) : '';
+  // Counted once per month and kind on this phone, as it was on Home.
+  const monthStart = dashboard.period?.start;
+  const shownLabel = keptSoFar ? (kept ? (kept.over ? 'over' : 'kept') : 'no_income') : null;
+  useEffect(() => {
+    if (!shownLabel || !monthStart) return;
+    void firstKeptLineShown(`${monthStart}:${shownLabel}`).then(
+      (first) => first && track('kept_line_shown', shownLabel)
+    );
+  }, [monthStart, shownLabel]);
+  const keptSpoken = !kept
+    ? `${keptLabel}: no income logged`
+    : kept.over
+      ? `Over income by ${formatMoney(kept.amount)}`
+      : `${keptLabel} ${formatMoney(kept.amount)}, ${kept.pct}% of your income`;
   return (
     <InsightCard testID="insights-glance">
       <PressableView
         accessibilityRole="button"
-        accessibilityLabel={`${heading}, ${formatMoney(dashboard.summary.total_spent)}`}
+        accessibilityLabel={`${heading}, ${formatMoney(dashboard.summary.total_spent)}. ${keptSpoken}`}
         onPress={onOpen}
         pressedStyle={styles.pressed}>
         <View style={styles.glanceHead}>
@@ -100,6 +128,33 @@ export function GlanceCard({
           ) : null}
           {`${formatMoney(dashboard.summary.daily_average)} a day`}
         </ThemedText>
+        <View style={styles.keptRow} testID="insights-kept">
+          <MaterialCommunityIcons
+            name={kept?.over ? 'alert-circle-outline' : 'piggy-bank-outline'}
+            size={16}
+            color={!kept ? colors.muted : kept.over ? colors.negative : colors.positive}
+          />
+          {kept?.over ? (
+            <ThemedText
+              numberOfLines={1}
+              style={[styles.glanceLine, styles.strong, styles.keptText, { color: colors.negative }]}>
+              {`Over income by ${formatMoney(kept.amount)}`}
+            </ThemedText>
+          ) : (
+            <ThemedText tone="muted" numberOfLines={1} style={[styles.glanceLine, styles.keptText]}>
+              {`${keptLabel} `}
+              <ThemedText style={[styles.glanceLine, styles.strong, { color: colors.text }]}>
+                {kept ? formatMoney(kept.amount) : '—'}
+              </ThemedText>
+              {kept ? ` · ${kept.pct}% of your income` : ''}
+            </ThemedText>
+          )}
+        </View>
+        {detail ? (
+          <ThemedText tone="muted" numberOfLines={1} style={[styles.glanceLine, styles.keptDetail]}>
+            {detail}
+          </ThemedText>
+        ) : null}
       </PressableView>
       <SpendTrendChart
         bare
@@ -501,6 +556,19 @@ const styles = StyleSheet.create({
   glanceLine: {
     fontSize: 13,
     lineHeight: 18,
+  },
+  keptRow: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  keptText: {
+    flex: 1,
+  },
+  /** Under the text of the row above, past its 16px icon and gap. */
+  keptDetail: {
+    paddingLeft: 22,
   },
   strong: {
     fontWeight: '700',
