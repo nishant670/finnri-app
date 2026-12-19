@@ -49,9 +49,13 @@ describe('UPI helpers', () => {
   it('links the reminder to finnri.app/settle', () => {
     expect(settleUrl('abc_123')).toBe('https://finnri.app/settle/abc_123');
     expect(remindMessageWithLink('Asha Rao', 500, 'https://finnri.app/settle/x')).toBe(
-      "Hi Asha, a quick reminder: you owe me ₹500 for our shared expenses. You can see what it's for and pay by UPI here: https://finnri.app/settle/x"
+      "Hi Asha! A friendly reminder about our shared expenses: ₹500 is still open. No rush. Here's what it's for, and you can pay by UPI: https://finnri.app/settle/x"
     );
-    expect(remindMessageWithLink('Asha', 500, null)).toMatch(/I'm keeping track in Finnri\.$/);
+    expect(remindMessageWithLink('Asha', 500, null)).toMatch(/No rush, settle whenever it suits you\.$/);
+    // Friendly and guilt-free for both people (SPL-AUTOREMIND, owner 19 Dec).
+    for (const message of [remindMessageWithLink('Asha', 500, 'https://finnri.app/settle/x'), remindMessageWithLink('Asha', 500, null)]) {
+      expect(message).not.toMatch(/\bowe|overdue|due\b/i);
+    }
   });
 
   it('S4: counts only what friends owe you, never net', () => {
@@ -186,7 +190,7 @@ describe('Remind with a link (S1, S2)', () => {
       await jest.advanceTimersByTimeAsync(1);
       await reminder;
       expect(share).toHaveBeenCalledWith({
-        message: expect.stringMatching(/keeping track in Finnri\.$/),
+        message: expect.stringMatching(/settle whenever it suits you\.$/),
       });
     } finally {
       jest.useRealTimers();
@@ -202,7 +206,7 @@ describe('Remind with a link (S1, S2)', () => {
     const { result } = await renderHook(() => useRemindFriend());
     await act(() => result.current(friend, 1500));
     expect(share).toHaveBeenCalledWith({
-      message: expect.stringMatching(/keeping track in Finnri\.$/),
+      message: expect.stringMatching(/settle whenever it suits you\.$/),
     });
   });
 });
