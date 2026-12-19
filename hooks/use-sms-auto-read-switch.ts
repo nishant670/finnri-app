@@ -38,12 +38,13 @@ export function useSmsAutoReadSwitch() {
     };
   }, [available, owner]);
 
+  /** True when reading was turned off here; turning on happens on the disclosure screen. */
   const setOn = useCallback(
-    async (on: boolean) => {
-      if (!owner) return;
+    async (on: boolean): Promise<boolean> => {
+      if (!owner) return false;
       if (on) {
         router.push('/sms-auto-read');
-        return;
+        return false;
       }
       const go = await dialog.confirm({
         title: 'Stop reading bank texts?',
@@ -53,9 +54,10 @@ export function useSmsAutoReadSwitch() {
         cancelLabel: 'Keep reading',
         destructive: true,
       });
-      if (!go) return;
+      if (!go) return false;
       await turnOffAutoRead(owner);
       track('sms_auto_read', 'off');
+      return true;
     },
     [dialog, owner, router]
   );

@@ -686,7 +686,12 @@ export default function SmsInboxScreen() {
               <HapticSwitch
                 accessibilityLabel="Read bank texts"
                 value={autoRead.on}
-                onValueChange={(on) => void autoRead.setOn(on)}
+                onValueChange={(on) =>
+                  void autoRead.setOn(on).then((off) => {
+                    // What the read found is gone with it.
+                    if (off && mounted.current) setNotice(null);
+                  })
+                }
               />
             </View>
           </View>
