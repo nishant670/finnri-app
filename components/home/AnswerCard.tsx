@@ -143,7 +143,7 @@ export function AnswerCard({
   const themeTokens = useThemeTokens();
   const colors = themeTokens.colors;
   const motion = useMotion();
-  const muted = `${colors.text}99`;
+  const muted = colors.muted;
   const isDark = themeTokens.mode === 'dark';
 
   const enter = motion.reduced ? undefined : FadeIn.duration(motion.duration('base'));

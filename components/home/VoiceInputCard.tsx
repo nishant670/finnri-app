@@ -621,7 +621,7 @@ export function VoiceInputCard({
                 accessibilityLabel={trimmedInput ? 'Clear typed expense' : 'Close typing'}
                 onPress={trimmedInput ? onClear : onToggleTextInput}
                 disabled={isProcessing}
-                hitSlop={4}
+                hitSlop={8}
                 style={styles.iconButton}>
                 <MaterialCommunityIcons
                   name={trimmedInput ? 'close-circle' : 'close'}
@@ -631,6 +631,7 @@ export function VoiceInputCard({
               </Pressable>
             ) : null}
             <Pressable
+              hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Parse typed expense"
               onPress={onProcess}

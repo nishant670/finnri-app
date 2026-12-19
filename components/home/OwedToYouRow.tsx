@@ -44,10 +44,10 @@ export function OwedToYouRow({
         </ThemedText>
       </ThemedText>
       <View style={styles.action}>
-        <ThemedText style={[styles.text, styles.strong, { color: colors.accent }]}>
+        <ThemedText style={[styles.text, styles.strong, { color: colors.accentText }]}>
           Remind
         </ThemedText>
-        <MaterialCommunityIcons name="chevron-right" size={18} color={colors.accent} />
+        <MaterialCommunityIcons name="chevron-right" size={18} color={colors.accentText} />
       </View>
     </PressableView>
   );

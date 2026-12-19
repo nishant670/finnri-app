@@ -35,6 +35,7 @@ export function SegmentedControl<T extends string>({
           const selected = option.value === active;
           return (
             <Pressable
+              hitSlop={7}
               key={option.value}
               accessibilityRole="button"
               accessibilityState={{ selected }}

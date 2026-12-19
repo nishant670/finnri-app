@@ -34,6 +34,7 @@ export function BillSortSheet({
         <View className="mb-4 flex-row items-center justify-between">
           <TText variant="sectionTitle">Sort expenses</TText>
           <Pressable
+            hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel="Close sort options"
             onPress={onClose}

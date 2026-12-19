@@ -122,6 +122,7 @@ export function EMIPlanFormSheet({
             Split into EMI
           </TText>
           <Pressable
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={onClose}

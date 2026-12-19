@@ -87,6 +87,7 @@ export function DeleteGroupSheet({
             </TText>
           </View>
           <Pressable
+            hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel="Close"
             disabled={saving}

@@ -339,6 +339,7 @@ export function TransactionSplitFields({
                   />
                   )}
                   <Pressable
+                    hitSlop={6}
                     accessibilityRole="button"
                     accessibilityLabel="Remove this friend"
                     onPress={() => onRemoveParticipant(index)}

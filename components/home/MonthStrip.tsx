@@ -281,7 +281,7 @@ function KeptRow({
             onPress={onAddIncome}
             pressedStyle={{ opacity: 0.6 }}
             hitSlop={8}>
-            <ThemedText style={[styles.line, styles.strong, { color: colors.accent }]}>
+            <ThemedText style={[styles.line, styles.strong, { color: colors.accentText }]}>
               Add income
             </ThemedText>
           </PressableView>

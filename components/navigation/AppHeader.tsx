@@ -97,7 +97,7 @@ export function AppHeader({
           {title}
         </ThemedText>
         {subtitle && (
-          <ThemedText numberOfLines={1} className="mt-0.5 text-xs" style={{ color: `${colors.text}99` }}>
+          <ThemedText numberOfLines={1} className="mt-0.5 text-xs" style={{ color: colors.muted }}>
             {subtitle}
           </ThemedText>
         )}

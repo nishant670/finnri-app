@@ -101,7 +101,7 @@ export function ErrorBanner({
           accessibilityRole="button"
           onPress={onRetry}
           style={{ marginTop: 8, minHeight: 24, alignItems: 'center', justifyContent: 'center' }}>
-          <ThemedText style={{ fontSize: 13, fontWeight: '700', color: theme.colors.accent }}>
+          <ThemedText style={{ fontSize: 13, fontWeight: '700', color: theme.colors.accentText }}>
             {retryLabel}
           </ThemedText>
         </Pressable>

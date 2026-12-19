@@ -200,12 +200,13 @@ export default function CategoryDetailScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <View className="flex-row items-center justify-between px-5 py-4">
         <TouchableOpacity
+          hitSlop={4}
           onPress={() => router.back()}
           className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm dark:bg-gray-800">
           <MaterialCommunityIcons name="chevron-left" size={30} color={theme.text} />
         </TouchableOpacity>
         <ThemedText className="text-lg font-black">Category Detail</ThemedText>
-        <TouchableOpacity className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm dark:bg-gray-800">
+        <TouchableOpacity hitSlop={4} className="h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm dark:bg-gray-800">
           {loading ? (
             <ActivityIndicator color={theme.accent} />
           ) : (
@@ -240,7 +241,7 @@ export default function CategoryDetailScreen() {
             className="mt-5 flex-row items-center rounded-full px-5 py-3"
             style={{ backgroundColor: theme.secondary }}>
             <MaterialCommunityIcons name="chart-donut" size={18} color={theme.accent} />
-            <ThemedText className="ml-2 text-base font-black" style={{ color: theme.accent }}>
+            <ThemedText className="ml-2 text-base font-black" style={{ color: theme.accentTextOnSecondary }}>
               {filtered.length} transactions{label ? ` • ${label}` : ''}
             </ThemedText>
           </View>
@@ -310,7 +311,7 @@ export default function CategoryDetailScreen() {
                     </ThemedText>
                     <ThemedText
                       className="mt-1 text-[10px] font-bold"
-                      style={{ color: theme.accent }}>
+                      style={{ color: theme.accentText }}>
                       Details
                     </ThemedText>
                   </View>

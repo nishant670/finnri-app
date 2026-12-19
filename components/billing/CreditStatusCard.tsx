@@ -218,10 +218,10 @@ export function CreditStatusCard({
         </View>
         <View
           style={{ flexDirection: 'row', justifyContent: 'space-between', gap: theme.spacing.sm }}>
-          <ThemedText variant="caption" style={{ color: `${colors.text}99` }}>
+          <ThemedText variant="caption" style={{ color: colors.muted }}>
             {dailyRemaining} daily left
           </ThemedText>
-          <ThemedText variant="caption" style={{ color: `${colors.text}99` }}>
+          <ThemedText variant="caption" style={{ color: colors.muted }}>
             {dailyUsed}/{dailyLimit} used today
           </ThemedText>
         </View>

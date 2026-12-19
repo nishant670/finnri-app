@@ -18,7 +18,7 @@ export function PendingQuestionNotice() {
       <ThemedText
         variant="caption"
         numberOfLines={2}
-        style={{ flex: 1, color: `${themeTokens.colors.text}99` }}>
+        style={{ flex: 1, color: themeTokens.colors.muted }}>
         Looking through your transactions…
       </ThemedText>
     </View>
