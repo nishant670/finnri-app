@@ -165,7 +165,7 @@ export function BillDetailModal({
                   }
                 }}
                 className="py-3">
-                <TText style={{ color: theme.accent }}>
+                <TText style={{ color: theme.accentText }}>
                   {openingReceipt ? 'Opening receipt…' : 'View receipt'}
                 </TText>
               </Pressable>
@@ -189,7 +189,7 @@ export function BillDetailModal({
                       <View
                         className="mr-4 h-10 w-10 items-center justify-center rounded-full"
                         style={{ backgroundColor: theme.secondary }}>
-                        <TText style={{ color: theme.accent, fontFamily: Fonts.title }}>
+                        <TText style={{ color: theme.accentTextOnSecondary, fontFamily: Fonts.title }}>
                           {person.name.charAt(0).toUpperCase()}
                         </TText>
                       </View>

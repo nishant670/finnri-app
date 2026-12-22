@@ -9,7 +9,7 @@ import {
   splitParticipantKeys,
   type SplitSelection,
 } from './split-preferences';
-import type { SplitFriend, SplitGroup } from './splits';
+import { groupsTakingBills, type SplitFriend, type SplitGroup } from './splits';
 
 export type ResolvedSplitParticipant = {
   friendId: number | null;
@@ -336,11 +336,15 @@ export const resolveSplitDraft = (
   // daily group" came back as the group "daily group" plus two new friends,
   // and "Bobududu" as one new friend (2026-11-11). Names that are not saved
   // friends get one more look as the group they are part of.
-  const namedGroup = findGroup(splitGroups, candidate?.group_name);
+  //
+  // A friend's EMI group takes no other bill, so a name that sounds like it
+  // is never matched to it: the expense would only be refused on save.
+  const openGroups = groupsTakingBills(splitGroups);
+  const namedGroup = findGroup(openGroups, candidate?.group_name);
   const groupFromPeople =
     namedGroup == null && unknownNames.length > 0
-      ? (findGroup(splitGroups, [...unknownNames, candidate?.group_name ?? ''].join(' ')) ??
-        findGroup(splitGroups, unknownNames.join(' ')))
+      ? (findGroup(openGroups, [...unknownNames, candidate?.group_name ?? ''].join(' ')) ??
+        findGroup(openGroups, unknownNames.join(' ')))
       : null;
   const matchedGroup = namedGroup ?? groupFromPeople;
   const participantCandidates = spokenParticipants.filter((participant) => {

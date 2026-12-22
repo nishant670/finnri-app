@@ -23,6 +23,7 @@ import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { accentTextOn } from '@/constants/theme';
 import { UNDO_WINDOW_MS, useUndoableDelete } from '@/hooks/use-undoable-delete';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { deleteEntry } from '@/lib/entries';
@@ -250,7 +251,11 @@ function UndoDeleteToast({
             hitSlop={12}>
             <ThemedText
               className="text-xs font-black uppercase"
-              style={{ color: themeTokens.colors.accent }}>
+              style={{
+                // Checked against the toast, which inverts the screen: in dark
+                // mode it is pale, and the accent on it was about 2:1.
+                color: accentTextOn(themeTokens.colors.text, themeTokens.colors.accent, ink),
+              }}>
               Undo
             </ThemedText>
           </TouchableOpacity>

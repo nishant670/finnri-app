@@ -217,7 +217,7 @@ export function SplitSettlementModal({
           className="flex-row items-center justify-center gap-2 rounded-full border py-3"
           style={{ borderColor: theme.accent }}>
           <MaterialCommunityIcons name="qrcode" size={18} color={theme.accent} />
-          <TText className="text-base font-semibold" style={{ color: theme.accent }}>
+          <TText className="text-base font-semibold" style={{ color: theme.accentText }}>
             Pay {formatMoney(payAmount)} by UPI
           </TText>
         </PressableView>

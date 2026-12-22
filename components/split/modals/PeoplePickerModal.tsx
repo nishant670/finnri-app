@@ -117,6 +117,7 @@ export function PeoplePickerModal({
             rightNode={
               forPayer ? undefined : (
               <Pressable
+                hitSlop={4}
                 accessibilityRole="button"
                 accessibilityLabel={forGroup ? 'Save group members' : 'Add the chosen friends'}
                 disabled={saveDisabled}
@@ -126,7 +127,7 @@ export function PeoplePickerModal({
                 {saving ? (
                   <ActivityIndicator color={theme.accent} />
                 ) : (
-                  <TText variant="button" style={{ color: theme.accent }}>
+                  <TText variant="button" style={{ color: theme.accentText }}>
                     {forGroup ? 'Save' : 'Add'}
                   </TText>
                 )}
@@ -165,6 +166,7 @@ export function PeoplePickerModal({
               contentContainerStyle={{ gap: 8, paddingHorizontal: 24, paddingBottom: 8 }}>
               {chosen.map((person) => (
                 <Pressable
+                  hitSlop={6}
                   key={person.key}
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${person.name}`}

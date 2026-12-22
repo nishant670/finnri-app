@@ -54,7 +54,7 @@ describe('People rows on Balances (P23–P25)', () => {
 
   it('writes the reminder with the amount and shares it', async () => {
     expect(remindMessage('Asha Rao', 10999)).toBe(
-      "Hi Asha, a quick reminder: you owe me ₹10,999 for our shared expenses. I'm keeping track in Finnri."
+      "Hi Asha! A friendly reminder about our shared expenses: ₹10,999 is still open. No rush, settle whenever it suits you."
     );
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as never);
     await remindFriend('Asha Rao', 500);

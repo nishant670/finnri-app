@@ -20,12 +20,11 @@ const pushNotifications = () =>
   require('@/lib/push-notifications') as typeof import('@/lib/push-notifications');
 
 /**
- * Gives people a reason to turn on notifications and a way back to Settings
- * if the phone no longer offers a permission prompt.
+ * Whether notifications are off (`can_ask`, or `blocked` when the phone will
+ * not ask again; null when on or unknown), and the way to turn them on.
  */
-export function PushPermissionCard({ hideBlocked = false }: { hideBlocked?: boolean } = {}) {
+export function usePushPermission() {
   const { token } = useAuthStore();
-  const { colors } = useThemeTokens();
   const [permission, setPermission] = useState<'can_ask' | 'blocked' | null>(null);
   const wasOff = useRef(false);
 
@@ -75,6 +74,17 @@ export function PushPermissionCard({ hideBlocked = false }: { hideBlocked?: bool
     }
     void refresh();
   };
+
+  return { permission, turnOn };
+}
+
+/**
+ * Gives people a reason to turn on notifications and a way back to Settings
+ * if the phone no longer offers a permission prompt.
+ */
+export function PushPermissionCard({ hideBlocked = false }: { hideBlocked?: boolean } = {}) {
+  const { colors } = useThemeTokens();
+  const { permission, turnOn } = usePushPermission();
 
   if (!permission || (hideBlocked && permission === 'blocked')) return null;
 

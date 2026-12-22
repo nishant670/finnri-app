@@ -329,9 +329,10 @@ describe('autopay Fix it', () => {
     });
 
     const screen = await render(<NotificationsScreen />);
-    await waitFor(() => expect(screen.getByText('Fix it')).toBeTruthy());
+    // The charge is on the swipe card that moved here from Home (17 Dec).
+    await waitFor(() => expect(screen.getByTestId('autopay-review-9')).toBeTruthy());
     await act(async () => {
-      fireEvent.press(screen.getByText('Fix it'));
+      fireEvent.press(screen.getByRole('button', { name: 'Fix it' }));
     });
 
     expect(mockRevertOccurrence).not.toHaveBeenCalled();
@@ -339,7 +340,68 @@ describe('autopay Fix it', () => {
       pathname: '/entry/[id]',
       params: { id: '55', edit: '1', autopayOccurrence: '9' },
     });
-    expect(screen.getByText('Autopay transaction added')).toBeTruthy();
+    expect(screen.getByTestId('autopay-review-9')).toBeTruthy();
+  });
+});
+
+// Cleaner screens (17 Dec): Home's prompt cards live here, under "Needs you".
+describe('the cards that moved here from Home', () => {
+  const charge = (id: number, name: string) => ({
+    id,
+    subscription_id: id,
+    entry_id: id + 50,
+    due_date: '2026-12-04',
+    status: 'pending',
+    amount: '399.00',
+    subscription: { name },
+  });
+  const note = (id: number, occurrence: number) =>
+    notification({
+      id,
+      type: 'subscription.autopay',
+      title: 'Autopay transaction added',
+      body: `Added Charge ${occurrence} for ₹399 from SBI. Confirm it.`,
+      action_url: `/subscription-occurrences/${occurrence}`,
+    });
+  afterEach(() => mockFetchOccurrences.mockResolvedValue([]));
+
+  it('shows the swipe autopay card and does not ask about the same charge twice', async () => {
+    mockFetchOccurrences.mockResolvedValue([charge(9, 'Netflix')]);
+    mockFetchNotifications.mockResolvedValue({ notifications: [note(43, 9)], unread_count: 1 });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByTestId('autopay-review-card')).toBeTruthy());
+    expect(screen.getByText('Needs you')).toBeTruthy();
+    expect(screen.getByText('1 to sort')).toBeTruthy();
+    // The notification row for that charge stays back while the card holds it.
+    await waitFor(() => expect(screen.queryByText('Autopay transaction added')).toBeNull());
+  });
+
+  it('counts the cards with the jobs, and shows "Needs you" for a card alone', async () => {
+    mockFetchOccurrences.mockResolvedValue([charge(9, 'Netflix')]);
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [notification({ id: 1, action_url: '/accounts/1', title: 'Job one' })],
+      unread_count: 1,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByText('2 to sort')).toBeTruthy());
+    expect(screen.getByText('Job one')).toBeTruthy();
+    expect(screen.queryByText("You're all caught up")).toBeNull();
+  });
+
+  it('"See all" on the card brings back every charge, with Confirm all', async () => {
+    mockFetchOccurrences.mockResolvedValue([charge(9, 'Netflix'), charge(10, 'Spotify')]);
+    mockFetchNotifications.mockResolvedValue({
+      notifications: [note(43, 9), note(44, 10)],
+      unread_count: 2,
+    });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(screen.getByTestId('autopay-review-see-all')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByTestId('autopay-confirm-all')).toBeNull());
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('autopay-review-see-all'));
+    });
+    expect(screen.getByText('Two autopay charges to confirm')).toBeTruthy();
+    expect(screen.getByTestId('autopay-confirm-all')).toBeTruthy();
   });
 });
 
@@ -633,5 +695,24 @@ describe('settle-up follow-ups (2026-12-11)', () => {
       fireEvent.press(open[0]);
     });
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/split');
+  });
+});
+
+// Review fix (23 Dec): the cards read what they show, so the empty state
+// waits for them rather than flashing "Nothing yet" first.
+describe('the empty state', () => {
+  afterEach(() => mockFetchOccurrences.mockResolvedValue([]));
+
+  it('waits for the Needs-you cards before saying "Nothing yet"', async () => {
+    let finish: (value: unknown[]) => void = () => undefined;
+    mockFetchOccurrences.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mockFetchNotifications.mockResolvedValue({ notifications: [], unread_count: 0 });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(mockFetchNotifications).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.queryByText('Nothing yet')).toBeNull();
+
+    await act(async () => finish([]));
+    await waitFor(() => expect(screen.getByText('Nothing yet')).toBeTruthy());
   });
 });

@@ -85,7 +85,7 @@ export function ParseErrorCard({
   const dangerText = isDark ? '#FCA5A5' : '#DC2626';
   const dangerSurface = isDark ? 'rgba(127,29,29,0.18)' : '#FEF2F2';
   const dangerBorder = isDark ? 'rgba(153,27,27,0.35)' : '#FBD5D5';
-  const mutedText = `${theme.colors.text}99`;
+  const mutedText = theme.colors.muted;
 
   return (
     <Animated.View

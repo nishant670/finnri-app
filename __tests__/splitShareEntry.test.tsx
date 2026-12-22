@@ -235,3 +235,64 @@ describe('editing a saved split from its entry', () => {
     await waitFor(() => expect(screen.onSave).toHaveBeenCalledTimes(1));
   });
 });
+
+// BUG-4: a friend's EMI group takes no other bill; the add form used to offer
+// it and the save came back as a bare 409.
+describe('a friend EMI group in the split picker', () => {
+  const emiGroup = {
+    id: 9,
+    name: 'Rahul EMI',
+    holds_emi: true,
+    members: [{ id: 3, friend_id: 11, friend: friends[0] }],
+  } as unknown as SplitGroup;
+
+  const renderWithGroups = async (overrides: Partial<EntryForm> = {}) =>
+    render(
+      <TransactionFormModal
+        visible
+        isEdit
+        initialData={splitForm(overrides)}
+        onSave={jest.fn().mockResolvedValue(undefined)}
+        onClose={jest.fn()}
+        mode="manual"
+        accounts={[cashAccount]}
+        splitFriends={friends}
+        splitGroups={[bubuDudu, emiGroup]}
+      />
+    );
+
+  it('is not offered', async () => {
+    const screen = await renderWithGroups();
+    expect(screen.getByText('Bubu Dudu')).toBeTruthy();
+    expect(screen.queryByText('Rahul EMI')).toBeNull();
+  });
+
+  it('refuses to save into one, with the reason', async () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    const screen = await render(
+      <TransactionFormModal
+        visible
+        isEdit
+        initialData={splitForm({ amount: '900', splitGroupId: 9 })}
+        onSave={onSave}
+        onClose={jest.fn()}
+        mode="manual"
+        accounts={[cashAccount]}
+        splitFriends={friends}
+        splitGroups={[bubuDudu, emiGroup]}
+      />
+    );
+    await fireEvent.press(screen.getByTestId('entry-save-button'));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Rahul EMI is for one EMI and holds nothing else/).length).toBeGreaterThan(1)
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('says why when one is already chosen', async () => {
+    const screen = await renderWithGroups({ splitGroupId: 9 });
+    expect(screen.getByText('Rahul EMI')).toBeTruthy();
+    expect(screen.getByText(/Rahul EMI is for one EMI and holds nothing else/)).toBeTruthy();
+    expect(screen.queryByText('Split equally')).toBeNull();
+  });
+});

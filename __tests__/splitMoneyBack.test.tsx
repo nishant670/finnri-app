@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
 import { AppState, Linking, Share } from 'react-native';
 
-import { OwedToYouRow } from '@/components/home/OwedToYouRow';
+import { OwedChip } from '@/components/home/MonthChips';
 import { PaymentClaimRequests } from '@/components/split/PaymentClaimRequests';
 import { SplitSettlementModal } from '@/components/split/SplitSettlementModal';
 import { useAuthStore } from '@/hooks/use-auth-store';
@@ -49,9 +49,13 @@ describe('UPI helpers', () => {
   it('links the reminder to finnri.app/settle', () => {
     expect(settleUrl('abc_123')).toBe('https://finnri.app/settle/abc_123');
     expect(remindMessageWithLink('Asha Rao', 500, 'https://finnri.app/settle/x')).toBe(
-      "Hi Asha, a quick reminder: you owe me ₹500 for our shared expenses. You can see what it's for and pay by UPI here: https://finnri.app/settle/x"
+      "Hi Asha! A friendly reminder about our shared expenses: ₹500 is still open. No rush. Here's what it's for, and you can pay by UPI: https://finnri.app/settle/x"
     );
-    expect(remindMessageWithLink('Asha', 500, null)).toMatch(/I'm keeping track in Finnri\.$/);
+    expect(remindMessageWithLink('Asha', 500, null)).toMatch(/No rush, settle whenever it suits you\.$/);
+    // Friendly and guilt-free for both people (SPL-AUTOREMIND, owner 19 Dec).
+    for (const message of [remindMessageWithLink('Asha', 500, 'https://finnri.app/settle/x'), remindMessageWithLink('Asha', 500, null)]) {
+      expect(message).not.toMatch(/\bowe|overdue|due\b/i);
+    }
   });
 
   it('S4: counts only what friends owe you, never net', () => {
@@ -64,19 +68,20 @@ describe('UPI helpers', () => {
   });
 });
 
-describe('OwedToYouRow (S4)', () => {
+describe('OwedChip (S4; a chip on Home\u2019s month card since 17 Dec)', () => {
   it('shows from ₹100 and opens Splits', async () => {
     const onPress = jest.fn();
-    const screen = await render(<OwedToYouRow amount={3400} onPress={onPress} />);
-    expect(screen.getByText(/Friends owe you/)).toBeTruthy();
-    expect(screen.getByText('₹3,400')).toBeTruthy();
-    fireEvent.press(screen.getByTestId('home-owed-to-you'));
+    const screen = await render(<OwedChip amount={3400} onPress={onPress} />);
+    expect(screen.getByText('Friends owe ₹3,400')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('home-owed-chip'));
     expect(onPress).toHaveBeenCalled();
   });
 
   it('stays hidden under ₹100', async () => {
-    const screen = await render(<OwedToYouRow amount={99} onPress={jest.fn()} />);
-    expect(screen.queryByTestId('home-owed-to-you')).toBeNull();
+    const screen = await render(<OwedChip amount={99} onPress={jest.fn()} />);
+    expect(screen.queryByTestId('home-owed-chip')).toBeNull();
+    await screen.rerender(<OwedChip amount={100} onPress={jest.fn()} />);
+    expect(screen.getByTestId('home-owed-chip')).toBeTruthy();
   });
 });
 
@@ -186,7 +191,7 @@ describe('Remind with a link (S1, S2)', () => {
       await jest.advanceTimersByTimeAsync(1);
       await reminder;
       expect(share).toHaveBeenCalledWith({
-        message: expect.stringMatching(/keeping track in Finnri\.$/),
+        message: expect.stringMatching(/settle whenever it suits you\.$/),
       });
     } finally {
       jest.useRealTimers();
@@ -202,7 +207,7 @@ describe('Remind with a link (S1, S2)', () => {
     const { result } = await renderHook(() => useRemindFriend());
     await act(() => result.current(friend, 1500));
     expect(share).toHaveBeenCalledWith({
-      message: expect.stringMatching(/keeping track in Finnri\.$/),
+      message: expect.stringMatching(/settle whenever it suits you\.$/),
     });
   });
 });

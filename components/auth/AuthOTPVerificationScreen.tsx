@@ -240,7 +240,7 @@ export const AuthOTPVerificationScreen = ({
               {"Didn't get the code?"}
             </Text>
             <TouchableOpacity onPress={handleResend} disabled={timer > 0 || isResending}>
-              <Text style={[styles.resendText, { color: theme.accent }]}>
+              <Text style={[styles.resendText, { color: theme.accentText }]}>
                 {isResending ? 'Sending...' : timer > 0 ? `Resend in ${formatTime(timer)}` : 'Resend now'}
               </Text>
             </TouchableOpacity>

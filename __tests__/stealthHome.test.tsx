@@ -1,12 +1,10 @@
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import type { ReactTestRendererJSON } from 'react-test-renderer';
 
 import { AutopayReviewCard } from '@/components/home/AutopayReviewCard';
-import { GoalStrip } from '@/components/home/GoalStrip';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { MonthStrip } from '@/components/home/MonthStrip';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
-import { OwedToYouRow } from '@/components/home/OwedToYouRow';
 import { readGoal, useGoals, type Goal } from '@/lib/goals';
 import type { DashboardResponse } from '@/lib/insights';
 import {
@@ -68,8 +66,6 @@ const december: DashboardResponse = {
   top_categories: [{ category: 'Misc', amount: 2500 }],
   period: { start: '2026-12-01', end: '2026-12-15', comparison_label: 'Dec 1–15 vs Nov 1–15' },
 } as unknown as DashboardResponse;
-
-const midMonth = new Date(2026, 11, 15);
 
 const goal: Goal = readGoal({
   id: 1,
@@ -143,65 +139,41 @@ describe('maskAmountsInText', () => {
 });
 
 describe('MonthStrip in stealth mode', () => {
+  afterEach(() => act(() => useGoals.setState({ goals: [], loadedFor: null, loadedAt: 0 })));
+
   const renderStrip = (hideAmounts: boolean) =>
     render(
       <MonthStrip
         dashboard={december}
         loading={false}
         onPress={jest.fn()}
+        owedAmount={15550}
+        onOwedPress={jest.fn()}
         hideAmounts={hideAmounts}
-        today={midMonth}
       />
     );
 
-  it('shows the hero, kept and category figures when off', async () => {
-    const text = allText((await renderStrip(false)).toJSON());
+  it('shows the spent figure and what friends owe when off', async () => {
+    const screen = await renderStrip(false);
+    const text = allText(screen.toJSON());
     expect(text).toContain('₹2,725');
-    expect(text).toContain('Misc ₹2,500');
-    expect(text).toContain('₹57,275');
-    expect(text).toContain('Spent ₹2,725');
+    expect(text).toContain('Friends owe ₹15,550');
+    expect(screen.getByLabelText('₹2,725 spent in December. Open insights.')).toBeTruthy();
   });
 
   it('masks every figure, on screen and in the label, when on', async () => {
+    useGoals.setState({ goals: [goal] });
     const screen = await renderStrip(true);
     const text = allText(screen.toJSON());
     expect(text).not.toMatch(FIGURE);
-    for (const figure of ['2,725', '2,500', '57,275', '5,000']) expect(text).not.toContain(figure);
+    for (const figure of ['2,725', '15,550', '8,000']) expect(text).not.toContain(figure);
     // The hero itself is the mask, same size, so the strip keeps its height.
-    expect(screen.getAllByText(MASKED_AMOUNT).length).toBeGreaterThan(0);
-    expect(text).toContain(`Misc ${MASKED_AMOUNT}`);
-    expect(text).toContain('Spent amount hidden.');
-    // Percentages stay: they need the hidden figure to become rupees again.
-    expect(text).toContain('12% more');
-  });
-});
-
-describe('OwedToYouRow in stealth mode', () => {
-  it('shows the figure when off', async () => {
-    const text = allText((await render(<OwedToYouRow amount={15550} onPress={jest.fn()} />)).toJSON());
-    expect(text).toContain('₹15,550');
-  });
-
-  it('keeps the row and masks the figure when on', async () => {
-    const screen = await render(<OwedToYouRow amount={15550} onPress={jest.fn()} hideAmount />);
-    const text = allText(screen.toJSON());
-    expect(screen.getByTestId('home-owed-to-you')).toBeTruthy();
-    expect(text).not.toMatch(FIGURE);
-    expect(text).not.toContain('15,550');
-    expect(text).toContain(MASKED_AMOUNT);
+    expect(screen.getByTestId('month-strip-amount').props.children).toBe(MASKED_AMOUNT);
+    expect(text).toContain(`Friends owe ${MASKED_AMOUNT}`);
+    expect(screen.getByLabelText('amount hidden spent in December. Open insights.')).toBeTruthy();
     expect(screen.getByLabelText('Friends owe you amount hidden. Open Splits to remind them.')).toBeTruthy();
-  });
-});
-
-describe('GoalStrip in stealth mode', () => {
-  afterEach(() => act(() => useGoals.setState({ goals: [], loadedFor: null, loadedAt: 0 })));
-
-  it('shows and hides the month line', async () => {
-    useGoals.setState({ goals: [goal] });
-    expect(allText((await render(<GoalStrip />)).toJSON())).toContain('₹8,000 of ₹25,000');
-    const hidden = allText((await render(<GoalStrip hideAmounts />)).toJSON());
-    expect(hidden).not.toMatch(FIGURE);
-    expect(hidden).not.toContain('8,000');
+    // The goal's percent stays: it needs the hidden figures to become rupees again.
+    expect(text).toContain('goal · 32%');
   });
 });
 
@@ -251,15 +223,42 @@ describe('AutopayReviewCard in stealth mode', () => {
 });
 
 describe('OfflineQueueCard in stealth mode', () => {
-  const items = [queued('a', 1250, 'waiting'), queued('b', 640, 'attention')];
-  const props = { items, isSending: false, onSendNow: jest.fn(), onDiscard: jest.fn() };
+  const items = [queued('a', 1250, 'waiting'), queued('b', 640, 'attention'), queued('c', 99, 'failed')];
+  const props = {
+    items,
+    isSending: false,
+    onSendNow: jest.fn(),
+    onDiscard: jest.fn(),
+    onRetry: jest.fn(),
+  };
 
   it('shows and masks what is waiting', async () => {
     const shown = allText((await render(<OfflineQueueCard {...props} />)).toJSON());
     expect(shown).toContain('₹1,250 in 1 save');
     expect(shown).toContain('₹640');
+    expect(shown).toContain('₹99');
     const hidden = allText((await render(<OfflineQueueCard {...props} hideAmounts />)).toJSON());
     expect(hidden).not.toMatch(FIGURE);
     expect(hidden).toContain(`${MASKED_AMOUNT} in 1 save`);
+  });
+
+  it('offers Try again and Discard on a save parked after server errors (BUG-3)', async () => {
+    const onRetry = jest.fn();
+    const onDiscard = jest.fn();
+    const card = await render(
+      <OfflineQueueCard {...props} onRetry={onRetry} onDiscard={onDiscard} />
+    );
+    expect(allText(card.toJSON())).toContain("Couldn't save");
+    await act(async () => {
+      fireEvent.press(card.getByLabelText('Try saving Save c again'));
+      fireEvent.press(card.getByLabelText('Discard the Save c save'));
+    });
+    expect(onRetry).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'c' }));
+    expect(onDiscard).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'c' }));
+  });
+
+  it('hides Try again while a send is running', async () => {
+    const card = await render(<OfflineQueueCard {...props} isSending />);
+    expect(card.queryByLabelText('Try saving Save c again')).toBeNull();
   });
 });

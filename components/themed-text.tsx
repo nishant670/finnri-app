@@ -118,7 +118,7 @@ export function ThemedText({
   ...rest
 }: ThemedTextProps) {
   const color = useThemeColor({ light: lightColor, dark: darkColor }, toneColorNames[tone]);
-  const accent = useThemeColor({}, 'tint');
+  const accent = useThemeColor({}, 'accentText');
   const preset: TextStyle = variant ? Typography[variant] : styles[type];
   const lineHeight = resolveLineHeight(preset, style);
 

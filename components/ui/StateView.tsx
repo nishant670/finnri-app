@@ -77,6 +77,7 @@ export function StateView({
       ) : null}
       {secondaryActionLabel && onSecondaryAction ? (
         <Pressable
+          hitSlop={4}
           accessibilityRole="button"
           onPress={onSecondaryAction}
           style={styles.secondaryButton}>

@@ -402,7 +402,7 @@ export default function StatementReviewScreen() {
                     />
                     <TText
                       className="text-sm"
-                      style={{ fontFamily: Fonts.title, color: theme.accent }}>
+                      style={{ fontFamily: Fonts.title, color: theme.accentText }}>
                       Choose screenshots
                     </TText>
                   </>

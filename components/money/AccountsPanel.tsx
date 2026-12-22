@@ -608,6 +608,7 @@ function FilterChip({ label, count, active, onPress }: FilterChipProps) {
 
   return (
     <Pressable
+      hitSlop={6}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       accessibilityLabel={`${label}, ${count} account${count === 1 ? '' : 's'}`}

@@ -174,7 +174,7 @@ export function GroupSettingsModal({
                 <TText className="mt-3 text-base leading-6" style={{ color: theme.muted }}>
                   Automatically combines debts to reduce the total number of repayments between
                   group members.{' '}
-                  <TText style={{ color: theme.accent, fontFamily: Fonts.title }}>Learn more</TText>
+                  <TText style={{ color: theme.accentText, fontFamily: Fonts.title }}>Learn more</TText>
                 </TText>
               </View>
               <HapticSwitch
@@ -201,7 +201,7 @@ export function GroupSettingsModal({
                     style={{ backgroundColor: theme.secondary }}>
                     <TText
                       className="text-xs"
-                      style={{ color: theme.accent, fontFamily: Fonts.title }}>
+                      style={{ color: theme.accentTextOnSecondary, fontFamily: Fonts.title }}>
                       PRO
                     </TText>
                   </View>
@@ -339,6 +339,7 @@ function PendingInviteRow({
         </TText>
       </View>
       <Pressable
+        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel="Share invite"
         onPress={onShare}
@@ -347,6 +348,7 @@ function PendingInviteRow({
         <MaterialCommunityIcons name="share-variant-outline" size={21} color={theme.text} />
       </Pressable>
       <Pressable
+        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel="Revoke invite"
         onPress={onRevoke}

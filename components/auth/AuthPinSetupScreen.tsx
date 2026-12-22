@@ -77,6 +77,12 @@ export const AuthPinSetupScreen = ({
     };
 
     const currentPinLength = step === 'create' ? pin.length : confirmPin.length;
+    // The same pad as the unlock screen, labelled the same way for TalkBack.
+    const keyA11y = (label: string) => ({
+        accessibilityRole: 'button' as const,
+        accessibilityLabel: label,
+        accessibilityState: { disabled: !!isLoading },
+    });
     const title = step === 'create' ? 'Create your PIN' : 'Confirm your PIN';
     const subtitle = step === 'create'
         ? 'This 4-digit code will keep your data private.'
@@ -85,7 +91,12 @@ export const AuthPinSetupScreen = ({
     return (
         <View style={[localStyles.container, { backgroundColor: colors.background }]}>
             {/* Back Button */}
-            <TouchableOpacity onPress={onCancel} style={localStyles.backButton}>
+            <TouchableOpacity
+                onPress={onCancel}
+                style={localStyles.backButton}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+            >
                 <MaterialCommunityIcons name="arrow-left" size={28} color={colors.text} />
             </TouchableOpacity>
 
@@ -94,11 +105,15 @@ export const AuthPinSetupScreen = ({
             <View style={[localStyles.glowBottom, { backgroundColor: glowBottom }]} />
 
             <View style={localStyles.headerSection}>
-                <Text style={[localStyles.title, { color: colors.text }]}>{title}</Text>
+                <Text accessibilityRole="header" style={[localStyles.title, { color: colors.text }]}>{title}</Text>
                 <Text style={[localStyles.subtitle, { color: colors.muted }]}>{subtitle}</Text>
             </View>
 
-            <View style={localStyles.dotsContainer}>
+            <View
+                style={localStyles.dotsContainer}
+                accessible
+                accessibilityLabel={`PIN, ${currentPinLength} of 4 digits entered`}
+            >
                 {[0, 1, 2, 3].map((index) => {
                     const isFilled = currentPinLength > index;
                     const isActive = currentPinLength === index;
@@ -125,7 +140,7 @@ export const AuthPinSetupScreen = ({
             </View>
 
             {error || errorMessage ? (
-                <View style={localStyles.errorContainer}>
+                <View style={localStyles.errorContainer} accessibilityLiveRegion="polite" accessibilityRole="alert">
                     <Text style={[localStyles.errorText, { color: colors.negative }]}>{error || errorMessage}</Text>
                 </View>
             ) : null}
@@ -141,6 +156,7 @@ export const AuthPinSetupScreen = ({
                         style={[localStyles.keyPadButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                         onPress={() => handleDigitPress(digit)}
                         disabled={isLoading}
+                        {...keyA11y(digit)}
                     >
                         <Text style={[localStyles.keyPadText, { color: colors.text }]}>{digit}</Text>
                     </TouchableOpacity>
@@ -152,15 +168,16 @@ export const AuthPinSetupScreen = ({
                     style={[localStyles.keyPadButton, { backgroundColor: colors.card, borderColor: colors.border }]}
                     onPress={() => handleDigitPress('0')}
                     disabled={isLoading}
+                    {...keyA11y('0')}
                 >
                     <Text style={[localStyles.keyPadText, { color: colors.text }]}>0</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                    accessibilityLabel="Delete last digit"
                     style={[localStyles.keyPadButton, { backgroundColor: 'transparent', borderWidth: 0, shadowOpacity: 0, elevation: 0 }]}
                     onPress={handleBackspace}
                     disabled={isLoading}
+                    {...keyA11y('Delete last digit')}
                 >
                     <MaterialCommunityIcons name="backspace-outline" size={28} color={colors.muted} />
                 </TouchableOpacity>

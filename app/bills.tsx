@@ -16,7 +16,7 @@ import Animated, { FadeIn, FadeOut, useAnimatedStyle, withTiming } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BillTrayRow } from '@/components/bills/BillTrayRow';
-import { SaveModeSwitch, TrayFooter, TrayHeader, UndoToast } from '@/components/tray/TrayParts';
+import { OneTotalLossNotice, SaveModeSwitch, TrayFooter, TrayHeader, UndoToast } from '@/components/tray/TrayParts';
 import { ThemedText } from '@/components/themed-text';
 import {
   TransactionFormModal,
@@ -54,6 +54,7 @@ import {
   trayIsFinished,
   type BillItem,
 } from '@/lib/bill-batch';
+import { oneTotalLossMessage, oneTotalLosses } from '@/lib/one-total-losses';
 import {
   clearBillBatch,
   loadBillBatch,
@@ -974,6 +975,17 @@ export default function BillsScreen() {
   const showSwitch = saveMode === 'one' || summary.toSave >= 2;
   const firstAttention = items.find((item) => billNeedsAttention(item));
   const mergedTotal = Number(mergedForm?.amount ?? 0);
+  // UX-11: what the fold drops, said before Save. Every bill carries its own
+  // photo and one entry holds one, so that loss is true of every bill total: it
+  // is said in the hint line under the card. The amber notice is kept for what
+  // somebody added to a bill themselves, or it would show every time.
+  const totalLossMessage = oneTotalLossMessage(
+    oneTotalLosses(
+      items.filter(foldsIntoTotal).flatMap((item) => (item.form ? [item.form] : [])),
+      mergedForm
+    ).filter((loss) => loss.kind !== 'photo'),
+    { one: 'bill', many: 'bills' }
+  );
 
   let primaryLabel: string;
   let primaryAction: (() => void) | null;
@@ -1099,8 +1111,12 @@ export default function BillsScreen() {
               </View>
             </PressableView>
             <ThemedText variant="caption" tone="muted" style={styles.hint}>
-              Category and payment come from the bigger bill. The breakdown is kept in the note. Tap to change anything.
+              Category, payment and photo come from the bigger bill. The breakdown is kept in the note. Tap to change
+              anything.
             </ThemedText>
+            {totalLossMessage ? (
+              <OneTotalLossNotice message={totalLossMessage} onSaveSeparately={() => setSaveMode('separate')} />
+            ) : null}
             {notIncluded.length > 0 ? (
               <View style={[styles.card, styles.notIncluded, { borderColor: colors.border }]}>
                 <ThemedText variant="micro" tone="muted">

@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { PressableView } from '@/components/ui/PressableView';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { accentTextOn } from '@/constants/theme';
 import { haptics } from '@/lib/haptics';
 
 /**
@@ -96,6 +97,38 @@ export function SaveModeSwitch({
   );
 }
 
+/**
+ * What One total will not keep, said before Save with the way out beside it
+ * (audit UX-11). Amber like the tray's other cautions: a heads-up, not a stop.
+ * The sentence comes from `oneTotalLossMessage`.
+ */
+export function OneTotalLossNotice({
+  message,
+  onSaveSeparately,
+}: {
+  message: string;
+  onSaveSeparately: () => void;
+}) {
+  const { colors } = useThemeTokens();
+  return (
+    <View
+      accessibilityRole="summary"
+      style={[styles.notice, { backgroundColor: colors.warningSurface, borderColor: colors.warningBorder }]}>
+      <ThemedText variant="body">{message}</ThemedText>
+      <PressableView
+        accessibilityRole="button"
+        onPress={() => {
+          haptics.select();
+          onSaveSeparately();
+        }}
+        style={[styles.noticeButton, { borderColor: colors.warningBorder, backgroundColor: colors.card }]}
+        pressedStyle={styles.pressed}>
+        <ThemedText variant="captionStrong">Save separately</ThemedText>
+      </PressableView>
+    </View>
+  );
+}
+
 /** Cancel on the left, the one accent button on the right. */
 export function TrayFooter({
   bottomInset,
@@ -155,16 +188,20 @@ export function UndoToast({
   const colors = theme.colors;
   const motion = useMotion();
   const dark = theme.mode === 'dark';
+  // The toast inverts the screen in light mode, so "Undo" is checked against
+  // the toast itself, not the card the `accentText` role is worked out for.
+  const surface = dark ? colors.card : colors.text;
+  const ink = dark ? colors.text : colors.background;
   return (
     <Animated.View
       entering={motion.reduced ? undefined : FadeIn.duration(motion.duration('instant'))}
       exiting={motion.reduced ? undefined : FadeOut.duration(motion.exitDuration('instant'))}
-      style={[styles.undo, { bottom, backgroundColor: dark ? colors.card : colors.text }]}>
-      <ThemedText variant="bodyStrong" style={{ color: dark ? colors.text : colors.background }}>
+      style={[styles.undo, { bottom, backgroundColor: surface }]}>
+      <ThemedText variant="bodyStrong" style={{ color: ink }}>
         {message}
       </ThemedText>
       <PressableView accessibilityRole="button" onPress={onUndo} style={styles.undoButton} pressedStyle={styles.pressed}>
-        <ThemedText variant="bodyStrong" style={{ color: colors.accent }}>
+        <ThemedText variant="bodyStrong" style={{ color: accentTextOn(surface, colors.accent, ink) }}>
           Undo
         </ThemedText>
       </PressableView>
@@ -375,6 +412,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
+  },
+  notice: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 8,
+  },
+  noticeButton: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    justifyContent: 'center',
   },
   footer: {
     paddingTop: 12,

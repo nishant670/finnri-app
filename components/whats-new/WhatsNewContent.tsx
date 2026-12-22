@@ -14,6 +14,7 @@ import {
   type WhatsNewRelease,
 } from '@/lib/whats-new/releases';
 
+import { ComparePair } from './compare/ComparePair';
 import { PREVIEWS, PreviewFrame } from './previews';
 
 type Theme = ReturnType<typeof useThemeTokens>;
@@ -125,9 +126,12 @@ function FixRows({ problem, fix }: { problem: string; fix: string }) {
 export function WhatsNewCard({ item, live }: { item: WhatsNewItem; live: boolean }) {
   const { colors } = useThemeTokens();
   const Preview = live && item.preview ? PREVIEWS[item.preview] : null;
+  const compare = live && item.kind === 'ui' ? item.compare : undefined;
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      {Preview ? (
+      {compare ? (
+        <ComparePair compare={compare} />
+      ) : Preview ? (
         <PreviewFrame>
           <Preview />
         </PreviewFrame>

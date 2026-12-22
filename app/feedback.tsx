@@ -290,7 +290,7 @@ export default function FeedbackScreen() {
                   accessibilityLabel={`Remove ${attachment.name}`}
                   disabled={submitting}
                   onPress={() => removeAttachment(attachment.uri)}
-                  hitSlop={8}
+                  hitSlop={12}
                   style={styles.remove}>
                   <MaterialCommunityIcons name="close" size={14} color="#FFFFFF" />
                 </Pressable>

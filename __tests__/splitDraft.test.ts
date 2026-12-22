@@ -437,4 +437,31 @@ describe('resolveSplitDraft', () => {
       ]);
     });
   });
+
+  // BUG-4: a friend's EMI group takes no other bill, so a spoken name never
+  // lands on it.
+  it('never matches a friend EMI group', () => {
+    const groups = [
+      {
+        id: 9,
+        name: 'Goa Trip',
+        user_id: 1,
+        archived: false,
+        holds_emi: true,
+        members: [{ id: 1, user_id: 1, group_id: 9, friend_id: 11, friend: { id: 11, name: 'Aarav' } }],
+      },
+    ] as unknown as SplitGroup[];
+
+    const draft = resolveSplitDraft(
+      baseParse({
+        split_candidate: true,
+        split_candidate_details: { group_name: 'goa trip', participants: [] },
+      }),
+      [],
+      groups
+    );
+
+    expect(draft.splitGroupId).toBeNull();
+  });
 });
+

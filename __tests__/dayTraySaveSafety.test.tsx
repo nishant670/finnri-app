@@ -705,3 +705,31 @@ describe('spoken day tray: what analytics hears (GRW-7)', () => {
     ]);
   });
 });
+
+describe('spoken day tray: One total says what it will not keep (UX-11)', () => {
+  it('warns before Save when rows carry a split or an event, and offers the way back', async () => {
+    const ui = await openTray([
+      row('day-a', 'Dinner', '900', { splitEnabled: true }),
+      row('day-b', 'Cab', '200', { eventId: 4 }),
+      row('day-c', 'Chai', '30'),
+    ]);
+    expect(ui.queryByText(/One total won't keep/)).toBeNull();
+
+    await switchToTotal(ui);
+    expect(
+      ui.getByText("One total won't keep the split on Dinner and the event on Cab. Save separately to keep them.")
+    ).toBeTruthy();
+
+    await press(ui, 'Save separately');
+    expect(ui.queryByText(/One total won't keep/)).toBeNull();
+    expect(ui.getByLabelText('Include Dinner')).toBeTruthy();
+    // A warning, not a save: nothing reached the ledger.
+    expect(ledger.amounts()).toEqual([]);
+  });
+
+  it('stays quiet when the rows hold nothing the total would drop', async () => {
+    const ui = await openTray(twoWays());
+    await switchToTotal(ui);
+    expect(ui.queryByText(/One total won't keep/)).toBeNull();
+  });
+});

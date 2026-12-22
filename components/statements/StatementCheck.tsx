@@ -112,7 +112,7 @@ export function StatementTotalsCard({
                 onPress={onFixDate}
                 hitSlop={6}
                 className="mt-1 self-start">
-                <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accent }}>
+                <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
                   Correct the statement date
                 </TText>
               </Pressable>
@@ -230,6 +230,7 @@ export function ProbableRow({
           const active = decision === value;
           return (
             <Pressable
+              hitSlop={6}
               key={value}
               accessibilityRole="radio"
               accessibilityState={{ selected: active }}
@@ -296,6 +297,7 @@ export function ImportResultCard({
         </View>
       </View>
       <Pressable
+        hitSlop={4}
         accessibilityRole="button"
         onPress={onDone}
         className="mt-3 h-10 items-center justify-center rounded-full"
@@ -487,6 +489,7 @@ export function CardUpdatesCard({ token, intake }: { token: string; intake: Stat
               ) : null}
               <View className="mt-4 flex-row gap-2">
                 <Pressable
+                  hitSlop={4}
                   accessibilityRole="button"
                   onPress={() => setState('skipped')}
                   className="h-10 flex-1 items-center justify-center rounded-full border"
@@ -496,6 +499,7 @@ export function CardUpdatesCard({ token, intake }: { token: string; intake: Stat
                   </TText>
                 </Pressable>
                 <Pressable
+                  hitSlop={4}
                   testID="card-updates-save"
                   accessibilityRole="button"
                   disabled={chosen.length === 0 || state === 'saving'}

@@ -1179,8 +1179,8 @@ export function TransactionFormModal({
           <View
             className="mt-3 flex-row items-center gap-2 rounded-2xl px-3 py-2"
             style={{ backgroundColor: theme.secondary }}>
-            <MaterialCommunityIcons name="check-circle-outline" size={16} color={accent} />
-            <ThemedText className="text-xs font-bold" style={{ color: accent }}>
+            <MaterialCommunityIcons name="check-circle-outline" size={16} color={theme.accentTextOnSecondary} />
+            <ThemedText className="text-xs font-bold" style={{ color: theme.accentTextOnSecondary }}>
               {autoCreatedAccountName} created and selected
             </ThemedText>
           </View>
@@ -1969,6 +1969,14 @@ export function TransactionFormModal({
         }
         rejectSave(message);
       };
+      // A friend's EMI group takes nothing else (the API answers 409
+      // split_group_holds_emi). The picker no longer offers one; this catches
+      // an older draft that still has it chosen.
+      const chosenGroup = splitGroups.find((group) => group.id === form.splitGroupId);
+      if (chosenGroup?.holds_emi) {
+        rejectSplit(`${chosenGroup.name} is for one EMI and holds nothing else. Pick another group, or New.`);
+        return;
+      }
       if (form.splitParticipants.length === 0) {
         rejectSplit('Add at least one friend to split with.');
         return;
@@ -3132,6 +3140,7 @@ export function TransactionFormModal({
                 ) : null}
                 {draftReview && isParsing ? (
                   <Pressable
+                    hitSlop={4}
                     testID="entry-cancel-reading"
                     accessibilityRole="button"
                     accessibilityHint="Stops reading this entry. No credits are used."
@@ -3144,6 +3153,7 @@ export function TransactionFormModal({
                 ) : null}
                 {onDelete && (
                   <Pressable
+                    hitSlop={4}
                     accessibilityRole="button"
                     accessibilityState={{ disabled: isDeleting || isSaving, busy: isDeleting }}
                     disabled={isDeleting || isSaving}

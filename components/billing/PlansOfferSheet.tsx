@@ -94,7 +94,7 @@ export function PlansOfferSheet({
   const theme = useThemeTokens();
   const sheetBottom = useBottomInset(28);
   const colors = theme.colors;
-  const muted = `${colors.text}99`;
+  const muted = colors.muted;
   const scrollRef = useRef<ScrollView>(null);
   const cardWidth = Math.min(260, Math.round(Dimensions.get('window').width * 0.66));
 

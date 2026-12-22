@@ -1,13 +1,11 @@
-import { render } from '@testing-library/react-native';
-
-import { MonthStrip } from '@/components/home/MonthStrip';
 import { glanceComparison } from '@/lib/insight-glance';
 import { describeSpendChange, type DashboardResponse } from '@/lib/insights';
 
 /**
  * Device feedback 2026-11-17: Home read "0% less than Oct 1–13" in green and
  * "0% more than Oct 1–13" in red for a month that was level. A change that
- * rounds to 0% now says so in words and in no colour.
+ * rounds to 0% now says so in words and in no colour. The line left Home's
+ * month card with the cleaner-screens change (17 Dec); Insights still draws it.
  */
 describe('describeSpendChange', () => {
   it('names a real change with its direction', () => {
@@ -75,37 +73,5 @@ describe('glanceComparison', () => {
       lead: '12% less',
       rest: 'than Oct 1–13',
     });
-  });
-});
-
-describe('MonthStrip comparison line', () => {
-  const dashboard = (spend_change: number) =>
-    ({
-      summary: {
-        total_spent: 133367,
-        transaction_count: 40,
-        spend_change,
-        spend_change_comparable: true,
-        previous_total_spent: 130000,
-      },
-      top_categories: [],
-      period: { start: '2026-11-01', end: '2026-11-13', comparison_label: 'Nov 1–13 vs Oct 1–13' },
-    }) as unknown as DashboardResponse;
-
-  it('reads "About the same as Oct 1–13" for a 0.3% change', async () => {
-    const screen = await render(
-      <MonthStrip dashboard={dashboard(0.3)} loading={false} onPress={jest.fn()} />
-    );
-    expect(screen.getByTestId('month-strip-change').props.children).toBe('About the same');
-    expect(screen.getByText(/as Oct 1–13/)).toBeTruthy();
-    expect(screen.queryByText(/0% more|0% less/)).toBeNull();
-  });
-
-  it('keeps "8% less than Oct 1–13" for a real drop', async () => {
-    const screen = await render(
-      <MonthStrip dashboard={dashboard(-8)} loading={false} onPress={jest.fn()} />
-    );
-    expect(screen.getByTestId('month-strip-change').props.children).toBe('8% less');
-    expect(screen.getByText(/than Oct 1–13/)).toBeTruthy();
   });
 });

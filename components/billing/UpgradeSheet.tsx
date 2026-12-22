@@ -143,7 +143,7 @@ export function UpgradeSheet({ visible, entitlement, onClose }: UpgradeSheetProp
   const sheetBottom = useBottomInset(32);
   const theme = useThemeTokens();
   const colors = theme.colors;
-  const muted = `${colors.text}99`;
+  const muted = colors.muted;
   const [plans, setPlans] = useState<BillingPlan[] | null>(null);
   // Who is looking decides whether the launch price is theirs to quote.
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
@@ -215,7 +215,7 @@ export function UpgradeSheet({ visible, entitlement, onClose }: UpgradeSheetProp
           <MaterialCommunityIcons name={copy.icon} size={24} color={colors.accent} />
         </View>
         <View className="flex-1">
-          <ThemedText className="text-[11px] font-black uppercase" style={{ color: colors.accent }}>
+          <ThemedText className="text-[11px] font-black uppercase" style={{ color: colors.accentText }}>
             Finnri plan
           </ThemedText>
           <ThemedText className="text-xl font-black" style={{ fontFamily: Fonts.title }}>

@@ -314,6 +314,7 @@ export function CreateGroupModal({
               ))}
               {newMemberNames.map((name) => (
                 <Pressable
+                  hitSlop={6}
                   key={`new-${name}`}
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${name}`}

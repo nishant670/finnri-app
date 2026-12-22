@@ -26,19 +26,40 @@ export function OfflineQueueCard({
   isSending,
   onSendNow,
   onDiscard,
+  onRetry,
   hideAmounts = false,
 }: {
   items: QueuedSave[];
   isSending: boolean;
   onSendNow: () => void;
   onDiscard: (item: QueuedSave) => void;
+  /** "Try again" on a save parked after repeated server errors. */
+  onRetry: (item: QueuedSave) => void;
   /** Stealth mode: amounts are masked; counts and titles stay. */
   hideAmounts?: boolean;
 }) {
   const colors = useThemeTokens().colors;
   const waiting = items.filter((item) => item.state === 'waiting');
   const refused = items.filter((item) => item.state === 'attention');
+  const failed = items.filter((item) => item.state === 'failed');
   if (items.length === 0) return null;
+
+  const label = (item: QueuedSave) =>
+    `${formatMoneyOrMask(Number(item.payload.amount) || 0, hideAmounts, { sign: 'never' })}${
+      item.payload.title ? ` · ${item.payload.title}` : ''
+    }`;
+  const action = (text: string, color: string, accessibilityLabel: string, onPress: () => void) => (
+    <PressableView
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' }}
+      pressedStyle={{ opacity: 0.6 }}>
+      <ThemedText className="text-sm font-bold" style={{ color }}>
+        {text}
+      </ThemedText>
+    </PressableView>
+  );
 
   return (
     <View
@@ -63,7 +84,7 @@ export function OfflineQueueCard({
               onPress={onSendNow}
               style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' }}
               pressedStyle={{ opacity: 0.6 }}>
-              <ThemedText className="text-sm font-bold" style={{ color: colors.accent }}>
+              <ThemedText className="text-sm font-bold" style={{ color: colors.accentText }}>
                 Send now
               </ThemedText>
             </PressableView>
@@ -92,6 +113,31 @@ export function OfflineQueueCard({
               Discard
             </ThemedText>
           </PressableView>
+        </View>
+      ))}
+      {failed.map((item) => (
+        <View key={item.idempotencyKey} className="flex-row items-center gap-3">
+          <MaterialCommunityIcons name="cloud-alert-outline" size={20} color={colors.negative} />
+          <View style={{ flex: 1 }}>
+            <ThemedText className="text-sm font-bold" numberOfLines={1}>
+              {"Couldn't save "}
+              {label(item)}
+            </ThemedText>
+            <ThemedText variant="caption" tone="muted" numberOfLines={2}>
+              {item.message || "Finnri had a problem on its side."} Not in your totals.
+            </ThemedText>
+          </View>
+          {isSending
+            ? null
+            : action(
+                'Try again',
+                colors.accent,
+                `Try saving ${item.payload.title || 'this'} again`,
+                () => onRetry(item)
+              )}
+          {action('Discard', colors.negative, `Discard the ${item.payload.title || 'failed'} save`, () =>
+            onDiscard(item)
+          )}
         </View>
       ))}
     </View>
