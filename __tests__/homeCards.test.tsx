@@ -1,7 +1,6 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import { Animated as RNAnimated, StyleSheet } from 'react-native';
 
-import { AccountSetupNudgeCard } from '@/components/home/AccountSetupNudgeCard';
 import {
   AUTOPAY_SWIPE_COMMIT,
   AutopayReviewCard,
@@ -9,7 +8,6 @@ import {
 } from '@/components/home/AutopayReviewCard';
 import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCard';
 import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
-import { PendingQuestionNotice } from '@/components/home/PendingQuestionNotice';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
 import type { SubscriptionOccurrence } from '@/lib/subscriptions';
 import type { Transaction } from '@/types/transaction';
@@ -255,34 +253,6 @@ describe('AutopayReviewCard', () => {
   it('shows nothing once every charge is answered', async () => {
     const screen = await render(<AutopayReviewCard items={[]} {...handlers()} />);
     expect(screen.toJSON()).toBeNull();
-  });
-});
-
-describe('AccountSetupNudgeCard', () => {
-  it('shows the nudge and handles both actions', async () => {
-    const onComplete = jest.fn();
-    const onLater = jest.fn();
-    const screen = await render(
-      <AccountSetupNudgeCard
-        title="Finish HDFC"
-        body="Add the last 4 digits"
-        onComplete={onComplete}
-        onLater={onLater}
-      />
-    );
-    expect(screen.getByText('Finish HDFC')).toBeTruthy();
-    expect(screen.getByText('Add the last 4 digits')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Complete setup'));
-    await fireEvent.press(screen.getByText('Later'));
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    expect(onLater).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('PendingQuestionNotice', () => {
-  it('says the question is being looked up', async () => {
-    const screen = await render(<PendingQuestionNotice />);
-    expect(screen.getByText('Looking through your transactions…')).toBeTruthy();
   });
 });
 

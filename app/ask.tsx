@@ -14,6 +14,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useKeyboardInset } from '@/hooks/use-keyboard-inset';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { takeAskHandoff } from '@/lib/ask-handoff';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 import { blockedAIReason, captureCreditsFor } from '@/lib/credit-gate';
 import type { BlockedAIReason } from '@/lib/plans-prompt';
@@ -64,7 +65,13 @@ export default function AskFinnriScreen() {
   const isGuest = !!user?.is_guest;
   const plansPrompt = usePlansPrompt({ token, isGuest, isBusy: () => false });
   const [input, setInput] = useState('');
-  const [turns, setTurns] = useState<AskTurn[]>([]);
+  // An answer Home's capture already got (a question typed or said there) opens the thread.
+  const [turns, setTurns] = useState<AskTurn[]>(() => {
+    const handed = takeAskHandoff();
+    return handed
+      ? [{ id: 0, question: handed.question, asked: handed.question, answer: handed.answer }]
+      : [];
+  });
   const [isSending, setIsSending] = useState(false);
   /** For the price under the composer (P66); the fallback price until it loads. */
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);

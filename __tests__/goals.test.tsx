@@ -1,6 +1,7 @@
-import { render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
-import { GoalStrip } from '@/components/home/GoalStrip';
+import { GoalChip, goalChipPercent, goalChipSpoken } from '@/components/home/MonthChips';
 import {
   crossedMilestone,
   describeGoalPlan,
@@ -13,14 +14,11 @@ import {
   type Goal,
 } from '@/lib/goals';
 
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
   useFocusEffect: jest.fn(),
 }));
-jest.mock('@/hooks/use-set-aside', () => ({
-  useSetAside: () => ({ open: jest.fn(), modal: null }),
-}));
-
 const goal = (overrides: Partial<Goal> = {}, progress: Partial<Goal['progress']> = {}): Goal =>
   readGoal({
     id: 1,
@@ -94,27 +92,63 @@ describe('goal progress copy', () => {
   });
 });
 
-describe('GoalStrip', () => {
-  afterEach(() => useGoals.setState({ goals: [], loadedFor: null, loadedAt: 0 }));
+describe('GoalChip (Home month card)', () => {
+  afterEach(() => act(() => useGoals.setState({ goals: [], loadedFor: null, loadedAt: 0 })));
 
   it('shows nothing without a pinned goal', async () => {
     useGoals.setState({ goals: [goal({ pinned: false })] });
-    const screen = await render(<GoalStrip />);
-    expect(screen.queryByTestId('home-goal-strip')).toBeNull();
+    const screen = await render(<GoalChip />);
+    expect(screen.queryByTestId('home-goal-chip')).toBeNull();
   });
 
-  it('shows the pinned goal with this month and Set aside', async () => {
+  it('names the pinned goal as a goal, with this month\u2019s percent', async () => {
     useGoals.setState({ goals: [goal()] });
-    const screen = await render(<GoalStrip />);
-    expect(screen.getByText('🏖️ Goa')).toBeTruthy();
-    expect(screen.getByText('₹8,000 of ₹25,000 this month')).toBeTruthy();
-    expect(screen.getByTestId('home-goal-set-aside')).toBeTruthy();
+    const screen = await render(<GoalChip />);
+    expect(screen.getByTestId('home-goal-chip-name').props.children).toBe('🏖️ Goa');
+    // ₹8,000 of this month's ₹25,000.
+    expect(screen.getByText('goal · 32%')).toBeTruthy();
   });
 
-  it('hides amounts in stealth mode', async () => {
-    useGoals.setState({ goals: [goal()] });
-    const screen = await render(<GoalStrip hideAmounts />);
-    expect(screen.queryByText(/₹/)).toBeNull();
-    expect(screen.getByText('On track · 14%')).toBeTruthy();
+  it('opens the goal, where Set aside is', async () => {
+    useGoals.setState({ goals: [goal({ id: 7 })] });
+    const screen = await render(<GoalChip />);
+    await fireEvent.press(screen.getByTestId('home-goal-chip'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/goals/[id]', params: { id: '7' } });
+  });
+
+  it('cuts a long name short and always keeps "goal · N%"', async () => {
+    useGoals.setState({
+      goals: [goal({ name: 'Down payment for the flat in Whitefield', emoji: '' })],
+    });
+    const screen = await render(<GoalChip />);
+    const name = screen.getByTestId('home-goal-chip-name');
+    expect(name.props.numberOfLines).toBe(1);
+    expect(StyleSheet.flatten(name.props.style)).toMatchObject({ flexShrink: 1, minWidth: 0 });
+    const suffix = screen.getByText('goal · 32%');
+    expect(StyleSheet.flatten(suffix.props.style).flexShrink).toBeUndefined();
+  });
+
+  it('counts this month against this month\u2019s target, capped at 100', () => {
+    expect(goalChipPercent(goal())).toBe(32);
+    expect(goalChipPercent(goal({}, { month_set_aside: 30000 }))).toBe(100);
+    expect(goalChipPercent(goal({}, { month_set_aside: 0 }))).toBe(0);
+    // No monthly target: how far the whole goal has got.
+    expect(goalChipPercent(goal({}, { month_needed: 0, percent: 14 }))).toBe(14);
+    expect(goalChipPercent(goal({}, { state: 'done', month_needed: 0 }))).toBe(100);
+  });
+
+  it('says what the percent is of: this month\u2019s target, or the whole goal', async () => {
+    expect(goalChipSpoken(goal({ name: 'Goa' }))).toBe("Goa goal. 32% of this month's target set aside.");
+    expect(goalChipSpoken(goal({ name: 'Goa' }, { month_needed: 0, percent: 14 }))).toBe(
+      'Goa goal. 14% of the goal saved.'
+    );
+    expect(goalChipSpoken(goal({ name: 'Goa' }, { state: 'done', month_needed: 0 }))).toBe(
+      'Goa goal. 100%, reached.'
+    );
+    useGoals.setState({ goals: [goal({ name: 'Goa' }, { month_needed: 0, percent: 14 })] });
+    const screen = await render(<GoalChip />);
+    expect(screen.getByTestId('home-goal-chip').props.accessibilityLabel).toBe(
+      'Goa goal. 14% of the goal saved. Open goal.'
+    );
   });
 });

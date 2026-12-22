@@ -1,13 +1,13 @@
 /**
- * HALF-3: "Kept so far" says which line Home drew, once per month and kind,
- * and when Add income is tapped. B7-REST: the first-week card's one offer of
+ * HALF-3: "Kept so far" says which line was drawn, once per month and kind.
+ * The line moved from Home to the Insights Spent card (cleaner screens, 17 Dec). B7-REST: the first-week card's one offer of
  * the bank SMS inbox.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 import { FirstWeekInboxOffer } from '@/components/home/FirstWeekInboxOffer';
-import { MonthStrip } from '@/components/home/MonthStrip';
+import { GlanceCard } from '@/components/insights/InsightsGlance';
 import type { DashboardResponse, DashboardSummary } from '@/lib/insights';
 import {
   KEPT_LINES_SHOWN_KEEP,
@@ -38,6 +38,7 @@ const dashboard = (values: Partial<DashboardSummary>, start = '2026-12-01') =>
   ({
     summary: summary(values),
     top_categories: [],
+    daily_spend: [],
     period: { start, end: '2026-12-15', comparison_label: '' },
   }) as unknown as DashboardResponse;
 const midMonth = new Date(2026, 11, 15);
@@ -69,13 +70,13 @@ describe('kept line events', () => {
     ).toBe('closed_month');
   });
 
-  it('is sent once per month and kind, however often Home redraws', async () => {
+  it('is sent once per month and kind, however often the card redraws', async () => {
     const strip = (values: Partial<DashboardSummary>, start?: string) => (
-      <MonthStrip
+      <GlanceCard
         dashboard={dashboard(values, start)}
-        loading={false}
-        onPress={jest.fn()}
-        today={midMonth}
+        heading="Spent in December so far"
+        onOpen={jest.fn()}
+        keptSoFar
       />
     );
     const ui = await render(strip({ total_income: 60000, total_spent: 35000 }));
@@ -100,29 +101,29 @@ describe('kept line events', () => {
     ]);
   });
 
-  it('an empty month draws no kept line, so none is reported', async () => {
+  it('a window that is not the month under way reports nothing', async () => {
     await render(
-      <MonthStrip
-        dashboard={dashboard({ transaction_count: 0 })}
-        loading={false}
-        onPress={jest.fn()}
-        today={midMonth}
+      <GlanceCard
+        dashboard={dashboard({ total_income: 60000, total_spent: 35000 }, '2026-11-01')}
+        heading="Spent in November"
+        onOpen={jest.fn()}
       />
     );
     await flush();
     expect(keptEvents()).toEqual([]);
   });
 
-  it('a dashboard with no period start is not counted', async () => {
-    const noPeriod = {
-      ...dashboard({ total_income: 60000, total_spent: 35000 }),
-      period: undefined,
-    } as unknown as DashboardResponse;
+  it('no income logged is its own line', async () => {
     await render(
-      <MonthStrip dashboard={noPeriod} loading={false} onPress={jest.fn()} today={midMonth} />
+      <GlanceCard
+        dashboard={dashboard({ total_spent: 4000 })}
+        heading="Spent in December so far"
+        onOpen={jest.fn()}
+        keptSoFar
+      />
     );
     await flush();
-    expect(keptEvents()).toEqual([]);
+    expect(keptEvents()).toEqual([['kept_line_shown', 'no_income']]);
   });
 
   it('keeps only the last few lines on the phone', async () => {
@@ -143,23 +144,6 @@ describe('kept line events', () => {
       firstKeptLineShown('2026-12-01:over'),
     ]);
     expect(results.sort()).toEqual([false, true]);
-  });
-
-  it('Add income is reported and still opens the form', async () => {
-    const onAddIncome = jest.fn();
-    const ui = await render(
-      <MonthStrip
-        dashboard={dashboard({ total_spent: 4000 })}
-        loading={false}
-        onPress={jest.fn()}
-        onAddIncome={onAddIncome}
-        today={midMonth}
-      />
-    );
-    await flush();
-    await fireEvent.press(ui.getByTestId('month-strip-add-income'));
-    expect(onAddIncome).toHaveBeenCalledTimes(1);
-    expect(keptEvents()).toEqual([['kept_line_shown', 'no_income'], ['kept_add_income_tapped']]);
   });
 });
 

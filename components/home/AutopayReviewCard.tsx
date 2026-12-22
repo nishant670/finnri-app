@@ -51,6 +51,8 @@ export function describeAutopayCharge(item: SubscriptionOccurrence, hideAmount =
     name,
     isIncome,
     amountLabel: formatMoneyOrMask(isIncome ? amount : -amount, hideAmount, { sign: 'always' }),
+    /** No sign, for a line that already says what it is ("Netflix ₹649"). */
+    plainAmountLabel: formatMoneyOrMask(Math.abs(amount), hideAmount),
     /** For screen readers: never the digits the screen hides. */
     amountSpoken: hideAmount
       ? MASKED_AMOUNT_SPOKEN
@@ -80,7 +82,9 @@ type AutopayReviewCardProps = {
 };
 
 /**
- * Home's autopay review: one charge at a time (device feedback 9 Dec).
+ * The autopay review: one charge at a time (device feedback 9 Dec). It lives
+ * under "Needs you" in Notifications since the cleaner-screens change (C4,
+ * 17 Dec); Home names the top charge on its Needs-you line.
  *
  * A list of every charge repeated Needs you and grew with each autopay, so
  * Home now shows only the top charge, with the rest stacked behind it. Swipe
