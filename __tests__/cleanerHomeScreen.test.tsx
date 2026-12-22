@@ -254,6 +254,28 @@ describe('account set-up on the Needs-you line', () => {
   });
 });
 
+describe('Account set-up "Later" during a refresh', () => {
+  it('a read still in flight when Later is tapped does not bring the line back', async () => {
+    mockFetchNotifications.mockResolvedValue({ notifications: [nudge()], unread_count: 1 });
+    await render(<HomeScreen />);
+    await waitFor(() => expect(screen.getByText('Finish setting up SBI Account')).toBeTruthy());
+
+    // Home comes back into focus and starts a read that has not answered yet.
+    let answer: (value: unknown) => void = () => undefined;
+    mockFetchNotifications.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await refocus();
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Later: Finish setting up SBI Account'));
+    });
+    expect(screen.queryByText('Finish setting up SBI Account')).toBeNull();
+
+    await act(async () => {
+      answer({ notifications: [nudge()], unread_count: 1 });
+    });
+    expect(screen.queryByText('Finish setting up SBI Account')).toBeNull();
+  });
+});
+
 describe('Get started', () => {
   it('leaves Home when it was closed in Notifications', async () => {
     await render(<HomeScreen />);

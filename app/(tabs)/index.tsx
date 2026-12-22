@@ -2224,6 +2224,8 @@ export default function HomeScreen() {
   /** "Later" on the line: only the account set-up nudge offers it, as its card did. */
   const handleNeedsYouLater = (item: NeedsYouItem) => {
     if (item.kind !== 'account') return;
+    // A focus read still in flight would bring the line back this visit.
+    accountNudgeRequest.current += 1;
     void snoozeAccountSetupNudge();
     setAccountSetupNudge(null);
   };
