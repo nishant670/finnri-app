@@ -2,16 +2,15 @@ import { Linking, Share } from 'react-native';
 
 import { formatDayMonth } from './datetime';
 import { formatMoney } from './money';
+import { remindMessageWithLink } from './split-share';
 import { fromISODate } from './statement-dates';
 
 /**
- * The words a reminder sends (P25): who, how much, and that it came from the
- * user rather than from an app nagging on its own.
+ * The words a reminder sends (P25): who, how much, friendly and guilt-free.
+ * The same words as Remind with a link (`remindMessageWithLink`), without it.
  */
-export const remindMessage = (friendName: string, amount: number) => {
-  const firstName = friendName.trim().split(/\s+/)[0] || friendName;
-  return `Hi ${firstName}, a quick reminder: you owe me ${formatMoney(Math.abs(amount))} for our shared expenses. I'm keeping track in Finnri.`;
-};
+export const remindMessage = (friendName: string, amount: number) =>
+  remindMessageWithLink(friendName, amount, null);
 
 /**
  * "Remind" opens the phone's share sheet with that message, so it goes out

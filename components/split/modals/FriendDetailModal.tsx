@@ -4,6 +4,7 @@ import { cssInterop } from 'nativewind';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
+import { FriendRemindersRow } from '@/components/split/FriendRemindersRow';
 import { FriendSettlementsModal } from '@/components/split/modals/FriendSettlementsModal';
 import { SplitExpenseRow } from '@/components/split/rows/SplitExpenseRow';
 import {
@@ -216,6 +217,8 @@ export function FriendDetailModal({
               />
             ) : null}
           </ScrollView>
+
+          <FriendRemindersRow friendId={friend.id} friendName={friend.name} netBalance={netBalance} />
 
           <View className="mt-8">
             {ungroupedBills.length > 0 ? (

@@ -24,6 +24,8 @@ const NEEDS_YOU_TYPES = new Set([
   'split.emi.due_soon',
   'split.emi.due',
   'split.emi.overdue',
+  // SPL-AUTOREMIND: a reminder is ready for the user to send to a friend.
+  'split.reminder.nudge',
 ]);
 
 export const needsYou = (notification: AppNotification) => NEEDS_YOU_TYPES.has(notification.type);
