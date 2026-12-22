@@ -12,6 +12,7 @@ import {
   fetchFriendReminders,
   friendRemindersLine,
   OWED_ROW_MIN,
+  remindsFriend,
   updateFriendReminders,
   type FriendReminders,
 } from '@/lib/split-share';
@@ -25,8 +26,11 @@ const TText = cssInterop(ThemedText, { className: 'style' });
  * - The user owes them, and they are on Finnri: whether Finnri may remind the
  *   user. Turning it off is never told to the friend.
  *
- * Nothing shows until the settings load, and nothing shows at all for a
- * balance under ₹100 or a friend not on Finnri whom the user owes.
+ * Nothing shows until the settings load. The user's own switch shows at any
+ * balance they aren't owing, so they can turn reminders off ahead of time; the
+ * other only for ₹100 or more owed to a friend on Finnri. The line under it
+ * names who is reminded and, from the server's amount, when Friend's EMI
+ * already reminds on its own.
  */
 export function FriendRemindersRow({
   friendId,
@@ -59,9 +63,13 @@ export function FriendRemindersRow({
     };
   }, [friendId, token]);
 
-  if (!settings || Math.abs(netBalance) < OWED_ROW_MIN) return null;
-  const side = netBalance > 0 ? 'owed' : 'owing';
-  if (side === 'owing' && settings.reminders_to_me === undefined) return null;
+  if (!settings) return null;
+  // The user owes them: the switch is about reminders to the user, only for a
+  // friend on Finnri and ₹100 or more. Otherwise it is the user's own switch,
+  // which can be turned off at any balance.
+  const owing = netBalance < 0;
+  if (owing && (netBalance > -OWED_ROW_MIN || settings.reminders_to_me === undefined)) return null;
+  const side = owing ? 'owing' : 'owed';
 
   const firstName = friendName.trim().split(/\s+/)[0] || friendName;
   const value = side === 'owed' ? settings.auto_remind : settings.reminders_to_me !== false;
@@ -102,7 +110,10 @@ export function FriendRemindersRow({
           {title}
         </TText>
         <TText className="mt-1 text-sm leading-5" style={{ color: theme.muted }}>
-          {friendRemindersLine(side, friendName, settings.on_finnri)}
+          {friendRemindersLine(side, friendName, remindsFriend(settings), {
+            balance: netBalance,
+            remindAmount: settings.remind_amount,
+          })}
         </TText>
       </View>
       <HapticSwitch

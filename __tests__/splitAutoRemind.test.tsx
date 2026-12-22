@@ -1,12 +1,15 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
 import React from 'react';
+import { Share } from 'react-native';
 
 import { FriendRemindersRow } from '@/components/split/FriendRemindersRow';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { useRemindFriend } from '@/hooks/use-remind-friend';
 import { needsYou } from '@/lib/notification-jobs';
 import { notificationDestination, notificationKind, splitFriendLink } from '@/lib/notification-kinds';
 import type { AppNotification } from '@/lib/notifications';
-import { friendRemindersLine } from '@/lib/split-share';
+import { friendRemindersLine, remindAmountForNudge } from '@/lib/split-share';
 
 /** SPL-AUTOREMIND: ../docs/split-autoremind/PLAN_2026-12-19.md. */
 
@@ -15,6 +18,7 @@ jest.mock('@/components/ui/AppDialogProvider', () => ({
   useAppDialog: () => ({ confirm: jest.fn(), alert: mockAlert }),
 }));
 jest.mock('@/lib/haptics', () => ({ haptics: { toggle: jest.fn(), select: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() } }));
 
 const notification = (overrides: Partial<AppNotification>): AppNotification => ({
   id: 1,
@@ -105,13 +109,36 @@ describe('the reminders switch on a friend page', () => {
     );
   });
 
-  it('shows nothing under ₹100, or when the user owes someone not on Finnri', async () => {
+  it('lets the owner turn reminders off under ₹100, and hides when the user owes someone not on Finnri', async () => {
     global.fetch = jest.fn(() => jsonResponse({ auto_remind: true, on_finnri: false })) as unknown as typeof fetch;
     const small = await render(<FriendRemindersRow friendId={1} friendName="Asha" netBalance={80} />);
     const owing = await render(<FriendRemindersRow friendId={1} friendName="Asha" netBalance={-500} />);
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
-    expect(small.queryByText('Friendly reminders')).toBeNull();
-    expect(owing.queryByText(/Reminders about/)).toBeNull();
+    const owingLittle = await render(<FriendRemindersRow friendId={1} friendName="Asha" netBalance={-50} />);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(small.getByText('Friendly reminders')).toBeTruthy());
+    expect(owing.queryByText(/Reminders about|Friendly reminders/)).toBeNull();
+    expect(owingLittle.queryByText(/Reminders about|Friendly reminders/)).toBeNull();
+  });
+
+  it("names who is reminded from the server, and doesn't promise one for a Friend's EMI balance", async () => {
+    // On Finnri but with no row for the user: the user is nudged instead.
+    global.fetch = jest.fn(() =>
+      jsonResponse({ auto_remind: true, on_finnri: true, reminds_friend: false, remind_amount: 850, reminders_to_me: true })
+    ) as unknown as typeof fetch;
+    const nudged = await render(<FriendRemindersRow friendId={3} friendName="Priya" netBalance={850} />);
+    await waitFor(() =>
+      expect(
+        nudged.getByText('Finnri reminds you to send one after 7, 14 and 28 days. Only while ₹100 or more is open.')
+      ).toBeTruthy()
+    );
+
+    // ₹5,000 open, all of it a Friend's EMI the EMI already reminds about.
+    global.fetch = jest.fn(() =>
+      jsonResponse({ auto_remind: true, on_finnri: true, reminds_friend: true, remind_amount: 0, reminders_to_me: true })
+    ) as unknown as typeof fetch;
+    const emi = await render(<FriendRemindersRow friendId={3} friendName="Priya" netBalance={5000} />);
+    await waitFor(() => expect(emi.getByText(/monthly reminders of their own/)).toBeTruthy());
+    expect(emi.queryByText(/Only while ₹100 or more is open/)).toBeNull();
   });
 
   it('puts the switch back and says so when the change fails', async () => {
@@ -128,12 +155,56 @@ describe('the reminders switch on a friend page', () => {
   });
 });
 
+describe('the nudge and Remind', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    useAuthStore.setState({
+      token: 't',
+      user: { uuid: 'u', is_guest: false, username: 'N', upi_id: 'n@okhdfc' },
+    } as never);
+  });
+
+  it("names the server's amount, falling back to the balance", async () => {
+    global.fetch = jest.fn(() => jsonResponse({ auto_remind: true, on_finnri: false, remind_amount: 400 })) as unknown as typeof fetch;
+    expect(await remindAmountForNudge('t', 5, 5400)).toBe(400);
+    global.fetch = jest.fn(() => jsonResponse({ auto_remind: true, on_finnri: false })) as unknown as typeof fetch;
+    expect(await remindAmountForNudge('t', 5, 5400)).toBe(5400);
+    global.fetch = jest.fn(() => Promise.reject(new Error('offline'))) as unknown as typeof fetch;
+    expect(await remindAmountForNudge('t', 5, 5400)).toBe(5400);
+    expect(await remindAmountForNudge(null, 5, 5400)).toBe(5400);
+  });
+
+  it('counts a Remind only once the share sheet says it was shared', async () => {
+    const fetchMock = jest.fn((_url: string, _init?: RequestInit) =>
+      jsonResponse({ token: 'tok', expires_at: '2027-01-08T00:00:00Z' })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const reminded = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/v1/split/friends/7/reminded'));
+    const share = jest.spyOn(Share, 'share');
+    try {
+      const { result } = await renderHook(() => useRemindFriend());
+      share.mockResolvedValueOnce({ action: 'dismissedAction' } as never);
+      await act(() => result.current({ id: 7, name: 'Rahul' }, 850));
+      expect(reminded()).toHaveLength(0);
+
+      share.mockResolvedValueOnce({ action: 'sharedAction' } as never);
+      await act(() => result.current({ id: 7, name: 'Rahul' }, 850));
+      expect(reminded()).toHaveLength(1);
+      expect(reminded()[0][1]).toEqual(expect.objectContaining({ method: 'POST' }));
+    } finally {
+      share.mockRestore();
+    }
+  });
+});
+
 describe('reminder copy', () => {
   it('never says owe or overdue', () => {
     for (const line of [
       friendRemindersLine('owed', 'Priya', true),
       friendRemindersLine('owed', 'Priya', false),
       friendRemindersLine('owing', 'Priya', true),
+      friendRemindersLine('owed', 'Priya', true, { balance: 5000, remindAmount: 0 }),
     ]) {
       expect(line).not.toMatch(/\bowe|overdue/i);
     }

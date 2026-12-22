@@ -209,6 +209,7 @@ import {
   normalizeUpiId,
   paymentClaimConflictMessage,
   recordPaymentClaim,
+  remindAmountForNudge,
   type PaymentClaim,
 } from '@/lib/split-share';
 import { SplitEMIStrip } from '@/components/split/SplitEMIStrip';
@@ -815,16 +816,21 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     setPendingFriend(null);
     setSelectedGroupDetailId(null);
     if (pendingFriend.remind) {
-      const owed = balanceByFriendId.get(friend.id)?.net_balance ?? 0;
-      // Settled since the nudge: there is nothing to remind them about, so
-      // their page opens instead and says so.
-      if (owed > 0) {
-        void remindFriend(friend, owed);
-        return;
-      }
+      const net = balanceByFriendId.get(friend.id)?.net_balance ?? 0;
+      // The amount the nudge named (Friend's EMI left out, as on the
+      // server), so the message matches the push. Settled since the nudge:
+      // there is nothing to remind them about, so their page opens instead.
+      void remindAmountForNudge(token, friend.id, net).then((owed) => {
+        if (owed > 0) {
+          void remindFriend(friend, owed);
+        } else {
+          setSelectedFriendDetailId(friend.id);
+        }
+      });
+      return;
     }
     setSelectedFriendDetailId(friend.id);
-  }, [balanceByFriendId, friends, loading, pendingFriend, remindFriend]);
+  }, [balanceByFriendId, friends, loading, pendingFriend, remindFriend, token]);
   useFocusEffect(useCallback(() => () => setPendingFriend(null), []));
 
   const selectedGroupSummary = useMemo(

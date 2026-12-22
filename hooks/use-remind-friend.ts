@@ -6,7 +6,7 @@ import { Share } from 'react-native';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { withDeadline } from '@/lib/deadline';
-import { fetchShareLink, remindMessageWithLink, settleUrl } from '@/lib/split-share';
+import { fetchShareLink, markFriendReminded, remindMessageWithLink, settleUrl } from '@/lib/split-share';
 
 /** Asked once per phone: a reminder is a bad moment to be asked twice. */
 const UPI_PROMPT_KEY = 'finnri_upi_id_prompt_shown';
@@ -88,7 +88,13 @@ export function useRemindFriend({ beforeNavigate }: RemindOptions = {}) {
           }
         }
         try {
-          await Share.share({ message: remindMessageWithLink(friend.name, amount, link) });
+          const result = await Share.share({ message: remindMessageWithLink(friend.name, amount, link) });
+          // Only a reminder that went out holds back the automatic one
+          // (SPL-AUTOREMIND). iOS says when the sheet was closed instead;
+          // Android always answers "shared".
+          if (token && result?.action === Share.sharedAction) {
+            void markFriendReminded(token, friend.id);
+          }
         } catch {
           // Closing the sheet, or a share target failing, is not an app error.
         }

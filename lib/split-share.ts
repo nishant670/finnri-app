@@ -1,4 +1,5 @@
 import { readApiError } from './api-error';
+import { withDeadline } from './deadline';
 import { SITE_URL } from './legal';
 import { formatMoney } from './money';
 import type { SplitBalance, SplitFriend, SplitSettlement } from './splits';
@@ -115,6 +116,18 @@ export const fetchShareLink = async (token: string, friendId: number): Promise<S
 export type FriendReminders = {
   auto_remind: boolean;
   on_finnri: boolean;
+  /**
+   * Whether a reminder goes to the friend (on Finnri, with a row for the user)
+   * rather than to the user as a nudge. Older servers leave it out: read
+   * `on_finnri` then.
+   */
+  reminds_friend?: boolean;
+  /**
+   * The amount reminders name: what the friend owes the user, net, leaving
+   * out Friend's EMI groups (those remind on their own). Reminders go only
+   * while it is ₹100 or more. Older servers leave it out.
+   */
+  remind_amount?: number;
   reminders_to_me?: boolean;
 };
 
@@ -144,19 +157,76 @@ export const updateFriendReminders = async (
   return response.json();
 };
 
-/** The line under the reminders switch on a friend's page. */
+/**
+ * Tells the server the user just shared a reminder from Remind, so an
+ * automatic one due in the next three days stays quiet. Best effort: an older
+ * server answers 404 and nothing is lost but that.
+ */
+export const markFriendReminded = async (token: string, friendId: number): Promise<void> => {
+  try {
+    await fetch(`${API_BASE_URL}/v1/split/friends/${friendId}/reminded`, {
+      method: 'POST',
+      headers: headers(token),
+    });
+  } catch {
+    // Offline: the automatic reminder may follow; it is friendly either way.
+  }
+};
+
+/** How long the nudge waits for the server's amount before using the balance. */
+export const REMIND_AMOUNT_DEADLINE_MS = 6000;
+
+/**
+ * The amount a nudge's Remind should name: the server's (Friend's EMI left
+ * out, as in the push), or the friend's balance from an older server or when
+ * offline.
+ */
+export const remindAmountForNudge = async (
+  token: string | null | undefined,
+  friendId: number,
+  netBalance: number
+): Promise<number> => {
+  if (!token) return netBalance;
+  try {
+    const settings = await withDeadline(fetchFriendReminders(token, friendId), REMIND_AMOUNT_DEADLINE_MS);
+    return typeof settings.remind_amount === 'number' ? settings.remind_amount : netBalance;
+  } catch {
+    return netBalance;
+  }
+};
+
+/** Who a reminder about this friend goes to, read from either server. */
+export const remindsFriend = (settings: FriendReminders) =>
+  settings.reminds_friend ?? settings.on_finnri;
+
+/**
+ * The line under the reminders switch on a friend's page. `remindAmount` is
+ * the server's: when the balance is all Friend's EMI, the EMI reminds on its
+ * own and this row must not promise another.
+ */
 export const friendRemindersLine = (
   side: 'owed' | 'owing',
   friendName: string,
-  onFinnri: boolean
+  onFinnri: boolean,
+  options: { balance?: number; remindAmount?: number } = {}
 ) => {
   const firstName = friendName.trim().split(/\s+/)[0] || friendName;
   if (side === 'owing') {
     return `Finnri can send you a gentle reminder about what's open with ${firstName}.`;
   }
-  return onFinnri
-    ? `Finnri sends ${firstName} a gentle reminder after 7, 14 and 28 days. Only while ₹100 or more is open.`
-    : `Finnri reminds you to send one after 7, 14 and 28 days. Only while ₹100 or more is open.`;
+  const { balance, remindAmount } = options;
+  const schedule = onFinnri
+    ? `Finnri sends ${firstName} a gentle reminder after 7, 14 and 28 days`
+    : `Finnri reminds you to send one after 7, 14 and 28 days`;
+  if (
+    remindAmount !== undefined &&
+    balance !== undefined &&
+    balance >= OWED_ROW_MIN &&
+    remindAmount < OWED_ROW_MIN
+  ) {
+    return `Friend's EMI payments have monthly reminders of their own. ${schedule} for other shared expenses, while ₹100 or more is open.`;
+  }
+  return `${schedule}. Only while ₹100 or more is open.`;
 };
 
 export type PaymentClaim = {
