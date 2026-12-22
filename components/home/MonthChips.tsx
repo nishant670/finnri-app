@@ -69,6 +69,18 @@ export const goalChipPercent = (goal: Goal) => {
 };
 
 /**
+ * What the chip's percent is of, for a screen reader: this month's target
+ * when there is one, else the whole goal (see `goalChipPercent`).
+ */
+export const goalChipSpoken = (goal: Goal) => {
+  const percent = goalChipPercent(goal);
+  if (goal.progress.state === 'done') return `${goal.name} goal. ${percent}%, reached.`;
+  return goal.progress.month_needed > 0
+    ? `${goal.name} goal. ${percent}% of this month's target set aside.`
+    : `${goal.name} goal. ${percent}% of the goal saved.`;
+};
+
+/**
  * "Goa trip goal · 75%": the pinned goal. It says "goal" because the owner
  * could not tell it from a budget (17 Dec). Opens the goal, where Set aside is.
  * A long name is cut short; "goal · 75%" always shows.
@@ -100,7 +112,7 @@ export function GoalChip() {
     <PressableView
       testID="home-goal-chip"
       accessibilityRole="button"
-      accessibilityLabel={`${goal.name} goal. ${percent}% of this month's target set aside. Open goal.`}
+      accessibilityLabel={`${goalChipSpoken(goal)} Open goal.`}
       onPress={() => router.push({ pathname: '/goals/[id]', params: { id: String(goal.id) } })}
       hitSlop={4}
       style={[styles.chip, styles.shrinks, { borderColor: colors.border, backgroundColor: colors.background }]}

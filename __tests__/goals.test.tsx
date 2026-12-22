@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
-import { GoalChip, goalChipPercent } from '@/components/home/MonthChips';
+import { GoalChip, goalChipPercent, goalChipSpoken } from '@/components/home/MonthChips';
 import {
   crossedMilestone,
   describeGoalPlan,
@@ -135,5 +135,20 @@ describe('GoalChip (Home month card)', () => {
     // No monthly target: how far the whole goal has got.
     expect(goalChipPercent(goal({}, { month_needed: 0, percent: 14 }))).toBe(14);
     expect(goalChipPercent(goal({}, { state: 'done', month_needed: 0 }))).toBe(100);
+  });
+
+  it('says what the percent is of: this month\u2019s target, or the whole goal', async () => {
+    expect(goalChipSpoken(goal({ name: 'Goa' }))).toBe("Goa goal. 32% of this month's target set aside.");
+    expect(goalChipSpoken(goal({ name: 'Goa' }, { month_needed: 0, percent: 14 }))).toBe(
+      'Goa goal. 14% of the goal saved.'
+    );
+    expect(goalChipSpoken(goal({ name: 'Goa' }, { state: 'done', month_needed: 0 }))).toBe(
+      'Goa goal. 100%, reached.'
+    );
+    useGoals.setState({ goals: [goal({ name: 'Goa' }, { month_needed: 0, percent: 14 })] });
+    const screen = await render(<GoalChip />);
+    expect(screen.getByTestId('home-goal-chip').props.accessibilityLabel).toBe(
+      'Goa goal. 14% of the goal saved. Open goal.'
+    );
   });
 });

@@ -66,7 +66,8 @@ import {
   markNotificationRead,
   type AppNotification,
 } from '@/lib/notifications';
-import { isAccountSetupNudgeSnoozed } from '@/lib/account-setup-nudge';
+import { isAccountSetupNudgeSnoozed, snoozeAccountSetupNudge } from '@/lib/account-setup-nudge';
+import { firstWeekInboxOfferDone, markFirstWeekInboxOfferDone } from '@/lib/sms-inbox';
 import { putAskHandoff } from '@/lib/ask-handoff';
 import { GET_STARTED_MAX_ENTRIES, isGetStartedDismissed } from '@/lib/get-started';
 import { buildNeedsYouItems, type NeedsYouItem } from '@/lib/needs-you';
@@ -85,7 +86,7 @@ import {
 } from '@/lib/transaction-composer';
 import { haptics } from '@/lib/haptics';
 import { formToQuickPromptPayload } from '@/lib/quick-prompts';
-import { isParseAnswer, isParseBatch, looksLikeQuestion, describeParseFailure, describeReceiptScanFailure, ParseApiError, type ParseFailure, parseEntryDraft, parseReceiptDraft, type ParseResponse } from '@/lib/parse';
+import { isParseAnswer, isParseBatch, describeParseFailure, describeReceiptScanFailure, ParseApiError, type ParseFailure, parseEntryDraft, parseReceiptDraft, type ParseResponse } from '@/lib/parse';
 import { pickReceiptPhoto, pickReceiptPhotos, takePendingReceiptPhoto, type ReceiptPhotoSource } from '@/lib/receipt-photo';
 import { ReceiptSourceSheet } from '@/components/transactions/ReceiptSourceSheet';
 import { MAX_BILLS_PER_BATCH } from '@/lib/bill-batch';
@@ -357,6 +358,8 @@ export default function HomeScreen() {
   const [isMonthLoading, setIsMonthLoading] = useState(true);
   /** The first-week ritual's state (B3): Get started's "Log 3" and the day 3/7 card. */
   const [firstWeek, setFirstWeek] = useState<FirstWeek | null>(null);
+  /** The first week's one bank-texts offer (B7, R9) was taken or put away. */
+  const [inboxOfferDone, setInboxOfferDone] = useState(true);
   /** Each first-week step is counted as shown once per app session (B3). */
   const firstWeekShown = useRef(new Set<string>());
   useEffect(() => {
@@ -728,6 +731,32 @@ export default function HomeScreen() {
     setUnreadNotifications(count);
   }, [token]);
 
+  /**
+   * The account set-up nudge for the Needs-you line, read on every visit so a
+   * nudge set up elsewhere (Notifications, the account page) leaves Home when
+   * it comes back. "Later" on the line quiets it here for a few days; the
+   * notification itself stays in Notifications.
+   */
+  const accountNudgeRequest = useRef(0);
+  const fetchAccountSetupNudge = useCallback(async () => {
+    const request = ++accountNudgeRequest.current;
+    if (!token) {
+      setAccountSetupNudge(null);
+      return;
+    }
+    if (await isAccountSetupNudgeSnoozed()) {
+      if (request === accountNudgeRequest.current) setAccountSetupNudge(null);
+      return;
+    }
+    const payload = await fetchNotifications(token, 'unread').catch(() => null);
+    // A failed read leaves the line as it was.
+    if (request !== accountNudgeRequest.current || !payload) return;
+    setAccountSetupNudge(
+      payload.notifications.find((notification) => notification.type === 'account.needs_setup') ??
+        null
+    );
+  }, [token]);
+
   // A refusal's card steps aside once fresh billing data shows the credits are
   // back — a gifted pass, a purchase, tomorrow's allowance — rather than
   // waiting for the next capture or a restart.
@@ -900,6 +929,10 @@ export default function HomeScreen() {
       void checkForGift();
       void checkForWhatsNew();
       void isGuestUpgradePromptSnoozed().then(setIsGuestUpgradeSnoozed);
+      // These change in Notifications too, behind Home's Needs-you line.
+      void isGetStartedDismissed().then(setGetStartedDismissed);
+      void fetchAccountSetupNudge();
+      void firstWeekInboxOfferDone().then(setInboxOfferDone);
       if (token) {
         void syncSubscriptionAutomation(token)
           .then(() => fetchSubscriptionOccurrences(token))
@@ -910,6 +943,7 @@ export default function HomeScreen() {
       checkForGift,
       checkForWhatsNew,
       fetchAccountOptions,
+      fetchAccountSetupNudge,
       fetchBudgetPresence,
       fetchCredits,
       fetchEntries,
@@ -934,28 +968,6 @@ export default function HomeScreen() {
     [fetchEntries, fetchMonthSummary, refreshFirstWeek]
   );
 
-  // This is deliberately a cold-start check, not a focus check. The server
-  // notification is durable; the local snooze makes it quiet between launches.
-  useEffect(() => {
-    let active = true;
-    if (!token) {
-      setAccountSetupNudge(null);
-      return;
-    }
-    void isAccountSetupNudgeSnoozed().then(async (snoozed) => {
-      if (snoozed || !active) return;
-      const payload = await fetchNotifications(token, 'unread').catch(() => null);
-      if (!active || !payload) return;
-      setAccountSetupNudge(
-        payload.notifications.find((notification) => notification.type === 'account.needs_setup') ??
-          null
-      );
-    });
-    return () => {
-      active = false;
-    };
-  }, [token]);
-
   const sections = useMemo(() => groupTransactionsBySection(transactions), [transactions]);
   const hasTransactions = sections.length > 0;
   const startSteps = useMemo(
@@ -976,19 +988,11 @@ export default function HomeScreen() {
   const loggedEntries = Math.max(entryTotal, transactions.length);
   const outgrewGetStarted = loggedEntries >= GET_STARTED_MAX_ENTRIES;
   /**
-   * Closed from its compact row, on this device. Null until read, so a closed
-   * card never flashes up on launch.
+   * Closed from its card in Notifications, on this device. Null until read, so
+   * a closed card never flashes up on launch. Read on every visit to Home (see
+   * the focus effect), so closing it there takes Home's line away too.
    */
   const [getStartedDismissed, setGetStartedDismissed] = useState<boolean | null>(null);
-  useEffect(() => {
-    let active = true;
-    void isGetStartedDismissed().then((dismissed) => {
-      if (active) setGetStartedDismissed(dismissed);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
   useEffect(() => {
     if (outgrewGetStarted) budgetPresenceSettled.current = true;
   }, [outgrewGetStarted]);
@@ -1388,6 +1392,20 @@ export default function HomeScreen() {
     dialog,
     token,
   ]);
+
+  /**
+   * `compose=manual` (with a fresh `composeKey`) opens the plain add form, once
+   * per arrival: Get started's "Log 3" step in Notifications lands here, as the
+   * same step on Home's own card does. `compose=1` is the statement composer
+   * above, which needs its account and cycle.
+   */
+  useEffect(() => {
+    if (compose !== 'manual' || !composeKey || consumedStatementComposer.current === composeKey) {
+      return;
+    }
+    consumedStatementComposer.current = composeKey;
+    handleOpenManualEntry();
+  }, [compose, composeKey, handleOpenManualEntry]);
 
   const ensureAccountForEntry = useCallback(
     async (formData: EntryForm) => resolveAccountForEntry(accounts, formData),
@@ -1849,17 +1867,6 @@ export default function HomeScreen() {
         setErrorMessage('Type or say what you spent first.');
         return;
       }
-      // A typed question is Ask Finnri's (cleaner screens, C5): it opens with
-      // the question and answers there, where follow-ups are. Ask does its
-      // own credit check, so this comes before the capture gate.
-      if (trimmed && !audioUri && looksLikeQuestion(trimmed)) {
-        setErrorMessage(null);
-        setParseFailure(null);
-        setInputText('');
-        setIsTextInputVisible(false);
-        router.push({ pathname: '/ask', params: { q: trimmed } });
-        return;
-      }
       // The same gate as the microphone, for the typed and quick-prompt paths
       // that never touch it. Typed text wins over a recording, as below.
       const kind: CaptureKind = trimmed ? 'text' : 'voice';
@@ -1916,10 +1923,12 @@ export default function HomeScreen() {
         createIdempotencyKey.current = null;
         createSaveProgress.current = {};
 
-        // The question direction: a spoken question, or a typed one the field
-        // did not take for one. An answer is not a transaction and must never
-        // reach the form — the sheet goes back down and Ask Finnri opens with
-        // the answer already in it, so it is not asked (and paid for) twice.
+        // The question direction. Typed or spoken, the server decides whether
+        // it was a question — a guess here once kept "Paid 200 to Ramesh?"
+        // from ever being saved. An answer is not a transaction and must never
+        // reach the form: the sheet goes back down and Ask Finnri opens with
+        // the answer already in it (cleaner screens, C5), so it is not asked
+        // (and paid for) twice.
         if (isParseAnswer(result)) {
           setIsEditOpen(false);
           setAiReview(null);
@@ -2091,10 +2100,17 @@ export default function HomeScreen() {
     return buildNeedsYouItems({
       autopay: autopayReviews.map((item) => {
         const charge = describeAutopayCharge(item, isStealthMode);
-        return { id: item.id, name: charge.name, amount: charge.plainAmountLabel };
+        return {
+          id: item.id,
+          name: charge.name,
+          amount: charge.plainAmountLabel,
+          // Never the mask's characters to a screen reader.
+          ...(isStealthMode ? { amountSpoken: charge.amountSpoken } : null),
+        };
       }),
       smsCount: smsWaiting,
       firstWeekTitle: firstWeekPrompt?.title ?? null,
+      smsOffer: !inboxOfferDone,
       guestEntryCount: showGuestUpgradePrompt ? loggedEntries : null,
       update:
         updateOffer.kind === 'card'
@@ -2128,6 +2144,7 @@ export default function HomeScreen() {
     entriesError,
     firstWeekPrompt?.title,
     hasLoadedEntries,
+    inboxOfferDone,
     isStealthMode,
     loggedEntries,
     outgrewGetStarted,
@@ -2169,6 +2186,12 @@ export default function HomeScreen() {
         track('first_week_step_tapped', firstWeek?.step);
         router.push('/first-week');
         return;
+      case 'sms_offer':
+        // Offered once: taken here, it is done for good, as on its card.
+        setInboxOfferDone(true);
+        void markFirstWeekInboxOfferDone();
+        router.push({ pathname: '/sms-inbox', params: { from: 'first_week' } });
+        return;
       case 'guest':
         router.push('/auth?mode=link');
         return;
@@ -2196,6 +2219,13 @@ export default function HomeScreen() {
         return;
       }
     }
+  };
+
+  /** "Later" on the line: only the account set-up nudge offers it, as its card did. */
+  const handleNeedsYouLater = (item: NeedsYouItem) => {
+    if (item.kind !== 'account') return;
+    void snoozeAccountSetupNudge();
+    setAccountSetupNudge(null);
   };
 
   const renderRecentActivity = () => (
@@ -2274,6 +2304,7 @@ export default function HomeScreen() {
             busy={isNeedsYouBusy}
             onOpen={() => router.push('/notifications')}
             onAction={(item) => void handleNeedsYouAction(item)}
+            onLater={handleNeedsYouLater}
           />
 
           {/* Full only on an empty Home, where it is the only thing to do.

@@ -12,6 +12,7 @@ export type NeedsYouKind =
   | 'autopay'
   | 'sms'
   | 'first_week'
+  | 'sms_offer'
   | 'guest'
   | 'update'
   | 'account'
@@ -25,19 +26,34 @@ export type NeedsYouItem = {
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   /** "Netflix ₹649" */
   title: string;
+  /**
+   * The title for a screen reader when it differs from what is drawn: with
+   * amounts hidden, "Netflix, amount hidden" rather than the mask.
+   */
+  spokenTitle?: string;
   /** "Added by autopay" */
   detail: string;
   /** "Confirm". Empty when there is nothing to tap yet (an update downloading). */
   action: string;
+  /**
+   * A quieter second step that puts the item away for now ("Later"), for the
+   * prompts whose card had one on Home. Absent for the rest.
+   */
+  later?: string;
 };
 
 export type NeedsYouInput = {
   /** Autopay charges waiting for a look, in the order the card shows them. */
-  autopay?: { id: number; name: string; amount: string }[];
+  autopay?: { id: number; name: string; amount: string; amountSpoken?: string }[];
   /** Bank texts in the inbox. */
   smsCount?: number;
   /** The first-week card's title, while it shows. */
   firstWeekTitle?: string | null;
+  /**
+   * The first week's one offer of the bank-texts inbox (B7, R9) is still
+   * open. It only shows beside the first-week item, as the card did.
+   */
+  smsOffer?: boolean;
   /** Entries a guest would save by signing in; null when not asked. */
   guestEntryCount?: number | null;
   update?: { title: string; phase: 'ready' | 'downloading' | 'downloaded' } | null;
@@ -63,6 +79,9 @@ export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
       kind: 'autopay',
       icon: 'bank-transfer',
       title: `${charge.name} ${charge.amount}`.trim(),
+      ...(charge.amountSpoken && charge.amountSpoken !== charge.amount
+        ? { spokenTitle: `${charge.name}, ${charge.amountSpoken}` }
+        : null),
       detail: 'Added by autopay',
       action: 'Confirm',
     })
@@ -87,6 +106,16 @@ export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
       detail: 'Based on what you logged',
       action: 'See',
     });
+    if (input.smsOffer) {
+      items.push({
+        key: 'sms_offer',
+        kind: 'sms_offer',
+        icon: 'message-text-outline',
+        title: 'Got bank texts? Paste them in',
+        detail: 'Read free on your phone',
+        action: 'Paste',
+      });
+    }
   }
   if (input.guestEntryCount != null && input.guestEntryCount > 0) {
     const count = input.guestEntryCount;
@@ -123,6 +152,7 @@ export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
       title: input.accountTitle,
       detail: 'A few details are missing',
       action: 'Set up',
+      later: 'Later',
     });
   }
   if (input.pushOff) {
@@ -160,6 +190,6 @@ export const needsYouLine = (items: NeedsYouItem[]) => {
     /** "2 more need you"; empty when the top item is the only one. */
     moreText,
     detail: [top.detail, moreText].filter(Boolean).join(' · '),
-    spoken: [top.title, top.detail, moreText].filter(Boolean).join('. '),
+    spoken: [top.spokenTitle ?? top.title, top.detail, moreText].filter(Boolean).join('. '),
   };
 };

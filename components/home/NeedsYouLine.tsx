@@ -17,6 +17,7 @@ export function NeedsYouLine({
   items,
   onOpen,
   onAction,
+  onLater,
   busy = false,
 }: {
   items: NeedsYouItem[];
@@ -24,6 +25,8 @@ export function NeedsYouLine({
   onOpen: () => void;
   /** The top item's own step. */
   onAction: (item: NeedsYouItem) => void;
+  /** Puts the top item away for now, for an item that offers "Later". */
+  onLater?: (item: NeedsYouItem) => void;
   /** The step is under way (an autopay being confirmed). */
   busy?: boolean;
 }) {
@@ -31,6 +34,7 @@ export function NeedsYouLine({
   const line = needsYouLine(items);
   if (!line) return null;
   const { top } = line;
+  const spokenTitle = top.spokenTitle ?? top.title;
 
   return (
     <View
@@ -71,11 +75,26 @@ export function NeedsYouLine({
           </View>
         </View>
       </PressableView>
+      {top.later && onLater ? (
+        <PressableView
+          testID="home-needs-you-later"
+          accessibilityRole="button"
+          accessibilityLabel={`${top.later}: ${spokenTitle}`}
+          disabled={busy}
+          onPress={() => onLater(top)}
+          hitSlop={6}
+          style={styles.later}
+          pressedStyle={styles.pressed}>
+          <ThemedText tone="muted" style={styles.laterText}>
+            {top.later}
+          </ThemedText>
+        </PressableView>
+      ) : null}
       {top.action ? (
         <PressableView
           testID="home-needs-you-action"
           accessibilityRole="button"
-          accessibilityLabel={`${top.action}: ${top.title}`}
+          accessibilityLabel={`${top.action}: ${spokenTitle}`}
           disabled={busy}
           onPress={() => onAction(top)}
           hitSlop={6}
@@ -142,6 +161,16 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingHorizontal: 14,
     justifyContent: 'center',
+  },
+  later: {
+    minHeight: 36,
+    paddingHorizontal: 6,
+    justifyContent: 'center',
+  },
+  laterText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
   buttonText: {
     fontSize: 13,

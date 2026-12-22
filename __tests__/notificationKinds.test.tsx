@@ -697,3 +697,22 @@ describe('settle-up follow-ups (2026-12-11)', () => {
     expect(mockPush).toHaveBeenCalledWith('/(tabs)/split');
   });
 });
+
+// Review fix (23 Dec): the cards read what they show, so the empty state
+// waits for them rather than flashing "Nothing yet" first.
+describe('the empty state', () => {
+  afterEach(() => mockFetchOccurrences.mockResolvedValue([]));
+
+  it('waits for the Needs-you cards before saying "Nothing yet"', async () => {
+    let finish: (value: unknown[]) => void = () => undefined;
+    mockFetchOccurrences.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    mockFetchNotifications.mockResolvedValue({ notifications: [], unread_count: 0 });
+    const screen = await render(<NotificationsScreen />);
+    await waitFor(() => expect(mockFetchNotifications).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.queryByText('Nothing yet')).toBeNull();
+
+    await act(async () => finish([]));
+    await waitFor(() => expect(screen.getByText('Nothing yet')).toBeTruthy());
+  });
+});

@@ -2,10 +2,9 @@ import type { LedgerAnswer } from './parse';
 
 /**
  * An answer Home already has, on its way to Ask Finnri (cleaner screens, C5,
- * 17 Dec 2026). A typed question goes to Ask as `?q=` and is asked there. A
- * spoken one, or one the capture field did not take for a question, comes
- * back from the read as an answer: it is handed over ready, so it is not
- * asked, and paid for, twice.
+ * 17 Dec 2026). Home reads whatever is typed or said, and the server decides
+ * whether it was a question; when the read comes back as an answer it is
+ * handed over ready, so it is not asked, and paid for, twice.
  */
 export type AskHandoff = { question: string; answer: LedgerAnswer };
 

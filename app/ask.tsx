@@ -65,7 +65,7 @@ export default function AskFinnriScreen() {
   const isGuest = !!user?.is_guest;
   const plansPrompt = usePlansPrompt({ token, isGuest, isBusy: () => false });
   const [input, setInput] = useState('');
-  // An answer Home's capture already got (a spoken question) opens the thread.
+  // An answer Home's capture already got (a question typed or said there) opens the thread.
   const [turns, setTurns] = useState<AskTurn[]>(() => {
     const handed = takeAskHandoff();
     return handed

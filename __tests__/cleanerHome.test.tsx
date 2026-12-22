@@ -259,6 +259,59 @@ describe('NeedsYouLine', () => {
   });
 });
 
+describe('Needs you: review fixes (23 Dec)', () => {
+  it('never reads the mask out: a hidden amount is spoken as "amount hidden"', async () => {
+    const hidden = buildNeedsYouItems({
+      autopay: [{ id: 16, name: 'Netflix', amount: '₹•••', amountSpoken: 'amount hidden' }],
+    });
+    expect(hidden[0]).toMatchObject({ title: 'Netflix ₹•••', spokenTitle: 'Netflix, amount hidden' });
+    const screen = await render(
+      <NeedsYouLine items={hidden} onOpen={jest.fn()} onAction={jest.fn()} />
+    );
+    expect(screen.getByLabelText('Needs you. Netflix, amount hidden. Added by autopay')).toBeTruthy();
+    expect(screen.getByLabelText('Confirm: Netflix, amount hidden')).toBeTruthy();
+    expect(JSON.stringify(screen.toJSON())).toContain('Netflix ₹•••');
+  });
+
+  it('keeps the drawn title for the voice when the amount shows', () => {
+    const shown = buildNeedsYouItems({ autopay: [{ id: 16, name: 'Netflix', amount: '₹649' }] });
+    expect(shown[0].spokenTitle).toBeUndefined();
+    expect(needsYouLine(shown)?.spoken).toBe('Netflix ₹649. Added by autopay');
+  });
+
+  it('offers "Later" on the account set-up item only, and only with a handler', async () => {
+    const items = buildNeedsYouItems({ accountTitle: 'Finish HDFC', pushOff: true });
+    expect(items.map((item) => item.later ?? null)).toEqual(['Later', null]);
+    const onLater = jest.fn();
+    const onAction = jest.fn();
+    const screen = await render(
+      <NeedsYouLine items={items} onOpen={jest.fn()} onAction={onAction} onLater={onLater} />
+    );
+    await fireEvent.press(screen.getByTestId('home-needs-you-later'));
+    expect(onLater).toHaveBeenCalledWith(items[0]);
+    expect(onAction).not.toHaveBeenCalled();
+
+    const without = await render(
+      <NeedsYouLine items={items} onOpen={jest.fn()} onAction={jest.fn()} />
+    );
+    expect(without.queryByTestId('home-needs-you-later')).toBeNull();
+    const push = await render(
+      <NeedsYouLine items={items.slice(1)} onOpen={jest.fn()} onAction={jest.fn()} onLater={onLater} />
+    );
+    expect(push.queryByTestId('home-needs-you-later')).toBeNull();
+  });
+
+  it('puts the first week’s bank-texts offer right after the first-week item, and only beside it', () => {
+    const items = buildNeedsYouItems({ firstWeekTitle: 'Your first leak', smsOffer: true, pushOff: true });
+    expect(items.map((item) => [item.kind, item.title, item.action])).toEqual([
+      ['first_week', 'Your first leak', 'See'],
+      ['sms_offer', 'Got bank texts? Paste them in', 'Paste'],
+      ['push', 'Notifications are off', 'Turn on'],
+    ]);
+    expect(buildNeedsYouItems({ smsOffer: true })).toEqual([]);
+  });
+});
+
 describe('An answer on its way to Ask Finnri', () => {
   it('is handed over once, so it is not asked and paid for twice', () => {
     expect(takeAskHandoff()).toBeNull();

@@ -133,7 +133,9 @@ export default function NotificationsScreen() {
    * also notifications; the list keeps them back until "See all", so one
    * charge is not asked about twice on one screen.
    */
-  const [cardCount, setCardCount] = useState(0);
+  /** Null until the cards have read what they show, so "Nothing yet" does not flash first. */
+  const [cardCount, setCardCount] = useState<number | null>(null);
+  const shownCards = cardCount ?? 0;
   const [cardAutopayIds, setCardAutopayIds] = useState<number[]>([]);
   const [showAutopayList, setShowAutopayList] = useState(false);
   const needs = useMemo(
@@ -775,13 +777,13 @@ export default function NotificationsScreen() {
           ) : null}
 
           {/* P45: what needs you, one row per job, before what happened. */}
-          {needs.length > 0 || cardCount > 0 ? (
+          {needs.length > 0 || shownCards > 0 ? (
             <View style={styles.sectionHead}>
               <ThemedText accessibilityRole="header" style={styles.sectionTitle}>
                 Needs you
               </ThemedText>
               <ThemedText tone="muted" style={styles.sectionCount}>
-                {`${needs.length + cardCount} to sort`}
+                {`${needs.length + shownCards} to sort`}
               </ThemedText>
             </View>
           ) : null}

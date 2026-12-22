@@ -48,7 +48,7 @@ export function NeedsYouCards({
   onSeeAllAutopay,
   onChanged,
 }: {
-  /** How many cards show, for the section's count. */
+  /** How many cards show, for the section's count; first called once the reads are back. */
   onCount: (count: number) => void;
   /** The charges the swipe card holds, so the list does not repeat them. */
   onAutopayIds: (ids: number[]) => void;
@@ -70,37 +70,57 @@ export function NeedsYouCards({
   const smsCount = useSmsWaitingCount();
   const updateShows = useAppUpdateStore((state) => state.offer.kind === 'card');
 
+  /**
+   * Whether the first reads are back. Until then the count is not reported,
+   * so the screen does not say "Nothing yet" over cards still on their way.
+   */
+  const [settled, setSettled] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
-      if (!token) return undefined;
+      if (!token) {
+        setSettled(true);
+        return undefined;
+      }
       let active = true;
       const quiet = <T,>(read: Promise<T>, apply: (value: T) => void) =>
-        void read.then((value) => active && apply(value)).catch(() => undefined);
+        read.then((value) => void (active && apply(value))).catch(() => undefined);
 
-      quiet(fetchSubscriptionOccurrences(token), setAutopay);
-      quiet(fetchFirstWeek(token), setFirstWeek);
-      void Promise.all([isGuestUpgradePromptSnoozed(), isGetStartedDismissed()]).then(
-        ([snoozed, dismissed]) => {
-          if (!active) return;
-          setGuestSnoozed(snoozed);
-          setStartDismissed(dismissed);
-          // Both cards turn on how much is logged; neither is worth a read
-          // once it has been put away.
-          if ((isGuest && !snoozed) || !dismissed) {
-            quiet(loadTransactionPage(token), (page) =>
-              setEntryCount(Math.max(page.total, page.transactions.length))
-            );
+      const reads = [
+        quiet(fetchSubscriptionOccurrences(token), setAutopay),
+        quiet(fetchFirstWeek(token), setFirstWeek),
+        Promise.all([isGuestUpgradePromptSnoozed(), isGetStartedDismissed()]).then(
+          async ([snoozed, dismissed]) => {
+            if (!active) return;
+            setGuestSnoozed(snoozed);
+            setStartDismissed(dismissed);
+            const more: Promise<void>[] = [];
+            // Both cards turn on how much is logged; neither is worth a read
+            // once it has been put away.
+            if ((isGuest && !snoozed) || !dismissed) {
+              more.push(
+                quiet(loadTransactionPage(token), (page) =>
+                  setEntryCount(Math.max(page.total, page.transactions.length))
+                )
+              );
+            }
+            if (!dismissed) {
+              more.push(
+                quiet(Promise.all([fetchAccounts(token), fetchBudgets(token)]), ([accounts, budgets]) =>
+                  setSetUp({
+                    hasAccount: accounts.some((account) => account.type !== 'cash'),
+                    hasBudget: budgets.length > 0,
+                  })
+                )
+              );
+            }
+            await Promise.all(more);
           }
-          if (!dismissed) {
-            quiet(Promise.all([fetchAccounts(token), fetchBudgets(token)]), ([accounts, budgets]) =>
-              setSetUp({
-                hasAccount: accounts.some((account) => account.type !== 'cash'),
-                hasBudget: budgets.length > 0,
-              })
-            );
-          }
-        }
-      );
+        ),
+      ];
+      void Promise.allSettled(reads).then(() => {
+        if (active) setSettled(true);
+      });
       return () => {
         active = false;
       };
@@ -168,7 +188,9 @@ export function NeedsYouCards({
     (showGuest ? 1 : 0) +
     (updateShows ? 1 : 0) +
     (showGetStarted ? 1 : 0);
-  useEffect(() => onCount(count), [count, onCount]);
+  useEffect(() => {
+    if (settled) onCount(count);
+  }, [count, onCount, settled]);
   const autopayKey = autopay.map((item) => item.id).join(',');
   useEffect(
     () => onAutopayIds(autopayKey ? autopayKey.split(',').map(Number) : []),
@@ -217,7 +239,11 @@ export function NeedsYouCards({
           onOpen={(step) => {
             if (step.key === 'log') {
               track('first_week_step_tapped', 'day1');
-              router.navigate('/(tabs)');
+              // Home opens its add form for this, as the step on its own card does.
+              router.navigate({
+                pathname: '/(tabs)',
+                params: { compose: 'manual', composeKey: String(Date.now()) },
+              });
             } else if (step.key === 'accounts') router.push('/accounts/manage');
             else if (step.key === 'budget') router.push('/budgets');
             else router.push('/security');
