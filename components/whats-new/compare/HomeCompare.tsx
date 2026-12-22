@@ -137,7 +137,7 @@ export function HomeNow() {
         </View>
         <View style={styles.row}>
           <Chip text="Friends owe ₹3,400" />
-          <Chip text="Goa trip goal · 75%" />
+          <Chip text="Goa goal · 75%" />
         </View>
       </Card>
       <TapAndSpeak />
@@ -186,6 +186,6 @@ const styles = StyleSheet.create({
   small: { fontSize: 12, lineHeight: 16 },
   smallBold: { fontSize: 13, lineHeight: 17, fontWeight: '700' },
   mic: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  chip: { height: 26, paddingHorizontal: 10, borderRadius: 13, borderWidth: 1, justifyContent: 'center', flexShrink: 1 },
+  chip: { height: 26, paddingHorizontal: 8, borderRadius: 13, borderWidth: 1, justifyContent: 'center', flexShrink: 1 },
   button: { height: 26, paddingHorizontal: 12, borderRadius: 13, justifyContent: 'center' },
 });
