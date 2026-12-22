@@ -14,6 +14,12 @@ export type WhatsNewKind = 'new' | 'ui' | 'fix' | 'improved';
 /** A live preview drawn from the real components, in the viewer's theme. */
 export type WhatsNewPreview = 'payment-habit' | 'wallets' | 'profile';
 
+/**
+ * A before/after pair for a `ui` card (decision C13, board R22-WhatsNew): the
+ * old screen as a frozen drawing beside the new one, in the viewer's theme.
+ */
+export type WhatsNewCompare = 'home';
+
 export type WhatsNewItem = {
   kind: WhatsNewKind;
   title: string;
@@ -23,6 +29,8 @@ export type WhatsNewItem = {
   /** `fix` only: what works now. */
   fix?: string;
   preview?: WhatsNewPreview;
+  /** `ui` only: draw the old and new screen side by side instead of a preview. */
+  compare?: WhatsNewCompare;
   /** Where Try it goes. `new` only. */
   link?: Href;
 };
