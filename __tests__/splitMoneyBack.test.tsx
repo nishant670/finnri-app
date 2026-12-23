@@ -84,6 +84,34 @@ describe('OwedChip (S4; a chip on Home\u2019s month card since 17 Dec)', () => {
   });
 });
 
+describe('which site a pay link opens', () => {
+  const profiles = (
+    jest.requireActual('../eas.json') as {
+      build: Record<string, { env: { EXPO_PUBLIC_API_URL: string } }>;
+    }
+  ).build;
+
+  it('is staging for the Preview build and the live site for production', () => {
+    expect(settleUrl('t', profiles.preview.env.EXPO_PUBLIC_API_URL)).toBe(
+      'https://staging.finnri.app/settle/t'
+    );
+    expect(settleUrl('t', profiles.production.env.EXPO_PUBLIC_API_URL)).toBe(
+      'https://finnri.app/settle/t'
+    );
+  });
+
+  it('is the live site for any address it does not know', () => {
+    for (const api of [
+      'http://127.0.0.1:8080',
+      '',
+      'https://ez-money-be-staging.up.railway.app.example.com',
+      'https://api.finnri.app/ez-money-be-staging.up.railway.app',
+    ]) {
+      expect(settleUrl('t', api)).toBe('https://finnri.app/settle/t');
+    }
+  });
+});
+
 describe('Remind with a link (S1, S2)', () => {
   const friend = { id: 7, name: 'Rahul Sharma' };
   let share: jest.SpyInstance;
