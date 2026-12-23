@@ -78,7 +78,7 @@ const reviewRow = (items: ReturnType<typeof getNeedsReview>): StandsOutRow => {
     kind: 'review',
     key: 'review',
     title: `${count} ${items.length === 1 ? 'entry needs' : 'entries need'} ${what}`,
-    body: 'Fix them so these figures stay right',
+    body: `Fix ${items.length === 1 ? 'it' : 'them'} so these figures stay right`,
   };
 };
 
