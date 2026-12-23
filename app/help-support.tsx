@@ -13,12 +13,12 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 const faqs = [
   // P60 (board R8-Help-Proposals): the questions people write in about most.
-  // Prices are today's; the price list in Profile is the one that moves with
-  // the server.
+  // Prices are today's; the price list in Plans & credits is the one that moves
+  // with the server.
   {
     question: 'How do credits work?',
     answer:
-      'Finnri uses credits only when its AI reads something for you: typing an entry uses 5, a voice note 12 to 18, a bill scan 25. Reading a card statement costs more — see What uses AI credits in your Profile. Adding or editing anything by hand is always free.',
+      'Finnri uses credits only when its AI reads something for you: typing an entry uses 5, a voice note 12 to 18, a bill scan 25. Reading a card statement costs more — see What uses AI credits in Profile → Plans & credits. Adding or editing anything by hand is always free.',
   },
   {
     question: 'Do passes renew on their own?',
