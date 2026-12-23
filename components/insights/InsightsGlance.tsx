@@ -3,17 +3,10 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { candidateKeyOf } from '@/components/money/RecurringCandidatesCard';
 import { ThemedText } from '@/components/themed-text';
-import { Button } from '@/components/ui/Button';
 import { PressableView } from '@/components/ui/PressableView';
-import { withAlpha } from '@/constants/theme';
-import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { getFriendlyErrorMessage } from '@/lib/api-error';
-import { haptics } from '@/lib/haptics';
 import {
-  askSuggestions,
   buildQuickFacts,
   glanceComparison,
   lastMonth,
@@ -21,28 +14,18 @@ import {
 } from '@/lib/insight-glance';
 import { insightDetailParams } from '@/lib/insight-summary';
 import {
-  saveRecurringCandidateDecision,
-  trackRecurringCandidates,
-  type DashboardRecurringCandidate,
   type DashboardResponse,
   type InsightCard as InsightCardData,
 } from '@/lib/insights';
 import { track } from '@/lib/analytics';
 import { firstKeptLineShown, keptDetail, keptFigures } from '@/lib/kept';
 import { formatMoney } from '@/lib/money';
+import type { MoneyCheck } from '@/lib/money-check';
+import { buildStandsOut, STANDS_OUT_ROWS, type StandsOutRow } from '@/lib/stands-out';
 import { openFilteredTransactions } from '@/lib/transaction-links';
 import { InsightCard, NavRow } from './insight-ui';
 import { SectionHeader } from './SectionHeader';
 import { SpendTrendChart } from './SpendTrendChart';
-
-const dayLabel = (value?: string) => {
-  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!match) return null;
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString(
-    'en-GB',
-    { day: 'numeric', month: 'short' }
-  );
-};
 
 /**
  * "October at a glance" (P29, board R7-Home-Proposals): what the window has
@@ -225,305 +208,193 @@ const INSIGHT_ICONS: Record<InsightCardData['kind'], keyof typeof MaterialCommun
   budget_exceeded: 'target',
 };
 
-/** Newest first, and anything that wants attention before that (P30). */
-const rankInsights = (cards: InsightCardData[]) =>
-  [...cards]
-    .filter((card) => card.kind !== 'recurring_candidate')
-    .sort((a, b) => Number(b.severity === 'warning') - Number(a.severity === 'warning'));
+/** The money check's hue: the same amber as a "watch" budget, never red. */
+const CHECK_HUE = '#D97706';
 
 /**
- * "What stands out" (P30): one line each, with its number, and any payment
- * that looks monthly asked about right there — Track it or Not recurring
- * (P34).
+ * "What stands out" (P30, and C7's one list): three rows, then All. What is in
+ * it, and in what order, is `lib/stands-out`.
  */
 export function StandsOut({
   dashboard,
   rangeLabel,
-  onChanged,
+  check = null,
+  withPatterns = true,
 }: {
   dashboard: DashboardResponse;
   rangeLabel: string;
-  onChanged: () => void;
+  /** Last month's money check; null until it has an answer. */
+  check?: MoneyCheck | null;
+  withPatterns?: boolean;
 }) {
   const { colors } = useThemeTokens();
   const [showAll, setShowAll] = useState(false);
-  const insights = rankInsights(dashboard.insights);
-  const candidates = dashboard.recurring_candidates ?? [];
-  type Item =
-    | { kind: 'insight'; card: InsightCardData }
-    | { kind: 'candidate'; candidate: DashboardRecurringCandidate };
-  // The first suspected subscription sits second, after the lead insight, so
-  // the question it asks is seen without scrolling.
-  const items: Item[] = [
-    ...insights.slice(0, 1).map((card) => ({ kind: 'insight' as const, card })),
-    ...candidates.map((candidate) => ({ kind: 'candidate' as const, candidate })),
-    ...insights.slice(1).map((card) => ({ kind: 'insight' as const, card })),
-  ];
-  if (items.length === 0) return null;
-  const shown = showAll ? items : items.slice(0, 3);
+  const rows = buildStandsOut(dashboard, check, withPatterns);
+  if (rows.length === 0) return null;
+  const hasMore = rows.length > STANDS_OUT_ROWS;
+  const shown = showAll ? rows : rows.slice(0, STANDS_OUT_ROWS);
 
-  return (
-    <SectionHeader
-      title="What stands out"
-      actionLabel={items.length > 3 && !showAll ? 'All' : undefined}
-      onAction={() => setShowAll(true)}>
-      <InsightCard flush>
-        {shown.map((item, index) =>
-          item.kind === 'insight' ? (
-            <NavRow
-              key={`insight-${item.card.kind}-${index}`}
-              icon={INSIGHT_ICONS[item.card.kind] ?? 'creation'}
-              hue={
-                item.card.severity === 'warning'
-                  ? colors.warning
-                  : item.card.severity === 'success'
-                    ? colors.positive
-                    : colors.accent
-              }
-              title={item.card.title}
-              body={item.card.body}
-              divider={index > 0}
-              onPress={() =>
-                router.push({
-                  pathname: '/insight-detail',
-                  params: insightDetailParams(item.card, dashboard, rangeLabel),
-                })
-              }
-            />
-          ) : (
-            <CandidateRow
-              key={`candidate-${candidateKeyOf(item.candidate)}`}
-              candidate={item.candidate}
-              divider={index > 0}
-              onChanged={onChanged}
-            />
-          )
-        )}
-      </InsightCard>
-    </SectionHeader>
-  );
-}
-
-function CandidateRow({
-  candidate,
-  divider,
-  onChanged,
-}: {
-  candidate: DashboardRecurringCandidate;
-  divider: boolean;
-  onChanged: () => void;
-}) {
-  const { colors } = useThemeTokens();
-  const { token } = useAuthStore();
-  const [busy, setBusy] = useState<'track' | 'dismiss' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const next = dayLabel(candidate.next_expected_date);
-  const body = [
-    candidate.label || candidate.merchant,
-    `about ${formatMoney(candidate.average_amount)} a ${candidate.interval_guess === 'weekly' ? 'week' : 'month'}`,
-    next ? `next around ${next}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  const decide = async (decision: 'track' | 'dismiss') => {
-    if (!token || busy) return;
-    setBusy(decision);
-    setError(null);
-    try {
-      if (decision === 'track') {
-        await trackRecurringCandidates(token, { candidate_keys: [candidateKeyOf(candidate)] });
-        haptics.saved();
-      } else {
-        await saveRecurringCandidateDecision(token, {
-          candidate_key: candidateKeyOf(candidate),
-          merchant: candidate.merchant,
-          category: candidate.category,
-          decision: 'dismissed',
-        });
-        haptics.removed();
-      }
-      onChanged();
-    } catch (decideError) {
-      haptics.rejected();
-      setError(getFriendlyErrorMessage(decideError, 'Unable to save that right now.'));
-    } finally {
-      setBusy(null);
+  const look = (row: StandsOutRow): { icon: keyof typeof MaterialCommunityIcons.glyphMap; hue: string } => {
+    switch (row.kind) {
+      case 'money_check':
+        return { icon: row.clear ? 'check-decagram-outline' : 'magnify-scan', hue: CHECK_HUE };
+      case 'budget':
+        return {
+          icon: 'target',
+          hue: row.budget.status === 'exceeded' ? colors.negative : colors.warning,
+        };
+      case 'review':
+        return { icon: 'tag-outline', hue: colors.warning };
+      case 'recurring':
+        return { icon: 'repeat', hue: colors.accent };
+      default:
+        return {
+          icon: INSIGHT_ICONS[row.card.kind] ?? 'creation',
+          hue:
+            row.card.severity === 'warning'
+              ? colors.warning
+              : row.card.severity === 'success'
+                ? colors.positive
+                : colors.accent,
+        };
     }
   };
 
   return (
-    <View
-      testID="insights-recurring-candidate"
-      style={[styles.candidate, divider && { borderTopWidth: 1, borderTopColor: colors.border }]}>
-      <View style={[styles.candidateTile, { backgroundColor: withAlpha(colors.accent, 0.14) }]}>
-        <MaterialCommunityIcons name="repeat" size={20} color={colors.text} />
-      </View>
-      <View style={styles.flex}>
-        <ThemedText style={[styles.candidateTitle, { color: colors.text }]}>
-          {candidate.interval_guess === 'weekly' ? 'Looks like a weekly payment' : 'Looks like a monthly payment'}
-        </ThemedText>
-        <ThemedText tone="muted" style={styles.candidateBody}>
-          {body}
-        </ThemedText>
-        <View style={styles.candidateActions}>
-          <Button
-            label="Track it"
-            variant="outline"
-            height={36}
-            loading={busy === 'track'}
-            disabled={busy !== null}
-            accessibilityLabel={`Track ${candidate.label || candidate.merchant} as recurring`}
-            onPress={() => void decide('track')}
+    <SectionHeader
+      title="What stands out"
+      actionLabel={hasMore ? (showAll ? 'Show less' : `All ${rows.length}`) : undefined}
+      onAction={() => setShowAll((current) => !current)}>
+      <InsightCard flush testID="insights-stands-out">
+        {shown.map((row, index) => (
+          <NavRow
+            key={row.key}
+            {...look(row)}
+            title={row.title}
+            body={row.body}
+            divider={index > 0}
+            onPress={() => openStandsOutRow(row, dashboard, rangeLabel)}
           />
-          <PressableView
-            accessibilityRole="button"
-            accessibilityLabel={`${candidate.label || candidate.merchant} is not recurring`}
-            disabled={busy !== null}
-            onPress={() => void decide('dismiss')}
-            style={styles.textButton}
-            pressedStyle={styles.pressed}>
-            <ThemedText style={[styles.textButtonLabel, { color: colors.text }]}>Not recurring</ThemedText>
-          </PressableView>
-        </View>
-        {error ? (
-          <ThemedText tone="negative" style={styles.candidateBody}>
-            {error}
-          </ThemedText>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-/** "Ask Finnri" suggestions (P32): each one asks, so the section says it costs. */
-export function AskSuggestions({
-  monthName,
-  previousMonthName,
-}: {
-  monthName: string;
-  /** The month before the one on screen — not before today. */
-  previousMonthName: string;
-}) {
-  const { colors } = useThemeTokens();
-  const questions = askSuggestions(monthName, previousMonthName);
-  return (
-    <View>
-      <View style={styles.askHead}>
-        <ThemedText accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>
-          Ask Finnri
-        </ThemedText>
-        <ThemedText tone="muted" style={styles.factCaption}>
-          Uses AI credits
-        </ThemedText>
-      </View>
-      <View style={styles.askList}>
-        {questions.map((question) => (
-          <PressableView
-            key={question}
-            accessibilityRole="button"
-            accessibilityLabel={`Ask Finnri: ${question}`}
-            onPress={() => router.push({ pathname: '/ask', params: { q: question } })}
-            style={[styles.askRow, { backgroundColor: colors.card, borderColor: colors.border }]}
-            pressedStyle={styles.pressed}>
-            <MaterialCommunityIcons name="creation-outline" size={18} color={colors.text} />
-            <ThemedText style={[styles.askLabel, { color: colors.text }]}>{question}</ThemedText>
-            <MaterialCommunityIcons name="chevron-right" size={18} color={colors.muted} />
-          </PressableView>
         ))}
-      </View>
-    </View>
-  );
-}
-
-/**
- * One Reviews section (P31): this week, and last month in review, both
- * opening the same review screen on its Week or Month side.
- */
-export function ReviewsSection({ dashboard }: { dashboard: DashboardResponse }) {
-  const week = thisWeekRange();
-  const month = lastMonth();
-  const months = dashboard.overview?.recent_months ?? [];
-  const index = months.findIndex((candidate) => candidate.month === month.key);
-  const monthData = index >= 0 ? months[index] : null;
-  const before = index > 0 ? months[index - 1] : null;
-  const change =
-    monthData && before && before.spent > 0
-      ? Math.round(((monthData.spent - before.spent) / before.spent) * 100)
-      : null;
-  const monthCaption = monthData
-    ? [
-        `${monthData.count} ${monthData.count === 1 ? 'entry' : 'entries'}`,
-        change !== null && change !== 0
-          ? `${Math.abs(change)}% ${change < 0 ? 'under' : 'over'} ${before?.label ?? 'the month before'}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : 'The finished month, and what changed';
-
-  return (
-    <SectionHeader title="Reviews">
-      <InsightCard flush>
-        <ReviewRow
-          icon="calendar-week"
-          title="This week"
-          caption={week.caption}
-          trailing="Open"
-          onPress={() =>
-            router.push({
-              pathname: '/weekly-review',
-              params: { start: week.start, end: week.end, label: 'This week' },
-            })
-          }
-        />
-        <ReviewRow
-          icon="file-document-outline"
-          title={`${month.name} in review`}
-          caption={monthCaption}
-          trailing={monthData ? formatMoney(monthData.spent) : 'Open'}
-          divider
-          onPress={() => router.push({ pathname: '/monthly-review', params: { month: month.key } })}
-        />
       </InsightCard>
     </SectionHeader>
   );
 }
 
-function ReviewRow({
-  icon,
-  title,
-  caption,
-  trailing,
-  divider = false,
-  onPress,
-}: {
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  title: string;
-  caption: string;
-  trailing: string;
-  divider?: boolean;
-  onPress: () => void;
-}) {
+const openStandsOutRow = (row: StandsOutRow, dashboard: DashboardResponse, rangeLabel: string) => {
+  const { start, end } = dashboard.period;
+  switch (row.kind) {
+    case 'money_check':
+      router.push({ pathname: '/money-check', params: { month: row.month } });
+      return;
+    case 'budget':
+      // The budget's own explanation, with its transactions and Adjust budget.
+      router.push({
+        pathname: '/insight-detail',
+        params: {
+          kind: row.budget.status === 'exceeded' ? 'budget_exceeded' : 'budget_watch',
+          severity: 'warning',
+          title: row.title,
+          body: row.body,
+          explanation:
+            'This compares confirmed expenses in the selected period against your active monthly budget.',
+          actionLabel: row.budget.category ? 'Open category' : 'Review transactions',
+          start,
+          end,
+          label: rangeLabel,
+          budgetId: String(row.budget.budget_id),
+          category: row.budget.category,
+          amount: String(row.budget.spent_amount),
+          limitAmount: String(row.budget.limit_amount),
+          remainingAmount: String(row.budget.remaining_amount),
+          percentage: String(row.budget.percentage),
+          status: row.budget.status,
+        },
+      });
+      return;
+    case 'review':
+      router.push({
+        pathname: '/transactions',
+        params: { review: '1', start_date: start, end_date: end },
+      });
+      return;
+    case 'recurring':
+      // Track it and Not recurring live on Bills & dues.
+      router.push('/(tabs)/money?segment=upcoming&review=recurring');
+      return;
+    default:
+      router.push({
+        pathname: '/insight-detail',
+        params: insightDetailParams(row.card, dashboard, rangeLabel),
+      });
+  }
+};
+
+/**
+ * The way into Ask Finnri (P32). One line: its own screen offers the questions,
+ * and says they use AI credits before anything is asked.
+ */
+export function AskLine({ thisMonth }: { thisMonth: boolean }) {
   const { colors } = useThemeTokens();
+  const label = thisMonth ? 'Ask Finnri about this month' : 'Ask Finnri about your spending';
   return (
     <PressableView
+      testID="insights-ask"
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${caption}`}
-      onPress={onPress}
-      style={[styles.reviewRow, divider && { borderTopWidth: 1, borderTopColor: colors.border }]}
+      accessibilityLabel={label}
+      onPress={() => router.push('/ask')}
+      style={[styles.askRow, { backgroundColor: colors.card, borderColor: colors.border }]}
       pressedStyle={styles.pressed}>
-      <View style={[styles.candidateTile, { backgroundColor: withAlpha(colors.text, 0.06) }]}>
-        <MaterialCommunityIcons name={icon} size={20} color={colors.text} />
-      </View>
-      <View style={styles.flex}>
-        <ThemedText style={[styles.reviewTitle, { color: colors.text }]}>{title}</ThemedText>
-        <ThemedText tone="muted" numberOfLines={1} style={styles.candidateBody}>
-          {caption}
-        </ThemedText>
-      </View>
-      <ThemedText style={[styles.reviewTrailing, { color: colors.text }]}>{trailing}</ThemedText>
+      <MaterialCommunityIcons name="creation-outline" size={18} color={colors.text} />
+      <ThemedText style={[styles.askLabel, { color: colors.text }]}>{label}</ThemedText>
+      <MaterialCommunityIcons name="chevron-right" size={18} color={colors.muted} />
     </PressableView>
+  );
+}
+
+/**
+ * Reviews (P31) as two chips: this week, and the month that has finished. Both
+ * open the same review screen, on its Week or Month side.
+ */
+export function ReviewChips() {
+  const { colors } = useThemeTokens();
+  const week = thisWeekRange();
+  const month = lastMonth();
+  const chips = [
+    {
+      key: 'week',
+      label: 'This week',
+      spoken: `This week in review, ${week.caption}`,
+      open: () =>
+        router.push({
+          pathname: '/weekly-review',
+          params: { start: week.start, end: week.end, label: 'This week' },
+        }),
+    },
+    {
+      key: 'month',
+      label: month.name,
+      spoken: `${month.name} in review`,
+      open: () => router.push({ pathname: '/monthly-review', params: { month: month.key } }),
+    },
+  ];
+  return (
+    <View style={styles.reviews}>
+      <ThemedText tone="muted" style={styles.eyebrow}>
+        Reviews
+      </ThemedText>
+      {chips.map((chip) => (
+        <PressableView
+          key={chip.key}
+          accessibilityRole="button"
+          accessibilityLabel={chip.spoken}
+          onPress={chip.open}
+          style={[styles.reviewChip, { backgroundColor: colors.card, borderColor: colors.border }]}
+          pressedStyle={styles.pressed}>
+          <ThemedText style={[styles.askLabelText, { color: colors.text }]}>{chip.label}</ThemedText>
+        </PressableView>
+      ))}
+    </View>
   );
 }
 
@@ -602,58 +473,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  candidate: {
-    flexDirection: 'row',
-    gap: 12,
-    padding: 14,
-  },
-  candidateTile: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  candidateTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
-  },
-  candidateBody: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  candidateActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 10,
-  },
-  textButton: {
-    height: 36,
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  textButtonLabel: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-  },
-  askHead: {
-    minHeight: 28,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '700',
-  },
-  askList: {
-    gap: 8,
-  },
   askRow: {
     minHeight: 48,
     flexDirection: 'row',
@@ -670,23 +489,22 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '500',
   },
-  reviewRow: {
-    minHeight: 60,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  reviewTitle: {
-    fontSize: 15,
+  askLabelText: {
+    fontSize: 14,
     lineHeight: 20,
     fontWeight: '500',
   },
-  reviewTrailing: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
+  reviews: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  reviewChip: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderRadius: 22,
   },
 });

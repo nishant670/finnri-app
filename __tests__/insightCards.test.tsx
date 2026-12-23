@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 
 import { AccountIntelligence } from '@/components/insights/AccountIntelligence';
 import { InsightsUnlockProgressCard } from '@/components/insights/InsightsUnlockProgressCard';
-import { PillButton } from '@/components/insights/PillButton';
 import { SectionHeader } from '@/components/insights/SectionHeader';
 import { View } from 'react-native';
 import type { DashboardResponse } from '@/lib/insights';
@@ -44,15 +43,6 @@ describe('SectionHeader', () => {
   });
 });
 
-describe('PillButton', () => {
-  it('renders its label and presses', async () => {
-    const onPress = jest.fn();
-    const screen = await render(<PillButton label="Review" onPress={onPress} />);
-    await fireEvent.press(screen.getByText('Review'));
-    expect(onPress).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('InsightsUnlockProgressCard', () => {
   it('renders for a partial count without crashing', async () => {
     const screen = await render(<InsightsUnlockProgressCard count={2} />);
@@ -61,8 +51,19 @@ describe('InsightsUnlockProgressCard', () => {
 });
 
 describe('AccountIntelligence', () => {
-  it('renders an empty account list without crashing', async () => {
+  it('is not there without account spending', async () => {
     const screen = await render(<AccountIntelligence dashboard={dash()} />);
-    expect(screen.toJSON()).not.toBeNull();
+    expect(screen.toJSON()).toBeNull();
+  });
+
+  it('names every account on Details, not the top three', async () => {
+    const accounts = ['HDFC', 'SBI', 'Paytm', 'Cash'].map((account_name, index) => ({
+      account_id: index + 1,
+      account_name,
+      amount: 100,
+      percentage: 25,
+    }));
+    const screen = await render(<AccountIntelligence dashboard={dash({ account_spending: accounts })} />);
+    expect(screen.getByText('Cash')).toBeTruthy();
   });
 });

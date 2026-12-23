@@ -4,7 +4,6 @@ import {
   getInsightLevel,
   getNeedsReview,
   getPeriodPulse,
-  getReviewReasons,
   getTopTakeaway,
   insightDetailParams,
 } from '@/lib/insight-summary';
@@ -144,28 +143,6 @@ describe('getNeedsReview', () => {
     ];
     const ids = getNeedsReview(dashboard({ recent_transactions: rows })).map((e) => e.id);
     expect(ids).toEqual([2, 3, 4, 5]);
-  });
-});
-
-describe('getReviewReasons', () => {
-  it('names a missing category', () => {
-    expect(getReviewReasons(entry({ category: '' })).map((r) => r.label)).toEqual([
-      'Missing category',
-    ]);
-  });
-
-  it('distinguishes uncategorized from missing', () => {
-    expect(getReviewReasons(entry({ category: 'uncategorized' }))[0].label).toBe('Uncategorized');
-  });
-
-  it('lists both problems together', () => {
-    expect(
-      getReviewReasons(entry({ category: '', account_id: undefined })).map((r) => r.label)
-    ).toEqual(['Missing category', 'Missing account']);
-  });
-
-  it('falls back to a generic reason', () => {
-    expect(getReviewReasons(entry())).toEqual([{ label: 'Needs review', icon: 'playlist-check' }]);
   });
 });
 

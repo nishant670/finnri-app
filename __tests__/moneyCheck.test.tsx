@@ -167,9 +167,9 @@ describe('money check screens', () => {
     }) as unknown as typeof fetch;
   });
 
-  it('the Insights card leads with last month and opens the check', async () => {
-    const screen = await render(<MoneyCheckCard />);
-    await waitFor(() => expect(screen.getByText('2 things to look at')).toBeTruthy());
+  it('the Insights card (an empty period) leads with last month and opens the check', async () => {
+    const screen = await render(<MoneyCheckCard check={readMoneyCheck(payload)} />);
+    expect(screen.getByText('2 things to look at')).toBeTruthy();
     fireEvent.press(screen.getByText('2 things to look at'));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/money-check',

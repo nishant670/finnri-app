@@ -50,6 +50,10 @@ type CategoryDonutProps = {
   /** The window every `change` on these categories is measured against. */
   period?: DashboardPeriod;
   onSelectCategory: (category: string) => void;
+  /** Name only this many in the legend. The ring still draws them all. */
+  legendLimit?: number;
+  /** Where the rest are named: what tapping `Other` opens while its row is not listed. */
+  onMore?: () => void;
 };
 
 export function CategoryDonut({
@@ -57,6 +61,8 @@ export function CategoryDonut({
   totalSpent,
   period,
   onSelectCategory,
+  legendLimit,
+  onMore,
 }: CategoryDonutProps) {
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
@@ -70,11 +76,19 @@ export function CategoryDonut({
 
   if (slices.length === 0) return null;
 
+  // Never cut to leave out just one: its row costs what the gap would.
+  const isCut = legendLimit !== undefined && slices.length > legendLimit + 1;
+  const legend = isCut ? slices.slice(0, legendLimit) : slices;
+
   const centre = SIZE / 2;
   const outer = centre - SELECTED_GROWTH;
   const inner = outer - RING_WIDTH;
 
   const handleSlice = (slice: DonutSlice) => {
+    if (!slice.category && !legend.includes(slice) && onMore) {
+      onMore();
+      return;
+    }
     if (!slice.category) {
       setOtherExpanded((expanded) => !expanded);
       setHighlighted((current) => (current === slice.label ? null : slice.label));
@@ -115,7 +129,7 @@ export function CategoryDonut({
       </View>
 
       <View className="mt-5 gap-1">
-        {slices.map((slice) => (
+        {legend.map((slice) => (
           <LegendRow
             key={slice.label}
             slice={slice}
