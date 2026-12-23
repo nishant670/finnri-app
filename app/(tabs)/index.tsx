@@ -49,7 +49,9 @@ import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
 import { useOnAppUnlocked } from '@/hooks/use-relock-gate';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { useWidgetHandoff } from '@/hooks/use-widget-handoff';
+import { useBudgetAlert } from '@/hooks/use-budget-alert';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
+import { noteSessionQuestion } from '@/lib/session-popups';
 import type { PlansSheetReason } from '@/lib/plans-prompt';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Screen } from '@/components/ui/theme-primitives';
@@ -57,10 +59,8 @@ import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import {
-  budgetAlertDialog,
   isBillingActionURL,
   fetchNotifications,
-  fetchNewUnreadBudgetNotification,
   fetchUnreadBudgetNotificationIds,
   fetchUnreadNotificationCount,
   markNotificationRead,
@@ -390,6 +390,8 @@ export default function HomeScreen() {
   const [saveConfirmation, setSaveConfirmation] = useState<string | null>(null);
   /** Entries the save toast's Undo deletes (P115); empty when it has no Undo. */
   const [saveUndoIds, setSaveUndoIds] = useState<number[]>([]);
+  /** The Saved toast's words while they carry a budget line: that toast gets View. */
+  const [budgetToast, setBudgetToast] = useState<string | null>(null);
   /** Home's bill scan, for the focus effect above it to call. */
   const scanReceiptRef = useRef<((uri: string) => Promise<void>) | null>(null);
   const [aiReview, setAiReview] = useState<AiReviewMetadata | null>(null);
@@ -436,16 +438,10 @@ export default function HomeScreen() {
   // runs after a delay, against whatever is on screen by then.
   const screenBusyRef = useRef(false);
   screenBusyRef.current = isEditOpen || isPromptModalOpen || creditAction !== null;
-  // A budget alert after a save already interrupted once; a second prompt
-  // straight after it would be the spam this pop-up is built to avoid.
-  const promptQuietUntilRef = useRef(0);
   const plansPrompt = usePlansPrompt({
     token,
     isGuest: !!user?.is_guest,
-    isBusy: useCallback(
-      () => screenBusyRef.current || Date.now() < promptQuietUntilRef.current,
-      []
-    ),
+    isBusy: useCallback(() => screenBusyRef.current, []),
   });
   const considerPlansPrompt = plansPrompt.considerAfterSave;
   const offerPlansForBlockedAI = plansPrompt.offerForBlockedAI;
@@ -849,30 +845,20 @@ export default function HomeScreen() {
     };
   }, [checkForGift, token]);
 
-  const showNewBudgetAlert = useCallback(
-    async (previousBudgetNotificationIds: Set<number>) => {
-      if (!token) return;
-      try {
-        const notification = await fetchNewUnreadBudgetNotification(
-          token,
-          previousBudgetNotificationIds
-        );
-        if (!notification) return;
-        promptQuietUntilRef.current = Date.now() + 60_000;
-        if (
-          await dialog.confirm({
-            ...budgetAlertDialog(notification),
-          })
-        ) {
-          router.push('/budgets');
-        }
-        await fetchNotificationCount();
-      } catch {
-        // Budget alerts are also available in Notifications if the inline alert cannot load.
-      }
-    },
-    [dialog, fetchNotificationCount, router, token]
+  // Close to a budget: the Saved toast says so, with View. Past it, the red stop.
+  const offerBudgetAlert = useBudgetAlert(
+    token,
+    useCallback((line: string) => {
+      const message = `Saved · ${line}`;
+      setSaveUndoIds([]);
+      setBudgetToast(message);
+      setSaveConfirmation(message);
+    }, [])
   );
+  const openBudgetsFromToast = useCallback(() => {
+    setSaveConfirmation(null);
+    router.push('/budgets');
+  }, [router]);
 
   /**
    * Whether any budget exists, for "Get started" (P5). Null until known; a
@@ -1217,7 +1203,11 @@ export default function HomeScreen() {
         easing: TOAST_IN_EASING,
         useNativeDriver: true,
       }),
-      RNAnimated.delay(saveUndoIds.length > 0 ? SAVE_TOAST_UNDO_DWELL_MS : SAVE_TOAST_DWELL_MS),
+      RNAnimated.delay(
+        saveUndoIds.length > 0 || saveConfirmation === budgetToast
+          ? SAVE_TOAST_UNDO_DWELL_MS
+          : SAVE_TOAST_DWELL_MS
+      ),
       RNAnimated.timing(saveConfirmationAnim, {
         toValue: 0,
         duration: motion.exitDuration('base'),
@@ -1419,7 +1409,9 @@ export default function HomeScreen() {
    */
   const offerReceiptBalance = useCallback(
     async (accountId: number, balance: number, question: AppConfirmOptions) => {
-      if (!token || !(await dialog.confirm(question))) return;
+      if (!token) return;
+      noteSessionQuestion();
+      if (!(await dialog.confirm(question))) return;
       try {
         const updated = await setAccountBalance(token, accountId, balance);
         setAccounts((current) =>
@@ -1537,12 +1529,16 @@ export default function HomeScreen() {
         if (balanceQuestion && resolvedAccount && printedBalance != null) {
           void offerReceiptBalance(resolvedAccount.id, printedBalance, balanceQuestion);
         }
-        // The moment Finnri just did something useful is the one moment a
-        // plans prompt reads as help rather than a toll — see usePlansPrompt.
-        considerPlansPrompt(loggedEntries + (convertedToEMI ? 0 : 1));
-        if (formData.type === 'Expense' && !convertedToEMI) {
-          void showNewBudgetAlert(budgetNotificationIds);
-        }
+        void (async () => {
+          if (formData.type === 'Expense' && !convertedToEMI) {
+            await offerBudgetAlert(budgetNotificationIds);
+            void fetchNotificationCount();
+          }
+          // The moment Finnri AI just did something useful is the one moment a
+          // plans prompt reads as help rather than a toll — see usePlansPrompt.
+          // After the budget check, so a stop there is known about.
+          if (modalMode === 'audio') considerPlansPrompt();
+        })();
         void fetchSplitOptions();
         // The connection is good: send anything still waiting.
         void flushOfflineQueue();
@@ -1568,14 +1564,14 @@ export default function HomeScreen() {
       ensureAccountForEntry,
       fetchSplitOptions,
       flushOfflineQueue,
-      loggedEntries,
       modalMode,
       offerReceiptBalance,
       noteOfflineSaveKept,
       recordRefund,
       refundReceived,
       router,
-      showNewBudgetAlert,
+      offerBudgetAlert,
+      fetchNotificationCount,
       token,
       user?.uuid,
     ]
@@ -2350,6 +2346,7 @@ export default function HomeScreen() {
             <HomeHeader
               welcome={isBrandNewHome}
               unreadCount={unreadNotifications}
+              hasNews={whatsNew.notesWaiting}
               onNotificationsPress={() => router.push('/notifications')}
               onAskPress={() => router.push('/ask' as never)}
             />
@@ -2406,8 +2403,11 @@ export default function HomeScreen() {
           // ₹1,240"); stealth mode hides them like every other figure here.
           message={maskAmountsInText(saveConfirmation, isStealthMode)}
           anim={saveConfirmationAnim}
-          actionLabel={saveUndoIds.length > 0 ? 'Undo' : undefined}
-          onAction={saveUndoIds.length > 0 ? () => void undoDaySave() : undefined}
+          {...(saveUndoIds.length > 0
+            ? { actionLabel: 'Undo', onAction: () => void undoDaySave() }
+            : saveConfirmation === budgetToast
+              ? { actionLabel: 'View', onAction: openBudgetsFromToast }
+              : null)}
         />
       )}
 

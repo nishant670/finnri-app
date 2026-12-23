@@ -1,25 +1,26 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { BillingStatus } from './billing';
+import type { AIUsageList, BillingStatus } from './billing';
 
 /**
  * When Home may show the plans pop-up.
  *
  * The pop-up sells, so its timing decides whether it reads as help or as
- * nagging. The rules:
+ * nagging. The owner's gentler rules (17 Dec 2026, timing widened 23 Dec):
  *
  * - Never to guests: they cannot buy (checkout needs an account), and the
  *   credit card on Home already asks them to sign in.
- * - Only right after the user got something from Finnri — a saved entry —
- *   never on opening the app, which is when a pop-up feels like a toll.
- * - For a reason: credits are nearly gone, or the user has no plan.
- *   A paying user with plenty of credits never sees it.
- * - At most once a session, and after each dismissal it waits longer:
- *   3 days, then 6, 12, capped at 3 weeks. Low credits halve the wait,
- *   because then the pop-up is answering a real problem.
+ * - Only right after an entry made with AI (voice, typed, a bill scan) was
+ *   saved. Someone who logs by hand has no use for a pass.
+ * - Only when credits are relevant: nearly gone; or, once they have used AI on
+ *   three different days, half gone or about to end with the free month.
+ * - Never in the first three days, and never in a session where anything else
+ *   has already interrupted (`lib/session-popups`).
+ * - At most once a session, and after each dismissal it waits longer: 3 days,
+ *   then 6, 12, capped at 3 weeks.
  */
 
-export type PlansPromptReason = 'low_credits' | 'no_plan';
+export type PlansPromptReason = 'low_credits' | 'free_ending' | 'half_used';
 
 /**
  * Why the sheet is open when the user ran into a wall — an AI request refused
@@ -38,54 +39,100 @@ export type PlansPromptMemory = {
 /** Under this many credits, the next voice capture or two may not go through. */
 export const LOW_CREDITS = 25;
 
-const MIN_ENTRIES_FOR_NO_PLAN_OFFER = 3;
+/** AI used on this many different days is a habit a pass would serve. */
+const MIN_AI_DAYS = 3;
 
 const DAY = 24 * 60 * 60 * 1000;
+const SETTLING_IN = 3 * DAY;
+const FREE_ENDING_WITHIN = 7 * DAY;
 const BASE_COOLDOWN = 3 * DAY;
 const MAX_COOLDOWN = 21 * DAY;
 
 const hasPaidPlan = (status: BillingStatus) =>
   status.subscription_status === 'active' || status.subscription_status === 'cancelled';
 
-export const plansPromptReason = (status: BillingStatus): PlansPromptReason | null => {
-  const credits = status.credits;
-  const low =
-    credits.total_credits_remaining < LOW_CREDITS ||
-    (credits.daily_limit > 0 && credits.daily_credits_remaining <= 0);
-  if (low) return 'low_credits';
-  if (!hasPaidPlan(status)) return 'no_plan';
-  return null;
+/** The free month every account starts with. The server lists it only while it runs. */
+const freeGrant = (status: BillingStatus) =>
+  (status.credits.grants ?? []).find((grant) => grant.source === 'free_trial') ?? null;
+
+/**
+ * The free credits are granted at sign-up, so a grant under three days old is
+ * a new account. No running grant means the first month is over.
+ */
+const isSettlingIn = (status: BillingStatus, now: number) => {
+  const since = Date.parse(freeGrant(status)?.valid_from ?? '');
+  return Number.isFinite(since) && now - since < SETTLING_IN;
 };
 
-export const plansPromptCooldown = (dismissals: number, reason: PlansPromptReason) => {
-  const cooldown = Math.min(MAX_COOLDOWN, BASE_COOLDOWN * 2 ** Math.max(0, dismissals));
-  return reason === 'low_credits' ? cooldown / 2 : cooldown;
+export const plansPromptReason = (
+  status: BillingStatus,
+  now = Date.now()
+): PlansPromptReason | null => {
+  const left = status.credits.total_credits_remaining;
+  if (left < LOW_CREDITS) return 'low_credits';
+  // A pass with credits on it needs nothing sold on top.
+  if (hasPaidPlan(status)) return null;
+  const freeEnds = Date.parse(freeGrant(status)?.expires_at ?? '');
+  if (Number.isFinite(freeEnds) && freeEnds > now && freeEnds - now <= FREE_ENDING_WITHIN) {
+    return 'free_ending';
+  }
+  const granted = (status.credits.grants ?? []).reduce((sum, grant) => sum + grant.credits_granted, 0);
+  return granted > 0 && left < granted / 2 ? 'half_used' : null;
 };
+
+/** What the person has done with AI lately, from their usage history. */
+export type AIUse = {
+  /** Different days AI was used on, as far back as the page read goes. */
+  days: number;
+  /** Credits spent in the last seven days; null when the page didn't reach back that far. */
+  creditsThisWeek: number | null;
+};
+
+export const summarizeAIUse = (usage: AIUsageList, now = Date.now()): AIUse => {
+  const weekAgo = now - 7 * DAY;
+  // A read that failed was refunded: no credits, and nothing they got from AI.
+  const paid = usage.events.filter((event) => event.final_credits > 0);
+  const oldest = usage.events[usage.events.length - 1];
+  const reachesBack =
+    usage.events.length >= usage.total || (oldest && Date.parse(oldest.started_at) < weekAgo);
+  return {
+    days: new Set(paid.map((event) => new Date(event.started_at).toDateString())).size,
+    creditsThisWeek: reachesBack
+      ? paid
+          .filter((event) => Date.parse(event.started_at) >= weekAgo)
+          .reduce((sum, event) => sum + event.final_credits, 0)
+      : null,
+  };
+};
+
+/** How long to leave it after a showing that was dismissed this many times in all. */
+export const plansPromptCooldown = (dismissals: number) =>
+  Math.min(MAX_COOLDOWN, BASE_COOLDOWN * 2 ** Math.max(0, dismissals - 1));
+
+export const isPlansPromptCoolingDown = (memory: PlansPromptMemory, now: number) =>
+  memory.lastShownAt != null && now - memory.lastShownAt < plansPromptCooldown(memory.dismissals);
 
 export const shouldShowPlansPrompt = ({
   status,
   isGuest,
-  shownThisSession,
-  entriesSaved,
+  interrupted,
+  use,
   memory,
   now,
 }: {
   status: BillingStatus | null;
   isGuest: boolean;
-  shownThisSession: boolean;
-  entriesSaved: number;
+  /** Something has already popped up this session. */
+  interrupted: boolean;
+  /** Null when the history could not be read: only nearly-gone credits speak for themselves. */
+  use: AIUse | null;
   memory: PlansPromptMemory;
   now: number;
 }): PlansPromptReason | null => {
-  if (!status || isGuest || shownThisSession) return null;
-  const reason = plansPromptReason(status);
-  if (!reason || (reason === 'no_plan' && entriesSaved < MIN_ENTRIES_FOR_NO_PLAN_OFFER)) return null;
-  if (
-    memory.lastShownAt != null &&
-    now - memory.lastShownAt < plansPromptCooldown(memory.dismissals, reason)
-  ) {
-    return null;
-  }
+  if (!status || isGuest || interrupted) return null;
+  if (isSettlingIn(status, now) || isPlansPromptCoolingDown(memory, now)) return null;
+  const reason = plansPromptReason(status, now);
+  if (!reason || (reason !== 'low_credits' && (use?.days ?? 0) < MIN_AI_DAYS)) return null;
   return reason;
 };
 

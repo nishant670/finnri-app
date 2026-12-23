@@ -10,6 +10,7 @@ import { API_BASE_URL } from './transactions';
 import {
   findBundledRelease,
   releaseFingerprint,
+  unseenBundledReleases,
   type SeenNotes,
   type WhatsNewItem,
   type WhatsNewKind,
@@ -239,6 +240,7 @@ export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 const DISMISSED_KEY = 'finnri_update_card_dismissed';
 const SEEN_NOTES_KEY = 'finnri_whats_new_seen_build';
+const NOTES_DOT_KEY = 'finnri_whats_new_dot_seen_build';
 
 const readDismissed = async () => {
   try {
@@ -267,13 +269,47 @@ export const readSeenNotes = async (): Promise<SeenNotes | null> => {
   }
 };
 
+/** This build's notes, words included, as stored. */
+const notesKey = (build: number) => {
+  const own = findBundledRelease(build);
+  return own ? `${build}:${releaseFingerprint(own)}` : String(build);
+};
+
 /** Records this build's notes, words included, as seen. */
 export const markNotesSeen = async (build: number) => {
-  const own = findBundledRelease(build);
   try {
-    await AsyncStorage.setItem(SEEN_NOTES_KEY, own ? `${build}:${releaseFingerprint(own)}` : String(build));
+    await AsyncStorage.setItem(SEEN_NOTES_KEY, notesKey(build));
   } catch {
     // Shown once more next launch: the safe way to fail.
+  }
+};
+
+/**
+ * Bundled notes the person hasn't opened, newest first. A phone with nothing
+ * stored has had the app since before notes existed — `AppUpdateWatcher`
+ * already marked fresh installs — so it counts as having seen nothing.
+ */
+export const readUnseenNotes = async (build: number): Promise<WhatsNewRelease[]> =>
+  unseenBundledReleases((await readSeenNotes()) ?? { build: 0, fingerprint: null }, build);
+
+/**
+ * The bell's dot goes out on the first look behind the bell; the row there
+ * stays until it is opened or closed. Two marks, so a dot never nags someone
+ * who has seen the row and passed over it.
+ */
+export const isNotesDotSeen = async (build: number): Promise<boolean> => {
+  try {
+    return (await AsyncStorage.getItem(NOTES_DOT_KEY)) === notesKey(build);
+  } catch {
+    return false;
+  }
+};
+
+export const markNotesDotSeen = async (build: number) => {
+  try {
+    await AsyncStorage.setItem(NOTES_DOT_KEY, notesKey(build));
+  } catch {
+    // The dot shows once more: harmless.
   }
 };
 

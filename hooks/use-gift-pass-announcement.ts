@@ -7,6 +7,7 @@ import {
   markAllNotificationsRead,
   type AppNotification,
 } from '@/lib/notifications';
+import { claimSessionPopup } from '@/lib/session-popups';
 
 type Options = {
   token: string | null | undefined;
@@ -44,7 +45,9 @@ export function useGiftPassAnnouncement({ token, enabled, canInterrupt, onAnnoun
         shownIdsRef.current.has(next.id) ||
         showingRef.current ||
         isAppRelocked() ||
-        !canInterrupt()
+        !canInterrupt() ||
+        // Last, so a gift that could not show has not used up the session.
+        !claimSessionPopup('gift')
       )
         return;
       shownIdsRef.current.add(next.id);

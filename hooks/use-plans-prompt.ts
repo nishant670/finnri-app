@@ -3,30 +3,38 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   describeAccess,
+  fetchAIUsage,
   fetchBillingPlans,
   fetchBillingStatus,
   type BillingPlan,
   type BillingStatus,
 } from '@/lib/billing';
 import {
+  plansPromptReason,
   readPlansPromptMemory,
   recordPlansPrompt,
+  isPlansPromptCoolingDown,
   shouldShowPlansPrompt,
+  summarizeAIUse,
+  type AIUse,
   type BlockedAIReason,
   type PlansPromptReason,
   type PlansSheetReason,
 } from '@/lib/plans-prompt';
 import { track } from '@/lib/analytics';
 import { CHECKOUT_LINK_ENABLED, IN_APP_PURCHASE_ENABLED } from '@/lib/purchase-policy';
+import { claimSessionPopup, hasSessionInterruption } from '@/lib/session-popups';
 
 /** Long enough for the save confirmation to land before anything new appears. */
 const SETTLE_MS = 1500;
+/** The most one page of AI usage holds: well over a week of free credits. */
+const USAGE_PAGE = 100;
 
 /**
  * Home's plans pop-up: when to open it, what it shows, where a choice goes.
  *
- * Home calls `considerAfterSave()` when an entry has just been saved — the
- * moment the user got something from Finnri. The hook waits for the screen to
+ * Home calls `considerAfterSave()` when an entry AI drafted has just been
+ * saved — the moment the user got something from Finnri AI. The hook waits for the screen to
  * settle, asks `shouldShowPlansPrompt` with fresh billing status, and opens the
  * sheet only if nothing else is on screen (`isBusy`). Choosing a plan opens the
  * Plans screen with that plan's checkout already starting.
@@ -43,7 +51,8 @@ export function usePlansPrompt({
 }) {
   const router = useRouter();
   const [visible, setVisible] = useState(false);
-  const [reason, setReason] = useState<PlansSheetReason>('no_plan');
+  const [reason, setReason] = useState<PlansSheetReason>('low_credits');
+  const [use, setUse] = useState<AIUse | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const shownThisSession = useRef(false);
@@ -62,34 +71,39 @@ export function usePlansPrompt({
     []
   );
 
-  const considerAfterSave = useCallback((entriesSaved: number) => {
+  const considerAfterSave = useCallback(() => {
     // No way to buy from this build, nothing to offer.
-    if (!token || isGuest || shownThisSession.current) return;
+    if (!token || isGuest || shownThisSession.current || hasSessionInterruption()) return;
     if (!CHECKOUT_LINK_ENABLED && !IN_APP_PURCHASE_ENABLED) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       void (async () => {
         try {
-          const [freshStatus, memory] = await Promise.all([
-            fetchBillingStatus(token),
-            readPlansPromptMemory(),
-          ]);
+          const memory = await readPlansPromptMemory();
+          // Most saves end here, before anything is asked of the server.
+          if (isPlansPromptCoolingDown(memory, Date.now())) return;
+          const freshStatus = await fetchBillingStatus(token);
+          if (!plansPromptReason(freshStatus)) return;
+          const usage = await fetchAIUsage(token, 1, USAGE_PAGE).catch(() => null);
+          const recentUse = usage ? summarizeAIUse(usage) : null;
           const decided = shouldShowPlansPrompt({
             status: freshStatus,
             isGuest,
-            shownThisSession: shownThisSession.current,
-            entriesSaved,
+            interrupted: shownThisSession.current || hasSessionInterruption(),
+            use: recentUse,
             memory,
             now: Date.now(),
           });
           if (!decided || isBusy()) return;
           const planList = await fetchBillingPlans();
           if (!planList.some((plan) => plan.checkout_enabled && (plan.price_minor ?? 0) > 0)) return;
-          if (isBusy()) return;
+          if (isBusy() || shownThisSession.current || hasSessionInterruption()) return;
+          if (!claimSessionPopup('plans')) return;
           shownThisSession.current = true;
           source.current = 'after_save';
           setStatus(freshStatus);
           setPlans(planList);
+          setUse(recentUse);
           setReason(decided);
           setVisible(true);
           track('paywall_shown', decided);
@@ -133,6 +147,7 @@ export function usePlansPrompt({
         source.current = 'blocked';
         setStatus(freshStatus);
         setPlans(planList);
+        setUse(null);
         setReason(blocked);
         setVisible(true);
         track('paywall_shown', blocked);
@@ -161,6 +176,6 @@ export function usePlansPrompt({
   return {
     considerAfterSave,
     offerForBlockedAI,
-    sheet: { visible, plans, status, reason, onChoose: choose, onClose: dismiss },
+    sheet: { visible, plans, status, reason, use, onChoose: choose, onClose: dismiss },
   };
 }

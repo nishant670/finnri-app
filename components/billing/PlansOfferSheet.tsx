@@ -15,7 +15,7 @@ import {
   type BillingStatus,
 } from '@/lib/billing';
 import { haptics } from '@/lib/haptics';
-import type { PlansSheetReason } from '@/lib/plans-prompt';
+import type { AIUse, PlansSheetReason } from '@/lib/plans-prompt';
 
 const ACCENTS: Record<string, string> = {
   weekly: '#FF8865',
@@ -62,9 +62,13 @@ const HEADLINES: Record<PlansSheetReason, { title: string; body: string }> = {
     title: 'Running low on AI credits',
     body: 'Top up so your next voice or text capture goes straight through.',
   },
-  no_plan: {
-    title: 'Let Finnri AI do the typing',
-    body: 'Speak or type an expense once — Finnri files the amount, category and account.',
+  half_used: {
+    title: 'Half your free AI credits are used',
+    body: 'A pass keeps voice, typing and bill scans going. Adding by hand stays free.',
+  },
+  free_ending: {
+    title: 'Your free AI credits end soon',
+    body: 'A pass keeps voice, typing and bill scans going. Adding by hand stays free.',
   },
 };
 
@@ -81,6 +85,7 @@ export function PlansOfferSheet({
   plans,
   status,
   reason,
+  use = null,
   onChoose,
   onClose,
 }: {
@@ -88,6 +93,8 @@ export function PlansOfferSheet({
   plans: BillingPlan[];
   status: BillingStatus | null;
   reason: PlansSheetReason;
+  /** What they used lately, when Home opened this by itself: a fact before a price. */
+  use?: AIUse | null;
   onChoose: (plan: BillingPlan) => void;
   onClose: () => void;
 }) {
@@ -201,6 +208,7 @@ export function PlansOfferSheet({
           {HEADLINES[reason].title}
         </ThemedText>
         <ThemedText style={{ marginTop: 4, color: muted }}>
+          {use?.creditsThisWeek ? `You’ve used ${count(use.creditsThisWeek)} AI credits this week. ` : ''}
           {HEADLINES[reason].body}
           {anyOffer ? ' Launch prices for a limited time.' : ''}
         </ThemedText>
@@ -351,10 +359,21 @@ export function PlansOfferSheet({
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          testID="plans-offer-not-now"
           onPress={onClose}
-          hitSlop={8}
-          style={{ alignItems: 'center', paddingVertical: 6 }}>
-          <ThemedText style={{ color: muted, fontWeight: '700' }}>Not now</ThemedText>
+          // As big as the button above it: no is as good an answer as yes.
+          style={{
+            minHeight: 54,
+            borderRadius: 20,
+            borderWidth: 1,
+            borderColor: colors.borderStrong,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}>
+          <ThemedText
+            style={{ color: colors.text, fontFamily: Fonts.title, fontSize: 16, fontWeight: '900' }}>
+            Not now
+          </ThemedText>
         </Pressable>
         <ThemedText style={{ color: `${colors.text}77`, fontSize: 11, textAlign: 'center' }}>
           One-time payment in your browser via Razorpay. Nothing renews automatically.

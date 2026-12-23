@@ -48,5 +48,10 @@ export type WhatsNewRelease = {
   /** `YYYY-MM`, shown as "November 2026". */
   month: string;
   headline: string;
+  /**
+   * Opens the after-update sheet by itself. For the few releases that change
+   * how the app looks or works; the rest put a dot on the bell and wait.
+   */
+  big?: boolean;
   items: WhatsNewItem[];
 };

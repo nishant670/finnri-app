@@ -18,6 +18,7 @@ import { RelockOverlay } from '@/components/security/RelockOverlay';
 import { AppUpdateWatcher } from '@/components/update/AppUpdateWatcher';
 import { FinnriSplashScreen } from '@/components/SplashScreen';
 import { TransactionDeleteProvider } from '@/components/transactions/TransactionDeleteProvider';
+import { AppToastHost } from '@/components/ui/AppToastHost';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
 import { DatePickerProvider } from '@/components/ui/DatePickerProvider';
 import { useAppMoodStore } from '@/hooks/use-app-mood-store';
@@ -459,6 +460,7 @@ export default function RootLayout() {
         />
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      <AppToastHost />
       <AppUpdateWatcher />
       <RelockOverlay />
       </TransactionDeleteProvider>

@@ -32,6 +32,7 @@ import { ReceiptViewer } from '@/components/transactions/ReceiptViewer';
 import { useTransactionDelete } from '@/components/transactions/TransactionDeleteProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { decodeFrame, useSharedElementTarget } from '@/hooks/use-shared-element';
+import { useBudgetAlert } from '@/hooks/use-budget-alert';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import {
   Account,
@@ -56,8 +57,6 @@ import {
 import { buildRepeatForm } from '@/lib/repeat-entry';
 import { isPdfAttachment, resolveAttachmentForDisplay } from '@/lib/uploads';
 import {
-  budgetAlertDialog,
-  fetchNewUnreadBudgetNotification,
   fetchUnreadBudgetNotificationIds,
 } from '@/lib/notifications';
 import {
@@ -550,21 +549,8 @@ export default function TransactionDetailsScreen() {
     setIsDeleteConfirmVisible(true);
   };
 
-  /** After a save that may have crossed a budget: offer to go and look. */
-  const offerBudgetAlert = async (budgetNotificationIds: Set<number>) => {
-    if (!token) return;
-    const notification = await fetchNewUnreadBudgetNotification(token, budgetNotificationIds).catch(
-      () => null
-    );
-    if (
-      notification &&
-      (await dialog.confirm({
-        ...budgetAlertDialog(notification),
-      }))
-    ) {
-      router.push('/budgets');
-    }
-  };
+  /** After a save that may have moved a budget: a stop when it is spent, a line when it is close. */
+  const offerBudgetAlert = useBudgetAlert(token);
 
   const closeDeleteConfirm = () => {
     setIsDeleteConfirmVisible(false);
