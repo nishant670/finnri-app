@@ -42,7 +42,22 @@ const SENSITIVE_KEYS = [
   'transcript',
 ];
 
+/**
+ * Takes what a person typed or logged out of free text: an error message or a
+ * web address can carry a search, an amount, a phone number or an invite token.
+ */
+export const scrubText = (text: string): string =>
+  text
+    // Everything after ? or # in an address: searches, filters, tokens.
+    .replace(/((?:https?:\/\/|\/)[^\s?#"']*)[?#][^\s"']*/g, '$1')
+    // A long path segment with a digit in it is a token or an id, not a route.
+    .replace(/\/(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{12,}/g, '/[id]')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*/g, '[contact]')
+    .replace(/(?:₹|\bRs\.?|\bINR)\s*[\d,]+(?:\.\d+)?/gi, '[amount]')
+    .replace(/\+?\d[\d ]{8,}\d/g, '[number]');
+
 const redactValues = (input: unknown): unknown => {
+  if (typeof input === 'string') return scrubText(input);
   if (Array.isArray(input)) return input.map(redactValues);
   if (input && typeof input === 'object') {
     return Object.fromEntries(
@@ -57,13 +72,35 @@ const redactValues = (input: unknown): unknown => {
   return input;
 };
 
+/**
+ * Being offline is normal on a phone and is not a bug to fix. Without this,
+ * one bad train ride would use up a day of the free plan's error allowance.
+ */
+const NOT_BUGS = [
+  'Network request failed',
+  'Network request timed out',
+  'Failed to fetch',
+  'Aborted',
+  'AbortError',
+];
+
+/**
+ * The free plan takes 5,000 errors a month across everyone. A screen that
+ * fails on every render must not spend it from one phone: after this many
+ * reports in one launch, the rest say nothing new.
+ */
+export const MAX_REPORTS_PER_LAUNCH = 10;
+
 export const initCrashReporting = () => {
   if (!isCrashReportingConfigured) return;
+
+  let reports = 0;
 
   Sentry.init({
     dsn,
     // The release channel is the only way to tell a store rollout's crashes
     // from an internal test build's.
+    // Set by `app.config.js`: "staging" for Finnri Preview, else "production".
     environment: __DEV__ ? 'development' : (Constants.expoConfig?.extra?.releaseEnv ?? 'production'),
     // Errors are cheap and rare; traces are neither, and nothing here needs
     // performance data yet.
@@ -73,13 +110,29 @@ export const initCrashReporting = () => {
     replaysOnErrorSampleRate: 0,
     // Do not attach the device's IP or any auto-detected identity.
     sendDefaultPii: false,
+    // A picture or a layout dump of a money screen is the user's data.
+    attachScreenshot: false,
+    attachViewHierarchy: false,
+    ignoreErrors: NOT_BUGS,
     beforeSend(event) {
+      if (reports >= MAX_REPORTS_PER_LAUNCH) return null;
+      reports += 1;
+      if (event.message) event.message = scrubText(event.message);
+      for (const exception of event.exception?.values ?? []) {
+        if (exception.value) exception.value = scrubText(exception.value);
+      }
+      // "Priya's phone".
+      delete event.server_name;
+      if (event.contexts?.device) delete event.contexts.device.name;
+      if (event.request?.url) event.request.url = scrubText(event.request.url);
+      if (event.request) delete event.request.query_string;
       if (event.request?.data) event.request.data = redactValues(event.request.data);
       if (event.extra) event.extra = redactValues(event.extra) as typeof event.extra;
       if (event.contexts) event.contexts = redactValues(event.contexts) as typeof event.contexts;
       return event;
     },
     beforeBreadcrumb(breadcrumb) {
+      if (breadcrumb.message) breadcrumb.message = scrubText(breadcrumb.message);
       if (breadcrumb.data) breadcrumb.data = redactValues(breadcrumb.data) as typeof breadcrumb.data;
       // A console breadcrumb in this app is as likely as not to be a
       // transaction being logged during development.

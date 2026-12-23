@@ -99,4 +99,51 @@ describe('crash reporting', () => {
     module.identifyCrashReportingUser(null);
     expect(mockSetUser).toHaveBeenLastCalledWith(null);
   });
+
+  const optionsWithDsn = () => {
+    const module = loadModule('https://key@o0.ingest.sentry.io/0');
+    module.initCrashReporting();
+    return { module, options: mockInit.mock.calls[0][0] };
+  };
+
+  it('takes searches, tokens, amounts and contacts out of messages and addresses', () => {
+    const { module, options } = optionsWithDsn();
+    const { scrubText } = module;
+    expect(scrubText('GET https://api.finnri.app/v1/entries?q=zomato&min=500 failed')).toBe(
+      'GET https://api.finnri.app/v1/entries failed'
+    );
+    expect(scrubText('/invite/split/aB3dE5fG7hJ9kL1m')).toBe('/invite/split/[id]');
+    expect(scrubText('/v1/first-week')).toBe('/v1/first-week');
+    expect(scrubText('saved ₹2,499.50 for priya@okhdfc to +91 98765 43210')).toBe(
+      'saved [amount] for [contact] to [number]'
+    );
+    // What a developer needs is left alone.
+    expect(scrubText("undefined is not a function (evaluating 'a.map') at line 1:23456")).toBe(
+      "undefined is not a function (evaluating 'a.map') at line 1:23456"
+    );
+
+    const event = options.beforeSend({
+      message: 'Rs 500 at /v1/entries?q=rent',
+      server_name: 'Priya phone',
+      contexts: { device: { name: 'Priya phone', model: 'CPH2585' } },
+      exception: { values: [{ type: 'Error', value: 'could not read ₹1,200' }] },
+    });
+    expect(JSON.stringify(event)).not.toMatch(/Priya|500|1,200|rent/);
+    expect(event.contexts.device.model).toBe('CPH2585');
+
+    const crumb = options.beforeBreadcrumb({
+      category: 'fetch',
+      data: { url: 'https://api.finnri.app/v1/entries?q=zomato', status_code: 500 },
+    });
+    expect(crumb.data).toEqual({ url: 'https://api.finnri.app/v1/entries', status_code: 500 });
+  });
+
+  it('cannot spend the monthly allowance from one phone', () => {
+    const { module, options } = optionsWithDsn();
+    const sent = Array.from({ length: 50 }, () => options.beforeSend({ message: 'boom' })).filter(Boolean);
+    expect(sent).toHaveLength(module.MAX_REPORTS_PER_LAUNCH);
+    expect(options.tracesSampleRate).toBe(0);
+    expect(options.ignoreErrors).toContain('Network request failed');
+    expect(options.attachScreenshot).toBe(false);
+  });
 });
