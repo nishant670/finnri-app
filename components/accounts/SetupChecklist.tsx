@@ -5,6 +5,7 @@ import { StyleSheet, TextInput, View, type StyleProp, type ViewStyle } from 'rea
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
 import { PressableView } from '@/components/ui/PressableView';
+import { useScrollReveal } from '@/components/ui/RevealScrollView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { Fonts, mixHex, withAlpha } from '@/constants/theme';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
@@ -37,6 +38,7 @@ export function SetupChecklist({
   style?: StyleProp<ViewStyle>;
 }) {
   const { colors } = useThemeTokens();
+  const reveal = useScrollReveal();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
@@ -48,6 +50,7 @@ export function SetupChecklist({
       onAdd(item);
       return;
     }
+    reveal?.expect(`setup-${item.key}`, { align: 'end' });
     setOpenKey(item.key);
     setValue('');
     setError(null);
@@ -92,7 +95,7 @@ export function SetupChecklist({
         </View>
       </View>
       {items.map((item, index) => (
-        <View key={item.key} style={styles.row}>
+        <View key={item.key} {...reveal?.target(`setup-${item.key}`)} style={styles.row}>
           {index > 0 ? <View style={[styles.rule, { backgroundColor: colors.border }]} /> : null}
           {item.complete ? (
             <View style={[styles.mark, { backgroundColor: withAlpha(colors.positive, 0.14) }]}>

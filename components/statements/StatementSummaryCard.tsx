@@ -3,6 +3,7 @@ import { cssInterop } from 'nativewind';
 import { Pressable, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { PressableView } from '@/components/ui/PressableView';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import type { CurrentStatementSummary } from '@/lib/accounts';
@@ -22,10 +23,16 @@ export function StatementSummaryCard({
   statement,
   onRecordPayment,
   onPress,
+  gap,
 }: {
   statement: CurrentStatementSummary;
   onRecordPayment: () => void;
   onPress: () => void;
+  /**
+   * What the bill and the entries disagree about, in a few words. The statement
+   * page, which `onPress` opens, explains it and has the way to fix it.
+   */
+  gap?: string | null;
 }) {
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
@@ -118,14 +125,12 @@ export function StatementSummaryCard({
         </View>
       )}
 
-      {/* Paying only the minimum clears the late fee but accrues interest on
-          the whole balance, and new spends lose their interest-free period.
-          It is the most expensive ordinary mistake a card user makes, so it
-          is worth the line. */}
+      {/* A date with a late fee behind it, so it stays on the page (owner, 23
+          Dec 2026). What paying only this costs is said where it is chosen,
+          in the payment sheet. */}
       {!settled && statement.minimum_due > 0 && statement.paid_amount < statement.minimum_due && (
-        <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
-          Minimum due {formatMoney(statement.minimum_due)}. Paying only the minimum means interest
-          on the full balance.
+        <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: theme.text }}>
+          Minimum due {formatMoney(statement.minimum_due)}
         </TText>
       )}
 
@@ -141,6 +146,25 @@ export function StatementSummaryCard({
           </TText>
         </Pressable>
       )}
+
+      {gap ? (
+        <PressableView
+          testID="statement-gap"
+          accessibilityRole="button"
+          accessibilityLabel={`${gap}. See why`}
+          onPress={onPress}
+          style={{ minHeight: 44, marginTop: 8, marginBottom: -8, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          pressedStyle={{ opacity: 0.7 }}>
+          <MaterialCommunityIcons name="information-outline" size={16} color={theme.warning} />
+          <ThemedText
+            tone="warning"
+            numberOfLines={1}
+            style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '600' }}>
+            {gap}
+          </ThemedText>
+          <MaterialCommunityIcons name="chevron-right" size={18} color={theme.warning} />
+        </PressableView>
+      ) : null}
     </Pressable>
   );
 }

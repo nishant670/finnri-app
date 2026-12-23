@@ -1,10 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountDetailSkeleton } from '@/components/accounts/AccountSkeletons';
+import { AccountDetailRow } from '@/components/accounts/AccountDetailRow';
+import { AccountSectionSheet } from '@/components/accounts/AccountSectionSheet';
 import { SetupChecklist } from '@/components/accounts/SetupChecklist';
 import { PaymentRulesSection } from '@/components/accounts/PaymentRulesSection';
 import { TransactionItem } from '@/components/home/TransactionItem';
@@ -17,7 +19,6 @@ import { CreditUsageBar } from '@/components/accounts/CreditUsageBar';
 import { AnnualFeeCard } from '@/components/accounts/AnnualFeeCard';
 import { EMIPlanFormSheet } from '@/components/statements/EMIPlanFormSheet';
 import { EMIPlansSection } from '@/components/statements/EMIPlansSection';
-import { ItemizationBanner } from '@/components/statements/ItemizationBanner';
 import { PaymentFormSheet } from '@/components/statements/PaymentFormSheet';
 import { StatementDayDriftDialog } from '@/components/statements/StatementDayDriftDialog';
 import { StatementFormSheet } from '@/components/statements/StatementFormSheet';
@@ -39,7 +40,9 @@ import {
   getAccountTypeLabel,
   accountSketchLines,
   accountVisuals,
+  annualFeeRowValue,
   artForAccount,
+  cardProductSetupItem,
   formatAccountIdentifier,
   getAccountSetupItems,
   getAccountHeadline,
@@ -50,7 +53,9 @@ import {
   getCreditUsage,
   getCurrentStatement,
   getLastActivityLabel,
+  reminderRowValue,
   setupInlineField,
+  usedFirstForValue,
   withSetupDetail,
   type AccountSetupItem,
 } from '@/lib/account-display';
@@ -92,10 +97,11 @@ import {
   fetchStatement,
   readStatementFile,
   recordStatementPayment,
+  reconciliationLine,
   saveCardStatement,
 } from '@/lib/statements';
 import { loadTransactions } from '@/lib/transactions';
-import { calendarDay } from '@/lib/statement-dates';
+import { listPaymentRules } from '@/lib/payment-rules';
 import { formatRelativeDay } from '@/lib/datetime';
 import {
   canMakeTransfer,
@@ -105,6 +111,7 @@ import {
   type Transfer,
 } from '@/lib/transfers';
 import { ListRow } from '@/components/ui/ListRow';
+import { RevealScrollView } from '@/components/ui/RevealScrollView';
 import { Transaction } from '@/types/transaction';
 
 /**
@@ -150,7 +157,7 @@ function BillCard({
           <View style={styles.flexText}>
             <ThemedText style={[styles.rowTitle, styles.strong, { color: colors.text }]}>Track your bill</ThemedText>
             <ThemedText tone="muted" style={styles.body}>
-              Add the total from your statement to see what is due and what you have paid.
+              See what is due and what you have paid.
             </ThemedText>
           </View>
         </View>
@@ -170,6 +177,19 @@ function BillCard({
     </View>
   );
 }
+
+/** The blocks behind the page's one-line rows, each in the same sheet. */
+type AccountSection =
+  | 'setup'
+  | 'statements'
+  | 'fee'
+  | 'emis'
+  | 'rules'
+  | 'categories'
+  | 'transfers';
+
+/** The most transfers the page asks for, so its count stops there. */
+const TRANSFERS_SHOWN = 10;
 
 /** A section's 15/700 title, with an action on the right. */
 function SectionTitle({ title, action }: { title: string; action?: ReactNode }) {
@@ -203,6 +223,9 @@ export default function AccountDetailsScreen() {
   const [transfers, setTransfers] = useState<Transfer[] | null>(null);
   /** P63: this month by category, beside last month; null until loaded or unavailable. */
   const [categories, setCategories] = useState<AccountCategories | null>(null);
+  /** What this account is used first for; null until loaded or unavailable. */
+  const [rulePhrases, setRulePhrases] = useState<string[] | null>(null);
+  const [section, setSection] = useState<AccountSection | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -254,6 +277,16 @@ export default function AccountDetailsScreen() {
     };
   }, [token]);
 
+  // The rules are edited in their own sheet, so they are read again as it closes.
+  const loadRulePhrases = useCallback(() => {
+    if (!token) return;
+    listPaymentRules(token)
+      .then((rules) =>
+        setRulePhrases(rules.filter((rule) => rule.account_id === accountId).map((rule) => rule.phrase))
+      )
+      .catch(() => setRulePhrases(null));
+  }, [accountId, token]);
+
   const loadDetails = useCallback(async () => {
     if (!token || !Number.isFinite(accountId) || accountId <= 0) {
       setIsLoading(false);
@@ -276,7 +309,8 @@ export default function AccountDetailsScreen() {
       setAccounts(accounts);
       setActivity(transactions.slice(0, 5));
       // A failure (or an API without transfers) costs the section, not the screen.
-      fetchTransfers(token, { accountId, limit: 10 })
+      loadRulePhrases();
+      fetchTransfers(token, { accountId, limit: TRANSFERS_SHOWN })
         .then(setTransfers)
         .catch(() => setTransfers(null));
       // P63: a failure costs the card, not the screen.
@@ -310,7 +344,7 @@ export default function AccountDetailsScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [accountId, token]);
+  }, [accountId, loadRulePhrases, token]);
 
   useFocusEffect(
     useCallback(() => {
@@ -377,7 +411,14 @@ export default function AccountDetailsScreen() {
   // balance falls with nothing here to explain it.
   const linkedMonthLine = describeLinkedMonth(account?.summary?.linked, waysToPay.map((way) => way.name));
   const setupItems = useMemo(() => (account ? getAccountSetupItems(account) : []), [account]);
-  const setupComplete = setupItems.every((item) => item.complete);
+  const setupList = canPickProduct ? [...setupItems, cardProductSetupItem] : setupItems;
+  const setupDone = setupList.filter((item) => item.complete).length;
+  const setupComplete = setupDone === setupList.length;
+  // Saving the last detail closes the list, for good: a card that later gains
+  // something to set up must not open it by itself.
+  useEffect(() => {
+    if (account && setupComplete) setSection((open) => (open === 'setup' ? null : open));
+  }, [account, setupComplete]);
   // Delete is refused while any transaction uses the account, so the sheet
   // says so up front instead of offering it and failing.
   const entriesUsingAccount = account?.summary?.entries_total ?? 0;
@@ -512,23 +553,33 @@ export default function AccountDetailsScreen() {
     }
   };
 
-  const openCycleTransactions = () => {
-    if (!account) return;
-    router.push({
-      pathname: '/transactions',
-      params: {
-        accountId: String(account.id),
-        // Through `calendarDay`: the filter takes YYYY-MM-DD and nothing else, so
-        // a boundary that arrived as a timestamp opened this screen onto
-        // "Transactions did not load" instead of the cycle it was meant to show.
-        ...(statement
-          ? {
-              start_date: calendarDay(statement.cycle_start),
-              end_date: calendarDay(statement.cycle_end),
-            }
-          : {}),
-      },
-    });
+  const openCurrentStatement = () => {
+    if (!currentStatement) return;
+    router.push({ pathname: '/statements/[id]', params: { id: String(currentStatement.id) } });
+  };
+
+  const openAddStatement = () => {
+    setSection(null);
+    setStatementError(null);
+    setIsStatementSheetVisible(true);
+  };
+
+  const openAddEMI = () => {
+    setSection(null);
+    setIsActionsSheetVisible(false);
+    setStatementError(null);
+    setIsEmiSheetVisible(true);
+  };
+
+  const closeSection = () => {
+    if (section === 'rules') loadRulePhrases();
+    setSection(null);
+  };
+
+  /** Leaves the sheet for another screen, so Back returns to the page. */
+  const leaveSection = (go: () => void) => {
+    setSection(null);
+    go();
   };
 
   /**
@@ -654,8 +705,107 @@ export default function AccountDetailsScreen() {
   // Nothing spent reads as a quiet ₹0 (board R5-AcctBank); the line under the
   // name already says there are no transactions yet.
   const isZeroHeadline = Boolean(headline?.placeholder) || (headline?.amount ?? 0) === 0;
-  const extraFigures = account.summary ? accountFigureRows(account) : [];
   const usedNoun = isCreditCard ? 'card' : 'account';
+  const monthFigures =
+    account.summary && (account.summary.entries_total > 0 || linkedMonthLine || account.summary.received_this_month > 0)
+      ? accountMonthFigures(account)
+      : [];
+  const activeEMIs = emiPlans.filter((plan) => plan.status === 'active');
+  const blockedPrincipal = cardLimit?.emi_blocked_principal ?? 0;
+  const annualFee = isCreditCard ? account.summary?.annual_fee : null;
+  const topCategory = categories?.categories.reduce<AccountCategories['categories'][number] | null>(
+    (top, item) => (!top || item.amount > top.amount ? item : top),
+    null
+  );
+  const owedBefore = isCreditCard && account.summary ? (account.balance ?? 0) : 0;
+
+  const detailRows: ComponentProps<typeof AccountDetailRow>[] = [];
+  if (isCreditCard && currentStatement) {
+    detailRows.push({
+      testID: 'account-row-statements',
+      icon: 'file-document-outline',
+      title: 'Statements',
+      value: 'See all or add one',
+      onPress: () => setSection('statements'),
+    });
+  }
+  // Without a due date there is nothing to remind about, and setting up
+  // already asks for one.
+  if (isCreditCard && reminderLabel && account.due_day) {
+    detailRows.push({
+      testID: 'account-row-reminder',
+      icon: account.reminder_enabled === false ? 'bell-off-outline' : 'bell-ring-outline',
+      title: 'Reminder',
+      value: reminderRowValue(reminderLabel),
+      onPress: () => handleEdit('details'),
+    });
+  }
+  if (annualFee) {
+    detailRows.push({
+      testID: 'account-row-fee',
+      icon: 'calendar-refresh-outline',
+      title: 'Annual fee',
+      value: annualFeeRowValue(annualFee),
+      onPress: () => setSection('fee'),
+    });
+  }
+  if (activeEMIs.length > 0) {
+    detailRows.push({
+      testID: 'account-row-emis',
+      icon: 'calendar-month-outline',
+      title: 'EMIs',
+      value: [
+        `${activeEMIs.length} active`,
+        blockedPrincipal > 0 ? `${formatMoney(blockedPrincipal)} held` : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      onPress: () => setSection('emis'),
+    });
+  }
+  detailRows.push({
+    testID: 'account-row-rules',
+    icon: 'credit-card-check-outline',
+    title: 'Used first for',
+    ...(rulePhrases ? { value: usedFirstForValue(rulePhrases) } : {}),
+    onPress: () => setSection('rules'),
+  });
+  if (topCategory) {
+    detailRows.push({
+      testID: 'account-row-categories',
+      icon: 'chart-donut',
+      title: 'Where it went',
+      value: `${topCategory.category} ${formatMoney(topCategory.amount)}`,
+      onPress: () => setSection('categories'),
+    });
+  }
+  // Money moved to or from your other accounts (audit A3). Kept apart from the
+  // activity below so it never reads as spending.
+  if (transfers && transfers.length > 0) {
+    detailRows.push({
+      testID: 'account-row-transfers',
+      icon: 'swap-horizontal',
+      title: 'Transfers',
+      value: transfers.length >= TRANSFERS_SHOWN ? `${TRANSFERS_SHOWN}+` : String(transfers.length),
+      onPress: () => setSection('transfers'),
+    });
+  } else if (transfers && canTransferFromHere) {
+    detailRows.push({
+      testID: 'account-transfer',
+      icon: 'swap-horizontal',
+      title: 'Move money',
+      value: 'To another account',
+      onPress: startTransfer,
+    });
+  }
+  if (owedBefore !== 0) {
+    detailRows.push({
+      testID: 'account-row-owed-before',
+      icon: 'history',
+      title: 'Owed before tracking',
+      value: formatMoney(owedBefore),
+    });
+  }
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]} edges={['top', 'left', 'right', 'bottom']}>
@@ -667,7 +817,7 @@ export default function AccountDetailsScreen() {
         onRightPress={openSettings}
       />
 
-      <ScrollView
+      <RevealScrollView
         // A setup row's Save must save on the first tap, keyboard up (P62).
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
@@ -707,18 +857,6 @@ export default function AccountDetailsScreen() {
               />
             </View>
           )}
-          {canPickProduct ? (
-            <PressableView
-              testID="account-pick-product"
-              accessibilityRole="button"
-              onPress={() => handleEdit()}
-              style={[styles.pickProduct, { borderColor: theme.border, backgroundColor: theme.card }]}
-              pressedStyle={styles.pressedRow}>
-              <MaterialCommunityIcons name="card-search-outline" size={16} color={theme.text} />
-              <ThemedText style={[styles.pickProductLabel, { color: theme.text }]}>Which card is this?</ThemedText>
-              <MaterialCommunityIcons name="chevron-right" size={16} color={theme.text} />
-            </PressableView>
-          ) : null}
           <ThemedText numberOfLines={1} style={[styles.heroName, { color: theme.text }]}>
             {account.name}
           </ThemedText>
@@ -793,59 +931,33 @@ export default function AccountDetailsScreen() {
         </View>
 
         {!setupComplete ? (
-          <SetupChecklist
-            title="Finish setting up"
-            items={setupItems}
-            onAdd={() => handleEdit('details')}
-            inlineFieldFor={(item) => setupInlineField(account, item)}
-            onSaveInline={saveSetupDetail}
-            style={styles.setup}
-          />
+          <View style={[styles.card, styles.setup, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <AccountDetailRow
+              testID="account-setup"
+              icon="format-list-checks"
+              title="Finish setting up"
+              value={`${setupDone} of ${setupList.length}`}
+              onPress={() => setSection('setup')}
+            />
+          </View>
         ) : null}
 
         {isCreditCard &&
           (currentStatement ? (
-            <>
-              <StatementSummaryCard
-                statement={currentStatement}
-                onRecordPayment={() => {
-                  setStatementError(null);
-                  setIsPaymentSheetVisible(true);
-                }}
-                onPress={() =>
-                  router.push({
-                    pathname: '/statements/[id]',
-                    params: { id: String(currentStatement.id) },
-                  })
-                }
-              />
-              {statement?.reconciliation && (
-                <ItemizationBanner reconciliation={statement.reconciliation} onReview={openCycleTransactions} />
-              )}
-              <View style={styles.statementLinks}>
-                <PressableView accessibilityRole="button" onPress={openStatementHistory} style={styles.textLink} pressedStyle={styles.pressed}>
-                  <ThemedText style={[styles.textLinkLabel, { color: theme.text }]}>All statements</ThemedText>
-                </PressableView>
-                <PressableView
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setStatementError(null);
-                    setIsStatementSheetVisible(true);
-                  }}
-                  style={styles.textLink}
-                  pressedStyle={styles.pressed}>
-                  <ThemedText style={[styles.textLinkLabel, { color: theme.text }]}>Add a statement</ThemedText>
-                </PressableView>
-              </View>
-            </>
+            <StatementSummaryCard
+              statement={currentStatement}
+              gap={reconciliationLine(statement?.reconciliation)}
+              onRecordPayment={() => {
+                setStatementError(null);
+                setIsPaymentSheetVisible(true);
+              }}
+              onPress={openCurrentStatement}
+            />
           ) : (
             <BillCard
               tint={visual.bg}
               hue={visual.color}
-              onAdd={() => {
-                setStatementError(null);
-                setIsStatementSheetVisible(true);
-              }}
+              onAdd={openAddStatement}
               onMarkPaidOff={
                 canMarkPaidOff
                   ? () => {
@@ -857,68 +969,21 @@ export default function AccountDetailsScreen() {
             />
           ))}
 
-        {/* Without a due date there is nothing to remind about, and the
-            checklist above already asks for one. */}
-        {isCreditCard && reminderLabel && account.due_day ? (
-          <View style={[styles.card, styles.section, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <SettingsRow
-              icon={account.reminder_enabled === false ? 'bell-off-outline' : 'bell-ring-outline'}
-              title="Reminder"
-              subtitle={reminderLabel}
-              accessibilityLabel={`${reminderLabel}. Edit reminder settings`}
-              onPress={() => handleEdit('details')}
-            />
-          </View>
-        ) : null}
-
-        {isCreditCard && account.summary?.annual_fee && (
-          <AnnualFeeCard status={account.summary.annual_fee} onEdit={() => handleEdit('details')} />
-        )}
-
-        {isCreditCard && (
-          <EMIPlansSection
-            plans={emiPlans}
-            blockedPrincipal={cardLimit?.emi_blocked_principal ?? 0}
-            onAdd={() => {
-              setStatementError(null);
-              setIsEmiSheetVisible(true);
-            }}
-            onOpenPlan={(plan) => router.push({ pathname: '/emi-plans/[id]', params: { id: String(plan.id) } })}
-          />
-        )}
-
-        {categories && categories.categories.length > 0 ? (
-          <>
-            <SectionTitle title="Where it went this month" />
-            <AccountCategoriesCard
-              data={categories}
-              onOpenCategory={(category) => {
-                const month = entryMonthRange(null);
-                openFilteredTransactions({
-                  accountId: account.id,
-                  category,
-                  type: 'Expense',
-                  startDate: month.start,
-                  endDate: month.end,
-                });
-              }}
-            />
-          </>
-        ) : null}
-
-        {account.summary && (account.summary.entries_total > 0 || linkedMonthLine) ? (
+        {monthFigures.length > 0 ? (
           <>
             <SectionTitle title="This month" />
-            <View style={[styles.card, styles.strip, { backgroundColor: theme.card, borderColor: theme.border }]}>
-              {[
-                { label: 'Spent', value: formatMoney(account.summary.spent_this_month) },
-                { label: 'Transactions', value: String(account.summary.entries_this_month) },
-                { label: 'All time', value: formatMoney(account.summary.lifetime_spent) },
-              ].map((figure, index) => (
+            <View
+              testID="account-month"
+              style={[styles.card, styles.strip, { backgroundColor: theme.card, borderColor: theme.border }]}>
+              {monthFigures.map((figure, index) => (
                 <View
                   key={figure.label}
-                  style={[styles.figure, index > 0 && { borderLeftWidth: 1, borderLeftColor: theme.border }]}>
-                  <ThemedText tone="muted" numberOfLines={1} style={styles.figureLabel}>
+                  style={[
+                    styles.figure,
+                    monthFigures.length > 3 && styles.figureTight,
+                    index > 0 && { borderLeftWidth: 1, borderLeftColor: theme.border },
+                  ]}>
+                  <ThemedText tone="muted" numberOfLines={1} adjustsFontSizeToFit style={styles.figureLabel}>
                     {figure.label}
                   </ThemedText>
                   <ThemedText numberOfLines={1} adjustsFontSizeToFit style={[styles.figureValue, { color: theme.text }]}>
@@ -934,33 +999,16 @@ export default function AccountDetailsScreen() {
             ) : null}
           </>
         ) : null}
-        {/* The figures behind the hero, so the headline can be checked rather
-            than believed — and the opening balance the user typed, labelled as
-            the starting point it is. */}
-        {extraFigures.length > 0 ? (
-          <View
-            style={[
-              styles.card,
-              account.summary && account.summary.entries_total > 0 ? styles.cardGap : styles.section,
-              { backgroundColor: theme.card, borderColor: theme.border },
-            ]}>
-            {extraFigures.map((row, index) => (
-              <View
-                key={row.label}
-                style={[styles.figureRow, index > 0 && { borderTopWidth: 1, borderTopColor: theme.border }]}>
-                <ThemedText tone="muted" style={styles.figureRowLabel}>
-                  {row.label}
-                </ThemedText>
-                <ThemedText numberOfLines={1} style={[styles.figureRowValue, { color: theme.text }]}>
-                  {row.value}
-                </ThemedText>
-              </View>
-            ))}
-          </View>
-        ) : null}
 
-        <SectionTitle title={`Use this ${usedNoun} for`} />
-        <PaymentRulesSection token={token} account={account} accounts={accounts} usedNoun={usedNoun} />
+        {/* One line each; what was a block here is behind its line. */}
+        <SectionTitle title="Details" />
+        <View
+          testID="account-details"
+          style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          {detailRows.map((row, index) => (
+            <AccountDetailRow key={row.title} {...row} divider={index > 0} />
+          ))}
+        </View>
 
         <SectionTitle
           title="Recent activity"
@@ -1025,72 +1073,7 @@ export default function AccountDetailsScreen() {
             />
           </View>
         )}
-
-        {/* Money moved to or from your other accounts (audit A3). Kept apart
-            from the activity above so it never reads as spending. */}
-        {transfers !== null && (transfers.length > 0 || canTransferFromHere) ? (
-          <>
-            <SectionTitle
-              title="Transfers"
-              action={
-                canTransferFromHere ? (
-                  <PressableView
-                    testID="account-transfer"
-                    accessibilityRole="button"
-                    accessibilityLabel="Move money"
-                    onPress={startTransfer}
-                    style={styles.seeAll}
-                    pressedStyle={styles.pressed}>
-                    <MaterialCommunityIcons name="swap-horizontal" size={16} color={theme.text} />
-                    <ThemedText style={[styles.textLinkLabel, { color: theme.text }]}>Move money</ThemedText>
-                  </PressableView>
-                ) : null
-              }
-            />
-            <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
-              {transfers.length > 0 ? (
-                transfers.map((transfer, index) => {
-                  const row = transferRowFor(transfer, account.id, accounts);
-                  return (
-                    <ListRow
-                      key={transfer.id}
-                      testID={`account-transfer-${transfer.id}`}
-                      icon="swap-horizontal"
-                      hue={theme.muted}
-                      title={row.title}
-                      meta={row.meta}
-                      amount={row.amountLabel}
-                      status={formatRelativeDay(transfer.date) ?? transfer.date}
-                      divider={index > 0}
-                      accessibilityLabel={`${row.title}, ${row.amountLabel}, transfer, not spending`}
-                      onPress={() => router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })}
-                    />
-                  );
-                })
-              ) : (
-                <ListRow
-                  icon="swap-horizontal"
-                  hue={theme.muted}
-                  title="Move money to another account"
-                  meta="An ATM withdrawal, a wallet top-up. Not counted as spending."
-                  metaLines={2}
-                  chevron
-                  onPress={startTransfer}
-                />
-              )}
-            </View>
-          </>
-        ) : null}
-
-        <Button
-          variant="outline"
-          label="Edit account"
-          icon="pencil-outline"
-          height={48}
-          onPress={() => handleEdit()}
-          style={styles.editButton}
-        />
-      </ScrollView>
+      </RevealScrollView>
 
       {/* Board R5-AcctActions. */}
       <AnimatedBottomSheet
@@ -1130,6 +1113,16 @@ export default function AccountDetailsScreen() {
             handleEdit();
           }}
         />
+        {isCreditCard ? (
+          <SettingsRow
+            testID="account-add-emi"
+            icon="calendar-month-outline"
+            title="Add an EMI"
+            subtitle="Split a big purchase into instalments"
+            divider
+            onPress={openAddEMI}
+          />
+        ) : null}
         <SettingsRow
           tone="danger"
           icon="delete-outline"
@@ -1147,6 +1140,115 @@ export default function AccountDetailsScreen() {
           }}
         />
       </AnimatedBottomSheet>
+
+      <AccountSectionSheet
+        visible={section === 'setup'}
+        title={account.name}
+        onClose={closeSection}>
+        <SetupChecklist
+          title="Finish setting up"
+          items={setupList}
+          onAdd={(item) => leaveSection(() => handleEdit(item.key === 'product' ? undefined : 'details'))}
+          inlineFieldFor={(item) => setupInlineField(account, item)}
+          onSaveInline={saveSetupDetail}
+        />
+      </AccountSectionSheet>
+
+      <AccountSectionSheet visible={section === 'statements'} title="Statements" onClose={closeSection}>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <AccountDetailRow
+            icon="file-document-multiple-outline"
+            title="All statements"
+            onPress={() => leaveSection(openStatementHistory)}
+          />
+          <AccountDetailRow icon="plus" title="Add a statement" divider onPress={openAddStatement} />
+        </View>
+      </AccountSectionSheet>
+
+      <AccountSectionSheet visible={section === 'fee'} title="Annual fee" onClose={closeSection}>
+        {annualFee ? (
+          <AnnualFeeCard status={annualFee} onEdit={() => leaveSection(() => handleEdit('details'))} />
+        ) : null}
+      </AccountSectionSheet>
+
+      <AccountSectionSheet visible={section === 'emis'} title="EMIs" onClose={closeSection}>
+        <EMIPlansSection
+          plans={emiPlans}
+          blockedPrincipal={blockedPrincipal}
+          onAdd={openAddEMI}
+          onOpenPlan={(plan) =>
+            leaveSection(() => router.push({ pathname: '/emi-plans/[id]', params: { id: String(plan.id) } }))
+          }
+        />
+      </AccountSectionSheet>
+
+      <AccountSectionSheet
+        visible={section === 'rules'}
+        title={`Use this ${usedNoun} for`}
+        onClose={closeSection}>
+        <PaymentRulesSection token={token} account={account} accounts={accounts} usedNoun={usedNoun} />
+      </AccountSectionSheet>
+
+      <AccountSectionSheet
+        visible={section === 'categories'}
+        title="Where it went this month"
+        onClose={closeSection}>
+        {categories ? (
+          <AccountCategoriesCard
+            data={categories}
+            onOpenCategory={(category) => {
+              const month = entryMonthRange(null);
+              leaveSection(() =>
+                openFilteredTransactions({
+                  accountId: account.id,
+                  category,
+                  type: 'Expense',
+                  startDate: month.start,
+                  endDate: month.end,
+                })
+              );
+            }}
+          />
+        ) : null}
+      </AccountSectionSheet>
+
+      <AccountSectionSheet visible={section === 'transfers'} title="Transfers" onClose={closeSection}>
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          {(transfers ?? []).map((transfer, index) => {
+            const row = transferRowFor(transfer, account.id, accounts);
+            return (
+              <ListRow
+                key={transfer.id}
+                testID={`account-transfer-${transfer.id}`}
+                icon="swap-horizontal"
+                hue={theme.muted}
+                title={row.title}
+                meta={row.meta}
+                amount={row.amountLabel}
+                status={formatRelativeDay(transfer.date) ?? transfer.date}
+                divider={index > 0}
+                accessibilityLabel={`${row.title}, ${row.amountLabel}, transfer, not spending`}
+                onPress={() =>
+                  leaveSection(() =>
+                    router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })
+                  )
+                }
+              />
+            );
+          })}
+        </View>
+        {canTransferFromHere ? (
+          <Button
+            testID="account-transfer"
+            label="Move money"
+            icon="swap-horizontal"
+            variant="outline"
+            height={44}
+            onPress={() => leaveSection(startTransfer)}
+            style={styles.moveMoney}
+          />
+        ) : null}
+      </AccountSectionSheet>
 
         <ThemedDeleteDialog
           visible={isDeleteDialogVisible}
@@ -1234,27 +1336,22 @@ export default function AccountDetailsScreen() {
 }
 
 /**
- * The figures beyond the three in "This month": money in, and on a card what
- * was owed before tracking. A wallet's or bank account's balance is the hero
- * figure now (getAccountHeadline), so it is not repeated here, and the opening
- * balance behind it is bookkeeping the user never typed.
+ * The month in one strip: what went out, how many entries, what came in when
+ * anything did, and all time. A wallet's or bank account's balance is the hero
+ * figure (getAccountHeadline), so it is not repeated here.
  */
-function accountFigureRows(account: Account) {
+function accountMonthFigures(account: Account) {
   const summary = account.summary;
   if (!summary) return [];
   const isCreditCard = normalizeAccountType(account.type) === 'credit_card';
-  const opening = account.balance ?? 0;
-  const rows: { label: string; value: string }[] = [];
-  if (summary.received_this_month > 0) {
-    rows.push({
-      label: isCreditCard ? 'Paid off this month' : 'Money in this month',
-      value: formatMoney(summary.received_this_month),
-    });
-  }
-  if (isCreditCard && opening !== 0) {
-    rows.push({ label: 'Owed before tracking', value: formatMoney(opening) });
-  }
-  return rows;
+  return [
+    { label: 'Spent', value: formatMoney(summary.spent_this_month) },
+    { label: 'Transactions', value: String(summary.entries_this_month) },
+    ...(summary.received_this_month > 0
+      ? [{ label: isCreditCard ? 'Paid off' : 'Money in', value: formatMoney(summary.received_this_month) }]
+      : []),
+    { label: 'All time', value: formatMoney(summary.lifetime_spent) },
+  ];
 }
 
 const styles = StyleSheet.create({
@@ -1377,9 +1474,6 @@ const styles = StyleSheet.create({
   section: {
     marginTop: 12,
   },
-  cardGap: {
-    marginTop: 8,
-  },
   billBody: {
     padding: 14,
   },
@@ -1434,15 +1528,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '500',
   },
-  statementLinks: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  textLink: {
-    minHeight: 40,
-    justifyContent: 'center',
-  },
   textLinkLabel: {
     fontSize: 13,
     lineHeight: 18,
@@ -1477,6 +1562,16 @@ const styles = StyleSheet.create({
     gap: 2,
     paddingHorizontal: 12,
   },
+  /** Four figures: each as wide as it needs, so a long total takes room from a short count. */
+  figureTight: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'auto',
+    paddingHorizontal: 8,
+  },
+  moveMoney: {
+    marginTop: 12,
+  },
   figureLabel: {
     fontSize: 12,
     lineHeight: 16,
@@ -1487,31 +1582,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  figureRow: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 14,
-  },
-  figureRowLabel: {
-    flex: 1,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  figureRowValue: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
   emptyCard: {
     padding: 16,
     gap: 2,
-  },
-  editButton: {
-    marginTop: 24,
   },
   sheet: {
     borderTopLeftRadius: 24,
