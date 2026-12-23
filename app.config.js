@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
+const nativeRuntime = require('./native-runtime.json');
 const { readReleaseNotesIndex } = require('./scripts/release-notes-index');
 
 /**
@@ -117,8 +118,30 @@ const withReleaseVersion = (config) => {
   };
 };
 
+/**
+ * Updates without a Play review (MOB-1, `expo-updates`).
+ *
+ * The app starts from the copy it already has and never waits for the network:
+ * with `fallbackToCacheTimeout: 0` a slow or failed check changes nothing. A
+ * new update downloads in the background and runs from the next cold start.
+ *
+ * Who gets an update is decided twice. The channel (`eas.json`) keeps staging
+ * and production apart. The runtime version keeps JavaScript off a build whose
+ * native code it wasn't written for: a number in `native-runtime.json` that a
+ * test makes someone raise whenever the native side changes.
+ */
+const withAppUpdates = (config) => ({
+  ...config,
+  runtimeVersion: nativeRuntime.runtimeVersion,
+  updates: {
+    url: `https://u.expo.dev/${config.extra.eas.projectId}`,
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
+});
+
 module.exports = ({ config }) => ({
-  ...withVariant(withPushConfig(withReleaseVersion(config))),
+  ...withVariant(withPushConfig(withAppUpdates(withReleaseVersion(config)))),
   plugins: [
     ...config.plugins,
     ...(crashReportingEnabled() ? ['@sentry/react-native'] : []),
