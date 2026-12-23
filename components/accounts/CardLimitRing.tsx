@@ -1,8 +1,12 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { cssInterop } from 'nativewind';
+import { useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
+import { PressableView } from '@/components/ui/PressableView';
+import { useScrollReveal } from '@/components/ui/RevealScrollView';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import type { CardLimitSummary } from '@/lib/accounts';
@@ -34,6 +38,9 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
  */
 export function CardLimitRing({ limit }: { limit: CardLimitSummary }) {
   const theme = useThemeTokens().colors;
+  const [showWhy, setShowWhy] = useState(false);
+  const reveal = useScrollReveal();
+  const isEstimate = limit.outstanding_source === 'ledger';
 
   const creditLimit = limit.credit_limit;
   const hasLimit = creditLimit > 0 && typeof limit.available_limit === 'number';
@@ -153,6 +160,21 @@ export function CardLimitRing({ limit }: { limit: CardLimitSummary }) {
       <View className="mt-5 flex-row flex-wrap items-center justify-center gap-x-5 gap-y-2">
         <LimitLegend color={outstandingColor} label="Outstanding" amount={outstanding} />
         {blocked > 0 && <LimitLegend color={blockedColor} label="On EMI" amount={blocked} />}
+        {isEstimate ? (
+          <PressableView
+            testID="card-limit-help"
+            accessibilityRole="button"
+            accessibilityLabel="Where these figures come from"
+            accessibilityState={{ expanded: showWhy }}
+            hitSlop={12}
+            onPress={() => {
+              if (!showWhy) reveal?.expect('card-limit-why', { align: 'end' });
+              setShowWhy((current) => !current);
+            }}
+            pressedStyle={{ opacity: 0.7 }}>
+            <MaterialCommunityIcons name="help-circle-outline" size={18} color={theme.muted} />
+          </PressableView>
+        ) : null}
       </View>
 
       {overLimit && (
@@ -165,14 +187,18 @@ export function CardLimitRing({ limit }: { limit: CardLimitSummary }) {
 
       {/* A card with no bill yet is reporting what Finnri happens to know,
           which is only as complete as what the user has logged. Saying so is
-          the difference between an estimate and a claim. */}
-      {limit.outstanding_source === 'ledger' && (
-        <TText
-          className="mt-3 px-6 text-center text-[11px]"
-          style={{ fontFamily: Fonts.body, color: '#8EA0B8' }}>
-          Based on your tracked transactions. Add a statement for the exact figure.
-        </TText>
-      )}
+          the difference between an estimate and a claim, so it stays one tap
+          away rather than going. */}
+      {isEstimate && showWhy ? (
+        <View {...reveal?.target('card-limit-why')} className="mt-3 px-6">
+          <TText
+            testID="card-limit-why"
+            className="text-center"
+            style={{ fontFamily: Fonts.body, fontSize: 13, lineHeight: 18, color: theme.muted }}>
+            Based on your tracked transactions. Add a statement for the exact figure.
+          </TText>
+        </View>
+      ) : null}
     </View>
   );
 }

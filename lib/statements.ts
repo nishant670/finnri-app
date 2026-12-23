@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 
 import { API_BASE_URL } from './transactions';
 import { ApiFieldErrors, readApiError } from './api-error';
+import { formatMoney } from './money';
 import { calendarDay } from './statement-dates';
 
 /**
@@ -744,4 +745,17 @@ export const statementUploadErrorMessage = (
     default:
       return 'Unable to read that statement right now.';
   }
+};
+
+/**
+ * "₹3,200 not itemised yet", or null when the bill and the entries agree. The
+ * whole explanation is `ItemizationBanner`, on the statement's own page.
+ */
+export const reconciliationLine = (
+  reconciliation?: Pick<StatementReconciliation, 'state' | 'gap' | 'unitemized_amount'> | null
+) => {
+  if (!reconciliation || reconciliation.state === 'balanced') return null;
+  return reconciliation.state === 'over'
+    ? `${formatMoney(Math.abs(reconciliation.gap))} more than the bill`
+    : `${formatMoney(reconciliation.unitemized_amount)} not itemised yet`;
 };
