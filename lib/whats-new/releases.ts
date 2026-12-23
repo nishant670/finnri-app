@@ -1,5 +1,6 @@
 import { release1_1 } from './1.1';
 import { release1_10 } from './1.10';
+import { release1_11 } from './1.11';
 import { release1_2 } from './1.2';
 import { release1_3 } from './1.3';
 import { release1_4 } from './1.4';
@@ -20,6 +21,7 @@ export type { WhatsNewCompare, WhatsNewItem, WhatsNewKind, WhatsNewPreview, What
  * is how older builds learn what is coming.
  */
 export const BUNDLED_RELEASES: readonly WhatsNewRelease[] = [
+  release1_11,
   release1_10,
   release1_9,
   release1_8,
