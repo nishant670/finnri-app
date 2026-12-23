@@ -1,4 +1,3 @@
-import * as accounts from '@/lib/accounts';
 import {
   acceptEMIRequest,
   buildEMIStrip,
@@ -13,11 +12,13 @@ import {
   emiSignedOwed,
   emisOwedWithFriend,
   emiTermsLine,
+  emisDueNow,
   EMIPayerApiError,
   fetchEMIPlansWithPayer,
   fetchEMIRequest,
   fetchEMIRequests,
   firstName,
+  forecloseFriendChoices,
   headlineDue,
   markEMIDueNudged,
   markEMIDuePaid,
@@ -37,8 +38,7 @@ import {
   type EMIPlanWithPayer,
   type EMIRequest,
 } from '@/lib/emi-payer';
-import * as emiPlans from '@/lib/emi-plans';
-import type { EMIPlan } from '@/lib/emi-plans';
+import { forecloseEMIPlan, type EMIPlan } from '@/lib/emi-plans';
 
 /**
  * Friend's EMI, Phase 1 (docs/friend-emi/PLAN_2026-12-02.md): the rules the
@@ -591,7 +591,7 @@ describe('the API calls', () => {
   it('loads the friend’s side, and treats a missing list as empty', async () => {
     fetchMock().mockResolvedValueOnce(ok({ requests: [request()] }));
     expect(await fetchEMIRequests('token')).toHaveLength(1);
-    expect(lastCall().url).toMatch(/\/v1\/split\/emi-requests$/);
+    expect(lastCall().url).toMatch(/\/v1\/split\/emi-requests\?include=owed$/);
 
     fetchMock().mockResolvedValueOnce(ok({}));
     expect(await fetchEMIRequests('token')).toEqual([]);
@@ -633,21 +633,125 @@ describe('the API calls', () => {
     expect(error.message).toBe('Rahul already has months on this EMI. Remove them first to add someone else.');
   });
 
-  it('finds the plans a friend pays back by walking the credit cards', async () => {
-    jest.spyOn(accounts, 'fetchAccounts').mockResolvedValue([
-      { id: 1, type: 'credit_card' },
-      { id: 2, type: 'bank' },
-      { id: 3, type: 'credit_card' },
-    ] as Awaited<ReturnType<typeof accounts.fetchAccounts>>);
-    const perCard = jest.spyOn(emiPlans, 'fetchCardEMIPlans').mockImplementation(async (_token, cardId) => {
-      if (cardId === 3) throw new Error('card 3 is down');
-      return [planWith(), { id: 8, title: 'Sofa' } as EMIPlan];
-    });
-
+  it('reads the plans a friend pays back as one list', async () => {
+    fetchMock().mockResolvedValueOnce(ok([planWith(), { id: 8, title: 'Sofa' }]));
     const plans = await fetchEMIPlansWithPayer('token');
-    expect(perCard.mock.calls.map(([, cardId]) => cardId)).toEqual([1, 3]);
-    // The bank account is not asked, the failed card is skipped, and the plan
-    // nobody pays back is left out.
+    expect(fetchMock()).toHaveBeenCalledTimes(1);
+    expect(lastCall().url).toMatch(/\/v1\/emi-plans\/with-payer$/);
     expect(plans.map((plan) => plan.id)).toEqual([7]);
+  });
+
+  it('sends the choice about a friend’s months only when there is one', async () => {
+    fetchMock().mockResolvedValue(ok(planWith()));
+    await forecloseEMIPlan('token', 7, 'ask_now');
+    expect(JSON.parse(String(lastCall().init?.body))).toEqual({ friend_dues: 'ask_now' });
+    await forecloseEMIPlan('token', 7);
+    expect(lastCall().init?.body).toBeUndefined();
+  });
+});
+
+describe('foreclosing while a friend still pays', () => {
+  const now = new Date(2026, 11, 23);
+  const months = [
+    due({ seq: 1 }),
+    due({ seq: 2, billed: false, state: 'upcoming', pay_by: '2027-01-05' }),
+    due({ seq: 3, billed: false, state: 'upcoming', pay_by: '2027-02-05' }),
+  ];
+  const payer = { ...planWith().payer!, dues: months, counterparty_user_id: 5 };
+
+  it('offers the schedule as it is, or the rest in a week', () => {
+    const asked = forecloseFriendChoices(payer, now);
+    expect(asked?.question).toBe('What about Rahul’s 2 months still to come (₹10,000)?');
+    expect(asked?.choices).toEqual([
+      expect.objectContaining({
+        value: 'keep',
+        detail: 'Rahul pays month by month, as now, until 5 Feb.',
+      }),
+      expect.objectContaining({ value: 'ask_now', detail: '₹10,000 by 30 Dec. Finnri tells Rahul.' }),
+    ]);
+  });
+
+  it('says when Finnri cannot tell them', () => {
+    const asked = forecloseFriendChoices({ ...payer, counterparty_user_id: null }, now);
+    expect(asked?.choices[1].detail).toBe(
+      '₹10,000 by 30 Dec. Rahul is not on Finnri yet, so let them know yourself.'
+    );
+  });
+
+  it('asks nothing when no month is left, or they are not paying', () => {
+    expect(forecloseFriendChoices({ ...payer, dues: [due({ seq: 1 })] }, now)).toBeNull();
+    for (const status of ['declined', 'stopped', 'ended'] as const) {
+      expect(forecloseFriendChoices({ ...payer, status }, now)).toBeNull();
+    }
+  });
+});
+
+describe('the rest of the EMI, asked for at once', () => {
+  const rest = due({ seq: 3, last_seq: 6, label: 'EMI 3 to 6 of 6', amount: 20000, pay_by: '2026-12-30' });
+
+  it('says when it is due, unlike a month still to come', () => {
+    expect(emiDueStateLine({ ...rest, state: 'upcoming' }).text).toBe('Due by 30 Dec');
+  });
+
+  it('replaces the monthly terms, which are no longer true', () => {
+    expect(emiTermsLine({ monthly_amount: 5000, pay_by_day: 5, dues: [rest] })).toBe(
+      '₹20,000 for EMI 3 to 6 of 6 · by 30 Dec'
+    );
+    const [item] = buildEMIStrip([request({ status: 'pending', dues: [rest] })], []);
+    expect(item.line).toBe('EMI 3 to 6 of 6 · ₹20,000 · Accept if this is right');
+  });
+});
+
+describe('an EMI that is over with money still owed', () => {
+  const month = due({ state: 'overdue', days_overdue: 2 });
+
+  it('can be paid once removed, if it had been accepted, but not after leaving', () => {
+    const mine = { owner_name: 'Nishant Munjal' };
+    const accepted = '2026-12-01T10:00:00Z';
+    expect(payerDueRow(month, { ...mine, status: 'ended', responded_at: accepted }, month).canPay).toBe(true);
+    expect(payerDueRow(month, { ...mine, status: 'ended' }, month).canPay).toBe(false);
+    expect(payerDueRow(month, { ...mine, status: 'stopped', responded_at: accepted }, month).canPay).toBe(false);
+  });
+
+  it('says so on the strip, and takes a settle-up only where it can be paid', () => {
+    const base = { responded_at: '2026-12-01T10:00:00Z', owed_amount: 5000, dues: [month] };
+    const items = buildEMIStrip(
+      [request({ ...base, id: 3, status: 'ended' }), request({ ...base, id: 4, status: 'stopped' })],
+      []
+    );
+    expect(items.map((item) => item.line)).toEqual([
+      'EMI 1 of 6 · ₹5,000 · Overdue by 2 days · Nishant removed you',
+      'EMI 1 of 6 · ₹5,000 · Overdue by 2 days · You left this EMI',
+    ]);
+    expect(emisOwedWithFriend(items, 12).map((item) => item.requestId)).toEqual([3]);
+  });
+});
+
+describe('what is due now, for Home', () => {
+  it('takes one month per EMI, the latest first', () => {
+    const found = emisDueNow([
+      request({ id: 1, dues: [due({ seq: 1, state: 'due', paid_amount: 2000 })] }),
+      request({
+        id: 2,
+        dues: [due({ seq: 1, state: 'overdue', days_overdue: 3 }), due({ seq: 2, state: 'due' })],
+      }),
+    ]);
+    expect(found.map(({ requestId, amount, detail }) => [requestId, amount, detail])).toEqual([
+      [2, 5000, 'Overdue by 3 days'],
+      [1, 3000, 'Due today'],
+    ]);
+  });
+
+  it('leaves out what is not due, waiting on an answer, muted, unanswered or over', () => {
+    const late = [due({ state: 'overdue', days_overdue: 3 })];
+    expect(
+      emisDueNow([
+        request({ dues: [due({ state: 'upcoming' })] }),
+        request({ dues: [due({ state: 'claimed', pending_amount: 5000 })] }),
+        request({ dues: late, reminders_muted: true }),
+        request({ dues: late, status: 'pending' }),
+        request({ dues: late, status: 'ended' }),
+      ])
+    ).toEqual([]);
   });
 });

@@ -32,6 +32,7 @@ import {
   emiPaymentKeyFor,
   payableDue,
   payerDueRow,
+  restDue,
   type HeldEMIPaymentKey,
   type EMIDuePaymentInput,
   type EMIPayerDue,
@@ -142,6 +143,8 @@ export default function EMIRequestScreen() {
   const pending = request.status === 'pending';
   const accepted = request.status === 'accepted';
   const payable = payableDue(request.dues);
+  // The rest of the plan asked for at once: there is no monthly amount to show.
+  const rest = restDue(request.dues);
   const firstDue = [...request.dues].sort((a, b) => a.seq - b.seq)[0] ?? null;
 
   const run = async (key: string, action: () => Promise<EMIRequest>, fallback: string) => {
@@ -240,9 +243,15 @@ export default function EMIRequestScreen() {
     request.status === 'declined'
       ? `You said this isn’t yours. ${owner} was told, and nothing more is sent to you about it.`
       : request.status === 'stopped'
-        ? 'You left this EMI. Nothing more is sent to you about it.'
+        ? 'You left this EMI. Nothing more is sent to you about it.' +
+          (request.owed_amount > 0
+            ? ` You still owe ${formatMoney(request.owed_amount)}. Once you pay, ${owner} can mark it received.`
+            : '')
         : request.status === 'ended'
-          ? `${owner} removed you from this EMI. Months already billed stay in your group with them.`
+          ? `${owner} removed you from this EMI.` +
+            (request.owed_amount > 0
+              ? ` You still owe ${formatMoney(request.owed_amount)} for what was already billed.`
+              : ' Months already billed stay in your group with them.')
           : null;
 
   return (
@@ -278,11 +287,12 @@ export default function EMIRequestScreen() {
             numberOfLines={1}
             adjustsFontSizeToFit
             style={{ fontFamily: Fonts.title, color: theme.text }}>
-            {formatMoney(request.monthly_amount)}
+            {formatMoney(rest ? rest.amount : request.monthly_amount)}
           </TText>
           <TText className="text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
-            a month for {request.tenure_months} months
-            {firstDue ? `, from ${emiDayLabel(firstDue.pay_by)}` : ''}
+            {rest
+              ? `for ${rest.label}, by ${emiDayLabel(rest.pay_by)}`
+              : `a month for ${request.tenure_months} months${firstDue ? `, from ${emiDayLabel(firstDue.pay_by)}` : ''}`}
           </TText>
 
           <View className="mt-5 flex-row flex-wrap gap-x-6 gap-y-3">
@@ -292,15 +302,20 @@ export default function EMIRequestScreen() {
               <Meta label="Owed now" value={formatMoney(request.owed_amount)} />
             ) : null}
           </View>
-          <TText className="mt-4 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
-            {emiTermsLine(request)}
-          </TText>
+          {rest ? null : (
+            <TText className="mt-4 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
+              {emiTermsLine(request)}
+            </TText>
+          )}
         </View>
 
         {pending ? (
           <TText className="mt-5 text-sm" style={{ fontFamily: Fonts.body, color: theme.text }}>
-            Accept if this is right. Each month is added to what you owe {owner} when their card
-            bills it, and Finnri reminds you before it is due. You see only what is on this screen,
+            Accept if this is right.{' '}
+            {rest
+              ? `It is what you owe ${owner}, and Finnri reminds you before it is due.`
+              : `Each month is added to what you owe ${owner} when their card bills it, and Finnri reminds you before it is due.`}{' '}
+            You see only what is on this screen,
             never {owner}’s card or bank. Finnri moves no money.
           </TText>
         ) : null}

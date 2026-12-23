@@ -9,10 +9,11 @@ import { ThemedText } from '@/components/themed-text';
 import { EMIPayerSection } from '@/components/statements/EMIPayerSection';
 import { EMIPayerSheet } from '@/components/statements/EMIPayerSheet';
 import { EMIPlanActionsSheet } from '@/components/statements/EMIPlanActionsSheet';
+import { ForecloseEMIDialog } from '@/components/statements/ForecloseEMIDialog';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { RevealScrollView, useScrollRevealController } from '@/components/ui/RevealScrollView';
 import { StateView } from '@/components/ui/StateView';
-import { ThemedConfirmDialog, ThemedDeleteDialog } from '@/components/ui/ThemedConfirmDialog';
+import { ThemedDeleteDialog } from '@/components/ui/ThemedConfirmDialog';
 import { Fonts } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
@@ -31,6 +32,7 @@ import {
   fetchEMIPlan,
   forecloseEMIPlan,
   isNoCostEMI,
+  type FriendDuesChoice,
 } from '@/lib/emi-plans';
 import { formatMoney } from '@/lib/money';
 import { calendarDay } from '@/lib/statement-dates';
@@ -130,11 +132,13 @@ export default function EMIPlanDetailScreen() {
     }
   };
 
-  const handleForeclose = async () => {
+  const handleForeclose = async (friendDues?: FriendDuesChoice) => {
     if (!token || !plan) return;
     setIsPending(true);
     try {
-      setPlan(withNormalizedPayer(await forecloseEMIPlan(token, plan.id)));
+      setPlan(withNormalizedPayer(await (friendDues
+        ? forecloseEMIPlan(token, plan.id, friendDues)
+        : forecloseEMIPlan(token, plan.id))));
       setIsForecloseVisible(false);
     } catch (forecloseError) {
       setError(getFriendlyErrorMessage(forecloseError, 'Unable to foreclose this plan.'));
@@ -178,9 +182,6 @@ export default function EMIPlanDetailScreen() {
   const payer = plan.payer ?? null;
   const livePayer = payer && payer.status !== 'ended' ? payer : null;
   const payerName = payer ? firstName(payer.friend_name) : '';
-  // Foreclosing drops the friend's months not yet billed, and the server does
-  // not tell them, so the owner is told before they agree to it.
-  const payerMonthsToCome = livePayer ? livePayer.dues.filter((each) => !each.billed).length : 0;
   const payerHasPayments = Boolean(payer && payer.paid_amount + payer.pending_amount > 0);
 
   return (
@@ -343,21 +344,12 @@ export default function EMIPlanDetailScreen() {
           onSubmit={(input) => void handleSavePayer(input)}
         />
 
-        <ThemedConfirmDialog
+        <ForecloseEMIDialog
           visible={isForecloseVisible}
-          title="Foreclose this plan?"
-          destructive
-          iconName="calendar-remove-outline"
-          message={
-            'Every instalment still to come is cancelled, and the credit limit it was holding comes back at once. Instalments already on a bill stay.' +
-            (payerMonthsToCome > 0
-              ? ` ${payerName}’s ${payerMonthsToCome === 1 ? 'month' : `${payerMonthsToCome} months`} not yet billed ${payerMonthsToCome === 1 ? 'is' : 'are'} dropped from what they owe, and Finnri does not tell them, so let them know yourself.`
-              : '')
-          }
-          confirmLabel="Foreclose"
+          payer={payer}
           loading={isPending}
           onCancel={() => setIsForecloseVisible(false)}
-          onConfirm={() => void handleForeclose()}
+          onConfirm={(friendDues) => void handleForeclose(friendDues)}
         />
 
         <ThemedDeleteDialog

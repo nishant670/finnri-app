@@ -266,3 +266,43 @@ describe('EMI plan screen with a friend paying it back', () => {
     expect(screen.queryByLabelText('Add a payer to Phone for mom')).toBeNull();
   });
 });
+
+describe('foreclosing a plan a friend pays back', () => {
+  const planPaidByRahul = { ...basePlan, payer: payer({ counterparty_user_id: 5 }) } as EMIPlan;
+  const openDialog = async () => {
+    await render(
+      <AppDialogProvider>
+        <EMIPlanDetailScreen />
+      </AppDialogProvider>
+    );
+    await fireEvent.press(await screen.findByText('Foreclose plan'));
+    await screen.findByText('Foreclose this plan?');
+  };
+
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    mockParams.current = { id: '7' };
+    jest.spyOn(emiPlans, 'fetchEMIPlan').mockResolvedValue(planPaidByRahul);
+  });
+
+  it('starts on keeping their monthly schedule', async () => {
+    const foreclose = jest.spyOn(emiPlans, 'forecloseEMIPlan').mockResolvedValue(planPaidByRahul);
+    await openDialog();
+    expect(screen.getByTestId('foreclose-friend-keep').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByText('Foreclose'));
+    await waitFor(() => expect(foreclose).toHaveBeenCalledWith('test-token', 7, 'keep'));
+  });
+
+  it('asks for the rest when that is chosen, and forgets it when cancelled', async () => {
+    const foreclose = jest.spyOn(emiPlans, 'forecloseEMIPlan').mockResolvedValue(planPaidByRahul);
+    await openDialog();
+    await fireEvent.press(screen.getByTestId('foreclose-friend-ask_now'));
+    await fireEvent.press(screen.getByText('Cancel'));
+    await fireEvent.press(screen.getByText('Foreclose plan'));
+    expect(screen.getByTestId('foreclose-friend-keep').props.accessibilityState.selected).toBe(true);
+
+    await fireEvent.press(screen.getByTestId('foreclose-friend-ask_now'));
+    await fireEvent.press(screen.getByText('Foreclose'));
+    await waitFor(() => expect(foreclose).toHaveBeenCalledWith('test-token', 7, 'ask_now'));
+  });
+});

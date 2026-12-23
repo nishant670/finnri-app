@@ -140,10 +140,11 @@ const defaultReadOnTapDeps: ReadOnTapDeps = {
 /**
  * Marks the tapped push's notification read.
  *
- * A push carries the notification's type and link but not its id, so the row
- * is found among the unread ones by those two. Every reminder for one month of
- * an EMI shares a link, and a tap on any of them has seen that month's ask, so
- * all the matching rows are marked. Returns how many were.
+ * A push names its own row (`notification_id`), which is marked first and does
+ * not wait on the list. Every reminder for one month of an EMI shares a link,
+ * and a tap on any of them has seen that month's ask, so the other unread rows
+ * with the same type and link are marked too. A push sent before the id was
+ * added has only those. Returns how many were marked.
  */
 export const markPushTapRead = async (
   token: string | null | undefined,
@@ -155,10 +156,17 @@ export const markPushTapRead = async (
   const actionURL = typeof payload.action_url === 'string' ? payload.action_url : '';
   if (!token || !actionURL || !type.startsWith(READ_ON_TAP_PREFIX)) return 0;
 
+  const ownId = Number(payload.notification_id);
+  const hasOwnId = Number.isInteger(ownId) && ownId > 0;
+  if (hasOwnId) await deps.markRead(token, ownId);
+
   const { notifications } = await deps.fetchUnread(token);
-  const tapped = notifications.filter(
-    (notification) => notification.type === type && notification.action_url === actionURL
+  const others = notifications.filter(
+    (notification) =>
+      notification.type === type &&
+      notification.action_url === actionURL &&
+      !(hasOwnId && notification.id === ownId)
   );
-  await Promise.all(tapped.map((notification) => deps.markRead(token, notification.id)));
-  return tapped.length;
+  await Promise.all(others.map((notification) => deps.markRead(token, notification.id)));
+  return others.length + (hasOwnId ? 1 : 0);
 };

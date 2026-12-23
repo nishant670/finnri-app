@@ -1,10 +1,9 @@
-import { fetchAccounts } from './accounts';
 import { ApiFieldErrors, readApiError } from './api-error';
 import { formatDayMonth } from './datetime';
-import { fetchCardEMIPlans, type EMIPlan } from './emi-plans';
+import type { EMIPlan, FriendDuesChoice } from './emi-plans';
 import { formatMoney, toAmount } from './money';
 import { settlementPaymentPhrase, type SettlementPaymentMode, type SplitSettlement } from './splits';
-import { fromISODate } from './statement-dates';
+import { fromISODate, toISODate } from './statement-dates';
 import { API_BASE_URL } from './transactions';
 
 /**
@@ -50,9 +49,12 @@ export type EMIPendingSettlement = {
 /** One month of a friend's EMI, for either side. */
 export type EMIPayerDue = {
   id: number;
+  /** 0 for a month the card no longer bills (the plan was foreclosed). */
   installment_id: number;
   seq: number;
-  /** "EMI 2 of 6" */
+  /** Set when one amount covers several months, `seq` to `last_seq`. */
+  last_seq?: number;
+  /** "EMI 2 of 6", or "EMI 3 to 6 of 6" */
   label: string;
   pay_by: string;
   amount: number;
@@ -307,21 +309,16 @@ export const markEMIDueNudged = async (token: string, dueId: number): Promise<EM
   return withNormalizedPayer((await response.json()) as EMIPlan);
 };
 
-/**
- * Every plan of the user's that a friend is paying back.
- *
- * There is no single list of these on the API, so this walks the user's credit
- * cards. A card whose plans fail to load is skipped: the strip this feeds is a
- * shortcut, and a missing row is better than a Splits tab that will not open.
- */
+/** Every plan of the user's that a friend is paying back, across all their cards. */
 export const fetchEMIPlansWithPayer = async (token: string): Promise<EMIPlanWithPayer[]> => {
-  const accounts = await fetchAccounts(token);
-  const cards = accounts.filter((account) => account.type === 'credit_card');
-  const perCard = await Promise.all(
-    cards.map((card) => fetchCardEMIPlans(token, card.id).catch(() => [] as EMIPlan[])),
-  );
-  return perCard
-    .flat()
+  const response = await fetch(`${API_BASE_URL}/v1/emi-plans/with-payer`, {
+    headers: authHeaders(token),
+  });
+  if (!response.ok) {
+    throw await readPayerError(response, 'Unable to load the EMIs your friends pay right now.');
+  }
+  const plans = (await response.json()) as EMIPlan[] | null;
+  return (plans ?? [])
     .map(withNormalizedPayer)
     .filter((plan): plan is EMIPlanWithPayer => Boolean(plan.payer));
 };
@@ -330,9 +327,12 @@ export const fetchEMIPlansWithPayer = async (token: string): Promise<EMIPlanWith
  * Payer: the friend's side
  * ------------------------------------------------------------------ */
 
-/** Requests waiting on the reader's answer, and the ones they accepted. */
+/**
+ * Requests waiting on the reader's answer, the ones they accepted, and any
+ * that stopped or ended with money still owed.
+ */
 export const fetchEMIRequests = async (token: string): Promise<EMIRequest[]> => {
-  const response = await fetch(`${API_BASE_URL}/v1/split/emi-requests`, {
+  const response = await fetch(`${API_BASE_URL}/v1/split/emi-requests?include=owed`, {
     headers: authHeaders(token),
   });
   if (!response.ok) {
@@ -500,6 +500,62 @@ export const headlineDue = (dues: EMIPayerDue[]): EMIPayerDue | null => {
   );
 };
 
+/** The rest of the plan asked for at once: one amount covering several months. */
+export const restDue = (dues: EMIPayerDue[]): EMIPayerDue | null =>
+  dues.find((due) => (due.last_seq ?? 0) > due.seq) ?? null;
+
+/** How long a friend has once asked for the rest. The server sets the date. */
+const REST_PAY_BY_DAYS = 7;
+
+export type ForecloseFriendChoices = {
+  question: string;
+  choices: { value: FriendDuesChoice; title: string; detail: string }[];
+};
+
+/**
+ * What the owner is asked about a friend's months when they foreclose the card
+ * plan. Null when the friend has no month still to come, or is not paying.
+ */
+export const forecloseFriendChoices = (
+  payer: Pick<EMIPlanPayer, 'friend_name' | 'status' | 'dues' | 'counterparty_user_id'>,
+  now = new Date(),
+): ForecloseFriendChoices | null => {
+  if (payer.status !== 'pending' && payer.status !== 'accepted') return null;
+  const toCome = payer.dues.filter((due) => !due.billed).sort((a, b) => a.seq - b.seq);
+  if (toCome.length === 0) return null;
+
+  const name = firstName(payer.friend_name);
+  const total = toCome.reduce((sum, due) => sum + due.amount, 0);
+  const lastDay = emiDayLabel(toCome[toCome.length - 1].pay_by);
+  const payBy = emiDayLabel(
+    toISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + REST_PAY_BY_DAYS)),
+  );
+  return {
+    question: `What about ${name}’s ${
+      toCome.length === 1 ? 'month' : `${toCome.length} months`
+    } still to come (${formatMoney(total)})?`,
+    choices: [
+      {
+        value: 'keep',
+        title: 'Keep the monthly schedule',
+        detail:
+          toCome.length === 1
+            ? `${name} pays by ${lastDay}, as now.`
+            : `${name} pays month by month, as now, until ${lastDay}.`,
+      },
+      {
+        value: 'ask_now',
+        title: 'Ask for the rest now',
+        detail:
+          `${formatMoney(total)} by ${payBy}. ` +
+          (payer.counterparty_user_id
+            ? `Finnri tells ${name}.`
+            : `${name} is not on Finnri yet, so let them know yourself.`),
+      },
+    ],
+  };
+};
+
 export type EMIDueTone = 'muted' | 'positive' | 'warning' | 'negative';
 
 const overdueLine = (due: EMIPayerDue) => {
@@ -520,7 +576,11 @@ export const emiDueStateLine = (due: EMIPayerDue): { text: string; tone: EMIDueT
     case 'claimed':
       return { text: 'Waiting on confirmation', tone: 'warning' };
     default:
-      return { text: emiDayLabel(due.pay_by), tone: 'muted' };
+      return {
+        // The rest asked for at once is owed already; a month to come is not.
+        text: restDue([due]) ? `Due by ${emiDayLabel(due.pay_by)}` : emiDayLabel(due.pay_by),
+        tone: 'muted',
+      };
   }
 };
 
@@ -639,6 +699,14 @@ export const ownerDueRow = (
   };
 };
 
+/**
+ * Whether the friend can say "I've paid" here. Somebody the owner removed can,
+ * for months already billed, if they had accepted; somebody who left the group
+ * cannot, so only the owner can mark those received.
+ */
+const canPayOnEMI = (request: Pick<EMIRequest, 'status' | 'responded_at'>) =>
+  request.status === 'accepted' || (request.status === 'ended' && Boolean(request.responded_at));
+
 export type PayerDueRow = {
   line: string;
   tone: EMIDueTone;
@@ -651,7 +719,7 @@ export type PayerDueRow = {
 /** One month on the friend's own screen. */
 export const payerDueRow = (
   due: EMIPayerDue,
-  request: Pick<EMIRequest, 'owner_name' | 'status'>,
+  request: Pick<EMIRequest, 'owner_name' | 'status' | 'responded_at'>,
   payable: EMIPayerDue | null,
 ): PayerDueRow => {
   const owner = firstName(request.owner_name);
@@ -671,16 +739,23 @@ export const payerDueRow = (
     detail:
       due.state !== 'paid' && due.paid_amount > 0 ? `${formatMoney(due.paid_amount)} paid so far` : null,
     canRespond: Boolean(pending?.viewer_can_respond),
-    canPay: request.status === 'accepted' && payable?.id === due.id,
+    canPay: canPayOnEMI(request) && payable?.id === due.id,
   };
 };
 
-/** "₹5,000 a month · by the 5th", with the first-month extra when there is one. */
+/**
+ * "₹5,000 a month · by the 5th", with the first-month extra when there is one.
+ * Once the rest was asked for at once there is no month left to describe:
+ * "₹20,000 for EMI 3 to 6 of 6 · by 30 Dec".
+ */
 export const emiTermsLine = (terms: {
   monthly_amount: number;
   pay_by_day: number;
   first_month_extra?: number;
+  dues?: EMIPayerDue[];
 }) => {
+  const rest = restDue(terms.dues ?? []);
+  if (rest) return `${formatMoney(rest.amount)} for ${rest.label} · by ${emiDayLabel(rest.pay_by)}`;
   const parts = [`${formatMoney(terms.monthly_amount)} a month`];
   if (terms.pay_by_day >= 1 && terms.pay_by_day <= 31) parts.push(`by the ${ordinalDay(terms.pay_by_day)}`);
   if ((terms.first_month_extra ?? 0) > 0) {
@@ -708,6 +783,8 @@ export type EMIStripItem = {
   /** The reader's own friend row for the other person, when there is one. */
   friendId: number | null;
   owedAmount: number;
+  /** A payment can be recorded on the EMI itself (not once the reader left it). */
+  payableHere: boolean;
   planId?: number;
   requestId?: number;
 };
@@ -742,18 +819,36 @@ export const buildEMIStrip = (requests: EMIRequest[], plans: EMIPlanWithPayer[])
       groupId: request.group_id,
       friendId: request.owner_friend_id ?? null,
       owedAmount: request.owed_amount,
+      payableHere: canPayOnEMI(request),
       requestId: request.id,
     };
     if (request.status === 'pending') {
+      const rest = restDue(request.dues);
       return {
         ...base,
         heading: `${owner} added you to an EMI`,
-        line: `${formatMoney(request.monthly_amount)} a month for ${request.tenure_months} months · Accept if this is right`,
+        line: `${
+          rest
+            ? `${rest.label} · ${formatMoney(rest.amount)}`
+            : `${formatMoney(request.monthly_amount)} a month for ${request.tenure_months} months`
+        } · Accept if this is right`,
         tone: 'warning' as EMIDueTone,
         needsYou: true,
       };
     }
-    return { ...base, heading: `You pay ${owner}`, ...dueSummary(request.dues) };
+    const summary = dueSummary(request.dues);
+    const over =
+      request.status === 'stopped'
+        ? 'You left this EMI'
+        : request.status === 'ended'
+          ? `${owner} removed you`
+          : null;
+    return {
+      ...base,
+      heading: `You pay ${owner}`,
+      ...summary,
+      line: over ? `${summary.line} · ${over}` : summary.line,
+    };
   });
 
   const theirs: EMIStripItem[] = plans
@@ -773,6 +868,7 @@ export const buildEMIStrip = (requests: EMIRequest[], plans: EMIPlanWithPayer[])
         groupId: payer.group_id,
         friendId: payer.friend_id,
         owedAmount: payer.owed_amount,
+        payableHere: true,
         planId: id,
       };
     });
@@ -794,7 +890,35 @@ export const emiGroupIds = (items: EMIStripItem[]) => new Set(items.map((item) =
  * while the friend's balance says it was paid.
  */
 export const emisOwedWithFriend = (items: EMIStripItem[], friendId: number): EMIStripItem[] =>
-  items.filter((item) => item.friendId === friendId && item.owedAmount > 0);
+  items.filter((item) => item.friendId === friendId && item.owedAmount > 0 && item.payableHere);
+
+/* ------------------------------------------------------------------ *
+ * Home's "Needs you" line
+ * ------------------------------------------------------------------ */
+
+export type EMIDueNow = { requestId: number; dueId: number; label: string; owner: string; amount: number; detail: string };
+
+/**
+ * The months the reader has to pay today or is late on, most overdue first:
+ * one per EMI, the one a payment would go to. An EMI whose reminders they
+ * turned off is left out, and so is one that is over.
+ */
+export const emisDueNow = (requests: EMIRequest[]): EMIDueNow[] =>
+  requests
+    .filter((request) => request.status === 'accepted' && !request.reminders_muted)
+    .flatMap((request) => {
+      const due = payableDue(request.dues);
+      return due && (due.state === 'due' || due.state === 'overdue') ? [{ request, due }] : [];
+    })
+    .sort((a, b) => (b.due.days_overdue ?? 0) - (a.due.days_overdue ?? 0))
+    .map(({ request, due }) => ({
+      requestId: request.id,
+      dueId: due.id,
+      label: due.label,
+      owner: firstName(request.owner_name),
+      amount: dueOpenAmount(due),
+      detail: due.state === 'overdue' ? overdueLine(due) : 'Due today',
+    }));
 
 /**
  * What those EMIs come to in the friend's balance, signed the way a balance

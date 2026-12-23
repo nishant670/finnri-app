@@ -9,6 +9,7 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
  * live in Notifications under "Needs you" (`NeedsYouCards`).
  */
 export type NeedsYouKind =
+  | 'emi_due'
   | 'autopay'
   | 'sms'
   | 'first_week'
@@ -20,7 +21,7 @@ export type NeedsYouKind =
   | 'get_started';
 
 export type NeedsYouItem = {
-  /** `autopay:<occurrence id>`, or the kind for the ones there is one of. */
+  /** `autopay:<occurrence id>`, `emi_due:<due id>`, or the kind for the ones there is one of. */
   key: string;
   kind: NeedsYouKind;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
@@ -43,6 +44,8 @@ export type NeedsYouItem = {
 };
 
 export type NeedsYouInput = {
+  /** Friend's EMI: months to pay somebody back, due today or late. */
+  emiDue?: { dueId: number; label: string; owner: string; amount: string; amountSpoken?: string; detail: string }[];
   /** Autopay charges waiting for a look, in the order the card shows them. */
   autopay?: { id: number; name: string; amount: string; amountSpoken?: string }[];
   /** Bank texts in the inbox. */
@@ -67,12 +70,25 @@ export type NeedsYouInput = {
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 /**
- * Everything waiting, most pressing first: money already written (autopay),
+ * Everything waiting, most pressing first: money owed to a friend today or
+ * already late (it has a date), money already written (autopay),
  * then drafts waiting to be kept, the first week (it is dated), the guest's
  * data, and set-up last.
  */
 export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
   const items: NeedsYouItem[] = [];
+  (input.emiDue ?? []).forEach((due) =>
+    items.push({
+      key: `emi_due:${due.dueId}`,
+      kind: 'emi_due',
+      icon: 'calendar-alert',
+      title: `${due.amount} to ${due.owner}`,
+      ...(due.amountSpoken ? { spokenTitle: `${due.owner}’s EMI, ${due.amountSpoken}` } : null),
+      // How late comes first: beside the count of the rest, the end is cut short.
+      detail: `${due.detail} · ${due.label}`,
+      action: 'Open',
+    })
+  );
   (input.autopay ?? []).forEach((charge) =>
     items.push({
       key: `autopay:${charge.id}`,
