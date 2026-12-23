@@ -129,7 +129,7 @@ export function StatementSummaryCard({
           Dec 2026). What paying only this costs is said where it is chosen,
           in the payment sheet. */}
       {!settled && statement.minimum_due > 0 && statement.paid_amount < statement.minimum_due && (
-        <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+        <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: theme.text }}>
           Minimum due {formatMoney(statement.minimum_due)}
         </TText>
       )}
