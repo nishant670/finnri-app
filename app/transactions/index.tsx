@@ -92,11 +92,8 @@ import {
   useEvents,
   type FinnriEvent,
 } from '@/lib/events';
-
-const needsTransactionReview = (transaction: Transaction) => {
-  const category = String(transaction.category ?? '').trim().toLowerCase();
-  return !category || category === 'uncategorized' || transaction.accountId == null;
-};
+import { fetchDashboard } from '@/lib/insights';
+import { needsTransactionReview, reviewEditParams } from '@/lib/transaction-review';
 
 /**
  * The header's ⋯ (beside +): what the screen offers now and then, so the bar
@@ -481,6 +478,27 @@ export default function TransactionsScreen() {
     return () => clearTimeout(timer);
   }, [isLoading]);
 
+  /** Category ideas for each entry to review. Best effort: the form works without. */
+  const reviewSuggestions = useRef<Record<string, string[]>>({});
+  useEffect(() => {
+    if (!reviewMode || !token) return;
+    let live = true;
+    void fetchDashboard(token, routeStartDate, routeEndDate)
+      .then((dashboard) => {
+        if (!live) return;
+        reviewSuggestions.current = Object.fromEntries(
+          (dashboard.review_items ?? []).map((entry) => [
+            String(entry.id),
+            entry.category_suggestions ?? [],
+          ])
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [reviewMode, routeEndDate, routeStartDate, token]);
+
   const openDetail = useCallback(
     (item: Transaction, intent?: 'edit' | 'repeat', origin?: RowOrigin) => {
     router.push({
@@ -503,16 +521,21 @@ export default function TransactionsScreen() {
         // be two edit screens to keep in step. Repeat is the same form, so the
         // same argument puts it there too.
         ...(intent ? { [intent]: '1' } : {}),
+        // From "Needs review", fixing it is the errand: the form opens on what
+        // is missing, with the categories its look-alikes were given.
+        ...(reviewMode && !intent
+          ? reviewEditParams(item, reviewSuggestions.current[String(item.id)])
+          : {}),
         // C9: where the row's icon and amount were when it was tapped. Absent
         // when a swipe action was used — that push lands on a sheet, and an icon
         // flying to a place the sheet is about to cover is motion with nothing
         // to say.
-        ...(origin?.icon && !intent ? { originIcon: encodeFrame(origin.icon) } : {}),
-        ...(origin?.amount && !intent ? { originAmount: encodeFrame(origin.amount) } : {}),
+        ...(origin?.icon && !intent && !reviewMode ? { originIcon: encodeFrame(origin.icon) } : {}),
+        ...(origin?.amount && !intent && !reviewMode ? { originAmount: encodeFrame(origin.amount) } : {}),
       },
     });
     },
-    []
+    [reviewMode]
   );
 
   const openFromSwipe = useCallback(

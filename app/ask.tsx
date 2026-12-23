@@ -43,6 +43,7 @@ const STARTERS: { question: string; icon: keyof typeof MaterialCommunityIcons.gl
   { question: 'How much did I spend this month?', icon: 'wallet-outline' },
   { question: 'What was my biggest spend last week?', icon: 'trophy-outline' },
   { question: 'Where did my money go this month?', icon: 'chart-pie' },
+  { question: 'How does this month compare to last month?', icon: 'compare-horizontal' },
 ];
 
 /**

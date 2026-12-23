@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AccountIntelligence } from '@/components/insights/AccountIntelligence';
 import {
   BarRow,
   categoryTrend,
@@ -179,6 +180,7 @@ export default function SpendingAnalysisScreen() {
         </InsightCard>
         <CategoryBreakdown dashboard={dashboard} periodLabel={periodLabel} />
         <TopMerchants dashboard={dashboard} periodLabel={periodLabel} />
+        <AccountIntelligence dashboard={dashboard} />
         <BehavioralInsights dashboard={dashboard} periodLabel={periodLabel} />
 
         <Button

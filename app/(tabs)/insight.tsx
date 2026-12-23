@@ -10,6 +10,7 @@ import { InsightsSkeleton } from '@/components/insights/InsightsSkeleton';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { StateView } from '@/components/ui/StateView';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { useMoneyCheck } from '@/hooks/use-money-check';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { DashboardResponse, fetchDashboard } from '@/lib/insights';
@@ -21,19 +22,15 @@ import {
 import { subscribeTransactionsChanged } from '@/lib/transaction-events';
 import { formatApiDate } from '@/lib/transactions';
 
-import { AccountIntelligence } from '@/components/insights/AccountIntelligence';
-import { AllClearCard } from '@/components/insights/AllClearCard';
 import { MoneyCheckCard } from '@/components/insights/MoneyCheckCard';
-import { BudgetWatchSection } from '@/components/insights/BudgetWatch';
 import { InsightsHeader } from '@/components/insights/InsightsHeader';
 import { InsightsUnlockProgressCard } from '@/components/insights/InsightsUnlockProgressCard';
-import { NeedsReview } from '@/components/insights/NeedsReview';
 import { Reflow } from '@/components/insights/Reflow';
 import {
-  AskSuggestions,
+  AskLine,
   GlanceCard,
   QuickFacts,
-  ReviewsSection,
+  ReviewChips,
   StandsOut,
 } from '@/components/insights/InsightsGlance';
 import { SpendingAnalysisCard } from '@/components/insights/SpendingAnalysisCard';
@@ -117,19 +114,6 @@ export default function InsightScreen() {
 
   const insightLevel = useMemo(() => (dashboard ? getInsightLevel(dashboard) : 0), [dashboard]);
   const reviewItems = useMemo(() => (dashboard ? getNeedsReview(dashboard) : []), [dashboard]);
-  const previewReviewItems = useMemo(() => reviewItems.slice(0, 3), [reviewItems]);
-  const allClear = useMemo(
-    () =>
-      Boolean(
-        dashboard &&
-        dashboard.summary.transaction_count > 0 &&
-        reviewItems.length === 0 &&
-        !dashboard.budget_statuses?.some((budget) => budget.status !== 'safe') &&
-        dashboard.recurring_candidates.length === 0 &&
-        !dashboard.insights.some((insight) => insight.severity === 'warning')
-      ),
-    [dashboard, reviewItems.length]
-  );
   const overview = dashboard?.overview ?? null;
   /**
    * The state the whole tab used to have no answer for: a window with nothing
@@ -141,6 +125,8 @@ export default function InsightScreen() {
    * true description of the window, and a false one of the account.
    */
   const periodIsEmpty = periodIsEmptyButAccountIsNot(dashboard);
+  // B4: always last month's, and not before there is enough logged to check.
+  const moneyCheck = useMoneyCheck(insightLevel >= 2);
 
   const openSpendingAnalysis = () => {
     if (!dashboard) return;
@@ -155,11 +141,6 @@ export default function InsightScreen() {
   };
   const windowStart = currentRange.start ?? new Date();
   const monthName = windowStart.toLocaleDateString('en-GB', { month: 'long' });
-  const previousMonthName = new Date(
-    windowStart.getFullYear(),
-    windowStart.getMonth() - 1,
-    1
-  ).toLocaleDateString('en-GB', { month: 'long' });
   const glanceHeading =
     currentRange.preset === 'this_month' ? `Spent in ${monthName} so far` : `Spent · ${currentRange.label}`;
 
@@ -237,14 +218,11 @@ export default function InsightScreen() {
         }>
         {error && <ErrorBanner message={error} onRetry={() => void loadData()} />}
 
-        {/* B4: last month's money check leads, whatever period is picked.
-            Not before there is enough logged to check. */}
-        {insightLevel >= 2 ? <MoneyCheckCard /> : null}
-
-        {/* First on the screen and independent of the period, because it is the
-            one thing that is still true when the period is empty — and because
-            a month means very little until there is something to read it
-            against. See `OverviewBand`. */}
+        {/* An empty period (every 1st of the month) leads with what is still
+            true: last month's check, and the months to go back to. With a
+            period to read, the check is a row in "What stands out" and the
+            months are in the period picker. */}
+        {periodIsEmpty && moneyCheck ? <MoneyCheckCard check={moneyCheck} /> : null}
         {overview?.has_history && periodIsEmpty ? (
           <Reflow>
             <OverviewBand
@@ -293,84 +271,33 @@ export default function InsightScreen() {
           </>
         ) : null}
 
-        {/* P30 + P34: what stands out, with suspected subscriptions asked about inline. */}
-        {insightLevel >= 2 && !periodIsEmpty ? (
+        {/* P30 + C7: the one list to look at. An entry to fix shows even
+            before there is enough logged for patterns. */}
+        {!periodIsEmpty && (insightLevel >= 2 || reviewItems.length > 0) ? (
           <Reflow>
             <StandsOut
               dashboard={dashboard}
               rangeLabel={currentRange.label}
-              onChanged={() => void loadData(true)}
+              check={moneyCheck}
+              withPatterns={insightLevel >= 2}
             />
           </Reflow>
         ) : null}
 
-        {/* P32 */}
+        {insightLevel >= 2 && dashboard.summary.transaction_count > 0 ? (
+          <Reflow>
+            <SpendingAnalysisCard dashboard={dashboard} onDetails={openSpendingAnalysis} />
+          </Reflow>
+        ) : null}
+
         {insightLevel >= 2 ? (
           <Reflow>
-            <AskSuggestions monthName={monthName} previousMonthName={previousMonthName} />
+            <View style={{ gap: 12 }}>
+              <AskLine thisMonth={currentRange.preset === 'this_month'} />
+              <ReviewChips />
+            </View>
           </Reflow>
         ) : null}
-
-        {/* P31: one Reviews section, this week and last month. */}
-        {insightLevel >= 2 ? (
-          <Reflow>
-            <ReviewsSection dashboard={dashboard} />
-          </Reflow>
-        ) : null}
-
-        {insightLevel >= 3 && allClear && (
-          <Reflow>
-            <AllClearCard dashboard={dashboard} />
-          </Reflow>
-        )}
-
-        {insightLevel >= 2 && dashboard.summary.transaction_count > 0 && (
-          <Reflow>
-            <SpendingAnalysisCard
-              dashboard={dashboard}
-              onDetails={openSpendingAnalysis}
-              showTrend={false}
-            />
-          </Reflow>
-        )}
-
-
-        {insightLevel >= 3 &&
-          dashboard.budget_statuses?.some((budget) => budget.status !== 'safe') && (
-            <Reflow>
-              <BudgetWatchSection dashboard={dashboard} rangeLabel={currentRange.label} />
-            </Reflow>
-          )}
-
-
-        {insightLevel >= 4 && dashboard.account_spending.length > 0 && (
-          <Reflow>
-            <AccountIntelligence dashboard={dashboard} />
-          </Reflow>
-        )}
-
-        {/* The months strip, under everything about this window. */}
-        {overview?.has_history && !periodIsEmpty ? (
-          <Reflow>
-            <OverviewBand
-              overview={overview}
-              selectedMonth={selectedMonthKey(currentRange)}
-              onSelectMonth={(month) => setCurrentRange(rangeForOverviewMonth(month))}
-            />
-          </Reflow>
-        ) : null}
-
-        {previewReviewItems.length > 0 && (
-          <Reflow>
-            <NeedsReview
-              entries={previewReviewItems}
-              totalCount={reviewItems.length}
-              periodStart={dashboard.period.start}
-              periodEnd={dashboard.period.end}
-              onLinked={() => void loadData(true)}
-            />
-          </Reflow>
-        )}
       </ScrollView>
 
       <PeriodPicker
@@ -378,6 +305,7 @@ export default function InsightScreen() {
         onClose={() => setPickerVisible(false)}
         onSelect={setCurrentRange}
         currentRange={currentRange}
+        overview={overview}
       />
     </SafeAreaView>
   );

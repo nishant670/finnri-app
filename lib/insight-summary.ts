@@ -1,4 +1,3 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CURRENCY_SYMBOL } from '@/constants/Currency';
 import { formatMoney } from '@/lib/money';
 import { DashboardResponse, InsightCard, moneyOutOf } from '@/lib/insights';
@@ -77,19 +76,6 @@ export const getNeedsReview = (dashboard: DashboardResponse) => {
   const apiItems = dashboard.review_items ?? [];
   if (apiItems.length > 0) return apiItems;
   return dashboard.recent_transactions.filter(needsTransactionReview);
-};
-export const getReviewReasons = (entry: DashboardResponse['recent_transactions'][number]) => {
-  const reasons: { label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [];
-  const category = String(entry.category ?? '').trim();
-  if (!category) {
-    reasons.push({ label: 'Missing category', icon: 'shape-outline' });
-  } else if (category.toLowerCase() === 'uncategorized') {
-    reasons.push({ label: 'Uncategorized', icon: 'shape-plus-outline' });
-  }
-  if (!entry.account_id) {
-    reasons.push({ label: 'Missing account', icon: 'credit-card-outline' });
-  }
-  return reasons.length > 0 ? reasons : [{ label: 'Needs review', icon: 'playlist-check' }];
 };
 /**
  * The hero card. It returns the insight it promoted so Smart Alerts can drop
