@@ -57,6 +57,7 @@ import {
   type TransactionSaveProgress,
 } from '@/lib/transaction-composer';
 import { haptics } from '@/lib/haptics';
+import { groupLinkMessage } from '@/lib/split-invite-link';
 import { readJoinedGroupParam } from '@/lib/split-joined-group';
 import {
   BalanceFilterSheet,
@@ -2014,7 +2015,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       const invite = await createSplitGroupInviteLink(token, summary.group.id);
       await Share.share({
         title: `Join ${summary.group.name} on Finnri`,
-        message: `Join ${summary.group.name} on Finnri to track shared expenses together: ${invite.url}`,
+        message: groupLinkMessage(summary.group.name, invite.url),
         url: invite.url,
       });
     } catch (inviteError) {

@@ -13,6 +13,7 @@ import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
 import { HapticSwitch } from '@/components/ui/HapticSwitch';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { INVITE_LINK_LIFETIME } from '@/lib/split-invite-link';
 import type { SplitGroupDirectInvite } from '@/lib/splits';
 
 const TText = cssInterop(ThemedText, { className: 'style' });
@@ -124,7 +125,7 @@ export function GroupSettingsModal({
                 <SettingsActionRow
                   icon="link-variant"
                   label="Share a group link"
-                  caption="Anyone with the link can join"
+                  caption={`Anyone with the link can join for ${INVITE_LINK_LIFETIME}`}
                   onPress={() => onInviteViaLink(summary)}
                 />
               </>
