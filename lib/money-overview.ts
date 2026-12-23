@@ -1,6 +1,7 @@
 import { isPayLater } from './account-display';
 import { isLinkedAccount } from './account-links';
 import { normalizeAccountType, type Account, type AccountType } from './accounts';
+import type { DashboardBudgetStatus } from './insights';
 import { formatMoney } from './money';
 import type { UpcomingDue } from './upcoming';
 
@@ -119,6 +120,14 @@ export const accountKindGroups = (accounts: Account[]): AccountKindGroup[] =>
 export const overviewDues = (dues: UpcomingDue[], count = 3) =>
   [...dues]
     .sort((a, b) => a.daysUntil - b.daysUntil)
+    .slice(0, count);
+
+const BUDGET_URGENCY: Partial<Record<DashboardBudgetStatus['status'], number>> = { exceeded: 0, watch: 1 };
+
+/** The few budgets worth a place on the overview: over the limit, then near it, then the rest as they come. */
+export const overviewBudgets = (budgets: DashboardBudgetStatus[], count = 3) =>
+  [...budgets]
+    .sort((a, b) => (BUDGET_URGENCY[a.status] ?? 2) - (BUDGET_URGENCY[b.status] ?? 2))
     .slice(0, count);
 
 /**

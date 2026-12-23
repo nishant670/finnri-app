@@ -9,6 +9,8 @@ import { GetStartedCard, getStartedSteps } from '@/components/home/GetStartedCar
 import { GuestUpgradePrompt } from '@/components/home/GuestUpgradePrompt';
 import { SmsInboxCard, useSmsWaitingCount } from '@/components/home/SmsInboxCard';
 import { UpdateCard } from '@/components/home/UpdateCard';
+import { AccountPromptCards } from '@/components/notifications/AccountPromptCards';
+import { useAccountPrompts } from '@/components/notifications/useAccountPrompts';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { fetchAccounts } from '@/lib/accounts';
@@ -37,7 +39,8 @@ type SetUp = { hasAccount: boolean; hasBudget: boolean };
  * The prompt cards that used to stack on Home, under "Needs you" in
  * Notifications (cleaner screens, C4, 17 Dec 2026): the swipe autopay card,
  * bank texts, the first week, guest save, the update and Finish setting up.
- * Home names the top one on its Needs-you line and opens this screen.
+ * Home names the top one on its Needs-you line and opens this screen. The two
+ * account prompts came from Money's Accounts list and are not on Home's line.
  *
  * It reads what it needs itself, so it is right however the screen was
  * reached (a push, the bell). A read that fails only hides its card.
@@ -68,6 +71,7 @@ export function NeedsYouCards({
   const [entryCount, setEntryCount] = useState<number | null>(null);
   const [setUp, setSetUp] = useState<SetUp | null>(null);
   const smsCount = useSmsWaitingCount();
+  const accountPrompts = useAccountPrompts();
   const updateShows = useAppUpdateStore((state) => state.offer.kind === 'card');
 
   /**
@@ -187,10 +191,11 @@ export function NeedsYouCards({
     (showFirstWeek ? 1 : 0) +
     (showGuest ? 1 : 0) +
     (updateShows ? 1 : 0) +
+    accountPrompts.count +
     (showGetStarted ? 1 : 0);
   useEffect(() => {
-    if (settled) onCount(count);
-  }, [count, onCount, settled]);
+    if (settled && accountPrompts.ready) onCount(count);
+  }, [accountPrompts.ready, count, onCount, settled]);
   const autopayKey = autopay.map((item) => item.id).join(',');
   useEffect(
     () => onAutopayIds(autopayKey ? autopayKey.split(',').map(Number) : []),
@@ -228,6 +233,7 @@ export function NeedsYouCards({
         />
       ) : null}
       <UpdateCard />
+      <AccountPromptCards prompts={accountPrompts} />
       {showGetStarted ? (
         <GetStartedCard
           steps={steps}
