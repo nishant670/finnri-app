@@ -19,10 +19,11 @@ import { AppState } from 'react-native';
  */
 const NEW_SESSION_AFTER_MS = 60 * 60 * 1000;
 
-export type SessionPopup = 'whats_new' | 'plans' | 'gift' | 'invite';
+export type SessionPopup = 'whats_new' | 'plans' | 'gift' | 'invite' | 'rating';
 
 let claimed: SessionPopup | null = null;
 let questioned = false;
+let troubled = false;
 let leftAt: number | null = null;
 
 /** Takes the session's one pop-up. False when it is already gone. */
@@ -43,6 +44,13 @@ export const noteSessionQuestion = () => {
   questioned = true;
 };
 
+/** Something failed in front of the person: no asking for a rating today. */
+export const noteSessionTrouble = () => {
+  troubled = true;
+};
+
+export const hadSessionTrouble = () => troubled;
+
 /** Whether anything at all has interrupted this session: the plans sheet's test. */
 export const hasSessionInterruption = () => claimed !== null || questioned;
 
@@ -50,6 +58,7 @@ export const hasSessionInterruption = () => claimed !== null || questioned;
 export const resetSessionPopups = () => {
   claimed = null;
   questioned = false;
+  troubled = false;
 };
 
 /** Registered on import, so it runs before any screen's own return-to-app check. */

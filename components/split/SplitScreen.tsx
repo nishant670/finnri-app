@@ -95,6 +95,7 @@ import { userDisplayName } from '@/lib/display-name';
 import { fetchEntry, updateEntry } from '@/lib/entries';
 import type { ApiEntry } from '@/lib/transactions';
 import { formatMoney, toAmountString } from '@/lib/money';
+import { considerRatingPrompt } from '@/lib/rating-prompt';
 import { newIdempotencyKey, refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { resolveAttachmentForSave } from '@/lib/uploads';
 import {
@@ -667,6 +668,14 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       void loadSplitData();
     }, [loadSplitData])
   );
+
+  // Settling up may be followed by Play's rating card, but only while they are
+  // still looking at it: leaving the screen or opening a form calls it off.
+  const cancelRatingPrompt = useRef<(() => void) | null>(null);
+  useFocusEffect(useCallback(() => () => cancelRatingPrompt.current?.(), []));
+  useEffect(() => {
+    if (modal) cancelRatingPrompt.current?.();
+  }, [modal]);
 
   const loadDeviceContacts = useCallback(async () => {
     setContactsLoading(true);
@@ -1849,6 +1858,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           title: 'Waiting on confirmation',
           message: `${friend?.name?.trim() || 'Your friend'} has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.`,
         });
+      } else {
+        cancelRatingPrompt.current = considerRatingPrompt();
       }
     } catch (saveError) {
       const message = await refreshAfterMoneyWriteConflict(saveError, loadSplitData);

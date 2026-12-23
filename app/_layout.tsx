@@ -36,6 +36,7 @@ import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
 import { unlockApp } from '@/lib/app-relock';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
+import { noteRatingEligibleSince } from '@/lib/rating-prompt';
 import { startRecentsPrivacy } from '@/lib/recents-privacy';
 import {
   isNewPushTap,
@@ -160,6 +161,7 @@ export default function RootLayout() {
     unlockApp();
     beginLaunch();
     markAppLaunching();
+    void noteRatingEligibleSince();
   }, []);
 
   useEffect(() => {

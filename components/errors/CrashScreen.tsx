@@ -10,6 +10,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { reportHandledError } from '@/lib/crash-reporting';
+import { noteSessionTrouble } from '@/lib/session-popups';
 
 /**
  * What a render error shows instead of a white screen (APP-2).
@@ -56,6 +57,7 @@ function useReportOnce(error: Error, boundary: Variant) {
   useEffect(() => {
     if (reported.current === error) return;
     reported.current = error;
+    noteSessionTrouble();
     const key = `${boundary}|${route}|${error.name}|${error.message}`;
     const now = Date.now();
     const last = lastReported.get(key);
