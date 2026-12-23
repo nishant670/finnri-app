@@ -1,4 +1,4 @@
-import { Linking, Share } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
 
 import { formatDayMonth } from './datetime';
 import { formatMoney } from './money';
@@ -91,7 +91,7 @@ export const whatsAppChatLink = (phone: string | null | undefined, message: stri
   return number ? `https://wa.me/${number}?text=${encodeURIComponent(message)}` : null;
 };
 
-export type NudgeChannel = 'whatsapp' | 'share' | 'none';
+export type NudgeChannel = 'whatsapp' | 'share' | 'unsure' | 'none';
 
 /**
  * Sends the owner to the friend's WhatsApp chat with the nudge written, when
@@ -100,6 +100,8 @@ export type NudgeChannel = 'whatsapp' | 'share' | 'none';
  *
  * Says which way it went, and `none` when the share sheet was closed without
  * sending, so the caller records a nudge only when one may have gone out.
+ * Android's share sheet never says which, so there it is `unsure` and the
+ * caller asks.
  */
 export const nudgeFriendAboutEMI = async (
   nudge: EMINudge,
@@ -117,7 +119,8 @@ export const nudgeFriendAboutEMI = async (
   }
   try {
     const result = await Share.share({ message });
-    return result.action === Share.dismissedAction ? 'none' : 'share';
+    if (result.action === Share.dismissedAction) return 'none';
+    return Platform.OS === 'android' ? 'unsure' : 'share';
   } catch {
     return 'none';
   }

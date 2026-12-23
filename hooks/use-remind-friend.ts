@@ -5,10 +5,9 @@ import { Platform, Share } from 'react-native';
 
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
-import { showAppToast } from '@/lib/app-toast';
+import { askWhetherSent } from '@/lib/ask-sent';
 import { withDeadline } from '@/lib/deadline';
 import { fetchShareLink, markFriendReminded, remindMessageWithLink, settleUrl } from '@/lib/split-share';
-import { whenBackInApp } from '@/lib/when-back';
 
 /** Asked once per phone: a reminder is a bad moment to be asked twice. */
 const UPI_PROMPT_KEY = 'finnri_upi_id_prompt_shown';
@@ -35,30 +34,6 @@ const markUpiPromptShown = async () => {
  * past this the reminder goes without the link rather than the tap looking dead.
  */
 export const SHARE_LINK_DEADLINE_MS = 6000;
-
-/** Coming back from another app, people need a moment to find the question. */
-export const SENT_QUESTION_MS = 8000;
-
-/**
- * Android can't tell a sent reminder from a closed share sheet, so it is asked
- * (the owner's choice, 23 Dec 2026). No answer counts nothing, and Finnri's own
- * reminder goes out as planned.
- */
-const askWhetherSent = (token: string, friendId: number) =>
-  whenBackInApp(() => {
-    // Signed out, or somebody else, by the time they came back.
-    const stillThem = () => useAuthStore.getState().token === token;
-    if (!stillThem()) return;
-    showAppToast({
-      message: 'Sent the reminder?',
-      icon: 'bell-ring-outline',
-      dwellMs: SENT_QUESTION_MS,
-      actionLabel: 'Yes',
-      onAction: () => {
-        if (stillThem()) void markFriendReminded(token, friendId);
-      },
-    });
-  });
 
 type RemindOptions = {
   /**
@@ -119,8 +94,11 @@ export function useRemindFriend({ beforeNavigate }: RemindOptions = {}) {
           // (SPL-AUTOREMIND). iOS says when the sheet was closed instead;
           // Android answers "shared" as the sheet opens, whatever follows.
           if (token && result?.action === Share.sharedAction) {
-            if (Platform.OS === 'android') askWhetherSent(token, friend.id);
-            else void markFriendReminded(token, friend.id);
+            if (Platform.OS === 'android') {
+              askWhetherSent(token, () => void markFriendReminded(token, friend.id));
+            } else {
+              void markFriendReminded(token, friend.id);
+            }
           }
         } catch {
           // Closing the sheet, or a share target failing, is not an app error.

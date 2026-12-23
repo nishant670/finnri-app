@@ -7,9 +7,10 @@ import { AppState, Platform, Share, type AppStateStatus } from 'react-native';
 
 import { AppToastHost } from '@/components/ui/AppToastHost';
 import { useAuthStore } from '@/hooks/use-auth-store';
-import { SENT_QUESTION_MS, useRemindFriend } from '@/hooks/use-remind-friend';
+import { useRemindFriend } from '@/hooks/use-remind-friend';
 import { unlockApp, useAppRelock } from '@/lib/app-relock';
 import { clearAppToast, useAppToast } from '@/lib/app-toast';
+import { SENT_QUESTION_MS } from '@/lib/ask-sent';
 import * as splitShare from '@/lib/split-share';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));

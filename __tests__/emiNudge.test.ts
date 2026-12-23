@@ -1,4 +1,4 @@
-import { Linking, Share } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
 
 import {
   emiInviteMessage,
@@ -110,6 +110,16 @@ describe('nudgeFriendAboutEMI', () => {
     openURL.mockRejectedValue(new Error('no handler'));
     expect(await nudgeFriendAboutEMI(nudge(), '98765 43210')).toBe('share');
     expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('is unsure on Android, whose share sheet always says shared', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      expect(await nudgeFriendAboutEMI(nudge(), '')).toBe('unsure');
+      expect(await nudgeFriendAboutEMI(nudge(), '98765 43210')).toBe('whatsapp');
+    } finally {
+      os.restore();
+    }
   });
 
   it('says nothing was sent when the share sheet is closed or fails', async () => {
