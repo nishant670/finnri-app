@@ -14,6 +14,7 @@ import { PressableView } from '@/components/ui/PressableView';
 import { Segments } from '@/components/ui/Segments';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
 import { mixHex, withAlpha } from '@/constants/theme';
+import { WhatsNewRow } from '@/components/whats-new/WhatsNewRow';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { fetchAccounts, type Account } from '@/lib/accounts';
@@ -136,6 +137,7 @@ export default function NotificationsScreen() {
   /** Null until the cards have read what they show, so "Nothing yet" does not flash first. */
   const [cardCount, setCardCount] = useState<number | null>(null);
   const shownCards = cardCount ?? 0;
+  const [notesShown, setNotesShown] = useState(false);
   const [cardAutopayIds, setCardAutopayIds] = useState<number[]>([]);
   const [showAutopayList, setShowAutopayList] = useState(false);
   const needs = useMemo(
@@ -759,7 +761,7 @@ export default function NotificationsScreen() {
             </ThemedText>
           ) : null}
 
-          {needs.length === 0 && updates.length === 0 && cardCount === 0 ? (
+          {needs.length === 0 && updates.length === 0 && cardCount === 0 && !notesShown ? (
             <>
               <ThemedText tone="muted" style={styles.groupLabel}>
                 Nothing yet
@@ -823,6 +825,8 @@ export default function NotificationsScreen() {
               </View>
             </View>
           ) : null}
+
+          <WhatsNewRow onShown={setNotesShown} />
 
           {updates.length > 0 ? (
             <View testID="notifications-updates">

@@ -47,8 +47,6 @@ import { haptics } from '@/lib/haptics';
 import { createDefaultEntryForm, resolveAccountForEntry } from '@/lib/home-capture';
 import { formatMoney, toAmountString } from '@/lib/money';
 import {
-  budgetAlertDialog,
-  fetchNewUnreadBudgetNotification,
   fetchUnreadBudgetNotificationIds,
 } from '@/lib/notifications';
 import {
@@ -81,6 +79,7 @@ import {
 } from '@/lib/transaction-filters';
 import { Transaction } from '@/types/transaction';
 import { EventPickerSheet } from '@/components/events/EventPickerSheet';
+import { useBudgetAlert } from '@/hooks/use-budget-alert';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import {
   EVENT_ENTRIES_PER_CALL,
@@ -598,24 +597,7 @@ export default function TransactionsScreen() {
     setIsExportOpen(true);
   }, [exportParam]);
 
-  const offerBudgetAlert = useCallback(
-    async (budgetNotificationIds: Set<number>) => {
-      if (!token) return;
-      const notification = await fetchNewUnreadBudgetNotification(
-        token,
-        budgetNotificationIds
-      ).catch(() => null);
-      if (
-        notification &&
-        (await dialog.confirm({
-          ...budgetAlertDialog(notification),
-        }))
-      ) {
-        router.push('/budgets');
-      }
-    },
-    [dialog, token]
-  );
+  const offerBudgetAlert = useBudgetAlert(token);
 
   const saveNew = useCallback(
     async (formData: EntryForm) => {

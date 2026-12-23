@@ -7,8 +7,9 @@ import { ThemedConfirmDialog } from '@/components/ui/ThemedConfirmDialog';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useOnAppUnlocked } from '@/hooks/use-relock-gate';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
-import { relockIfDue } from '@/lib/app-relock';
-import { deferSplitInvite, isSplitInviteDeferred } from '@/lib/split-invite-deferrals';
+import { isAppRelocked, relockIfDue } from '@/lib/app-relock';
+import { claimSessionPopup, isSessionPopupClaimed } from '@/lib/session-popups';
+import { deferredSplitInvites, deferSplitInvite } from '@/lib/split-invite-deferrals';
 import { joinedGroupRoute } from '@/lib/split-joined-group';
 import {
   acceptSplitGroupInvite,
@@ -25,12 +26,15 @@ import {
  * group; check later, and it waits unread in notifications exactly as it was.
  * Neither answer is the quiet one — closing the dialog is a deferral, not a
  * refusal, and nothing is marked read until it is actually acted on.
+ *
+ * Each invite asks once, one a session (`lib/session-popups`). The rest wait
+ * behind the bell.
  */
 export function SplitInvitePrompt() {
   const router = useRouter();
   const token = useAuthStore((state) => state.token);
   const dialog = useAppDialog();
-  const [invites, setInvites] = useState<PendingSplitGroupInvite[]>([]);
+  const [current, setCurrent] = useState<PendingSplitGroupInvite | null>(null);
   const [accepting, setAccepting] = useState(false);
   const loadingRef = useRef(false);
 
@@ -39,11 +43,15 @@ export function SplitInvitePrompt() {
     // button that acts without the PIN. `relockIfDue` because this runs on the
     // same return to the app that raises the lock, possibly before the lock's
     // own listener has. It asks again once the PIN is in (below).
-    if (!token || loadingRef.current || relockIfDue()) return;
+    if (!token || loadingRef.current || relockIfDue() || isSessionPopupClaimed()) return;
     loadingRef.current = true;
     try {
-      const pending = await fetchPendingSplitGroupInvites(token);
-      setInvites(pending.filter((invite) => !isSplitInviteDeferred(invite.id)));
+      const [pending, deferred] = await Promise.all([
+        fetchPendingSplitGroupInvites(token),
+        deferredSplitInvites(),
+      ]);
+      const next = pending.find((invite) => !deferred.has(invite.id));
+      if (next && !isAppRelocked() && claimSessionPopup('invite')) setCurrent(next);
     } finally {
       loadingRef.current = false;
     }
@@ -51,7 +59,7 @@ export function SplitInvitePrompt() {
 
   useEffect(() => {
     if (!token) {
-      setInvites([]);
+      setCurrent(null);
       return;
     }
     void loadPendingInvites();
@@ -68,12 +76,10 @@ export function SplitInvitePrompt() {
 
   useOnAppUnlocked(() => void loadPendingInvites());
 
-  const current = invites[0] ?? null;
-
   const deferInvite = () => {
     if (!current) return;
-    deferSplitInvite(current.id);
-    setInvites((pending) => pending.filter((invite) => invite.id !== current.id));
+    void deferSplitInvite(current.id);
+    setCurrent(null);
   };
 
   const acceptInvite = async () => {
@@ -81,11 +87,10 @@ export function SplitInvitePrompt() {
     setAccepting(true);
     try {
       const joined = await acceptSplitGroupInvite(token, current.token);
-      const remaining = invites.filter((invite) => invite.id !== current.id);
-      setInvites(remaining);
+      setCurrent(null);
       // Land in the group itself, so "you have joined" is something the user
       // sees rather than something they are told.
-      if (remaining.length === 0) router.push(joinedGroupRoute(joined?.group?.id ?? current.group_id));
+      router.push(joinedGroupRoute(joined?.group?.id ?? current.group_id));
     } catch (acceptError) {
       // The dialog owns the screen, so the failure has to replace it rather
       // than sit behind it. Deferring keeps the invite in notifications, where

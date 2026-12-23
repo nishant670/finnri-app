@@ -19,11 +19,14 @@ export function SaveConfirmationToast({
   anim,
   actionLabel,
   onAction,
+  bottom = SAVE_TOAST_BOTTOM_OFFSET,
 }: {
   message: string;
   anim: RNAnimated.Value;
   actionLabel?: string;
   onAction?: () => void;
+  /** Above the tab bar's edge on Home; other screens sit it clear of their own. */
+  bottom?: number;
 }) {
   const theme = useThemeTokens().colors;
   const hasAction = !!actionLabel && !!onAction;
@@ -37,7 +40,7 @@ export function SaveConfirmationToast({
       accessibilityLiveRegion="polite"
       className="absolute self-center z-50 flex-row items-center gap-2 rounded-full px-3 py-2 shadow-md"
       style={{
-        bottom: SAVE_TOAST_BOTTOM_OFFSET,
+        bottom,
         maxWidth: width - TOAST_SIDE_MARGIN * 2,
         backgroundColor: theme.accent,
         opacity: anim,

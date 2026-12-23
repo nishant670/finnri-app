@@ -5,6 +5,7 @@ import { resetAffordCheck } from '@/hooks/use-afford-store';
 import { resetDismissedPaywalls } from '@/hooks/use-entitlement-gate';
 import { dropLaunchHandoff } from '@/lib/launch-handoff';
 import { dropSharedText } from '@/lib/shared-text';
+import { resetSessionPopups } from '@/lib/session-popups';
 import { resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
 
 export type User = {
@@ -52,7 +53,8 @@ export const useAuthStore = create<AuthState>()(
         // widget recording still waiting to be read (a paid read), or a bank
         // text shared to Finnri and not yet in an inbox.
         resetDismissedPaywalls();
-        resetDeferredSplitInvites();
+        void resetDeferredSplitInvites();
+        resetSessionPopups();
         dropLaunchHandoff();
         dropSharedText();
         resetAffordCheck();

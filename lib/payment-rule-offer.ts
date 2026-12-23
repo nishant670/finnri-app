@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { AppConfirmOptions } from '@/components/ui/AppDialogProvider';
 import { savePaymentRule, type PaymentSpendKind } from './payment-rules';
+import { noteSessionQuestion } from './session-popups';
 
 /**
  * "Always use SBI BPCL for fuel?" — asked the second time the user moves an
@@ -64,6 +65,7 @@ export async function notePaymentCorrection({
     await writeState(state);
     return 'counted';
   }
+  noteSessionQuestion();
   const yes = await confirm({
     title: `Always use ${accountName} for ${kind.label}?`,
     message: `New ${kind.label} expenses will start on ${accountName}. You can still change it each time, and remove the rule from the account's page.`,
