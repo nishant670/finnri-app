@@ -35,6 +35,8 @@ import {
 } from '@/components/insights/InsightsGlance';
 import { SpendingAnalysisCard } from '@/components/insights/SpendingAnalysisCard';
 import { getInsightLevel, getNeedsReview } from '@/lib/insight-summary';
+import { isKeptWeek } from '@/lib/kept';
+import { considerRatingPrompt } from '@/lib/rating-prompt';
 
 const defaultRange = (): DateRange => {
   const current = new Date();
@@ -113,6 +115,17 @@ export default function InsightScreen() {
   );
 
   const insightLevel = useMemo(() => (dashboard ? getInsightLevel(dashboard) : 0), [dashboard]);
+  // Seeing money kept a week into the month is a good moment (PRD-5). Focus, not
+  // mount: this tab stays mounted, and must not ask over another screen.
+  const isGoodMoment =
+    !error &&
+    insightLevel >= 3 &&
+    currentRange.preset === 'this_month' &&
+    !!dashboard &&
+    isKeptWeek(dashboard.summary);
+  useFocusEffect(
+    useCallback(() => (isGoodMoment ? considerRatingPrompt() : undefined), [isGoodMoment])
+  );
   const reviewItems = useMemo(() => (dashboard ? getNeedsReview(dashboard) : []), [dashboard]);
   const overview = dashboard?.overview ?? null;
   /**

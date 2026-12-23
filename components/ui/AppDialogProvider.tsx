@@ -7,6 +7,7 @@ import {
   ThemedConfirmDialog,
   type AlertTone,
 } from '@/components/ui/ThemedConfirmDialog';
+import { noteSessionTrouble } from '@/lib/session-popups';
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -109,7 +110,10 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
 
   const alert = useCallback(
     (options: AppAlertOptions) =>
-      new Promise<void>((resolve) => push({ ...options, kind: 'alert', resolve })),
+      new Promise<void>((resolve) => {
+        if (options.tone === 'error') noteSessionTrouble();
+        push({ ...options, kind: 'alert', resolve });
+      }),
     [push]
   );
 

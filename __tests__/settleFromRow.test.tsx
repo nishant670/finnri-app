@@ -2,6 +2,11 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import SplitScreen from '@/components/split/SplitScreen';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
+import { considerRatingPrompt } from '@/lib/rating-prompt';
+
+jest.mock('@/lib/rating-prompt', () => ({ considerRatingPrompt: jest.fn(() => jest.fn()) }));
+
+beforeEach(() => (considerRatingPrompt as jest.Mock).mockClear());
 
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
@@ -126,6 +131,8 @@ describe('Settle up from a person (P24)', () => {
     const posts = settlementPosts();
     expect(JSON.parse(String(posts[0][1]?.body)).direction).toBe('friend_paid_user');
     expect(screen.queryByText('Waiting on confirmation')).toBeNull();
+    // Settled with nothing left to agree: a moment Play may ask about.
+    await waitFor(() => expect(considerRatingPrompt).toHaveBeenCalledTimes(1));
   });
 
   it('asks nothing twice when Save settlement is tapped twice', async () => {
@@ -166,5 +173,6 @@ describe('Settle up from a person (P24)', () => {
     expect(JSON.parse(String(settlementPosts()[0][1]?.body)).direction).toBe('user_paid_friend');
     expect(screen.queryByText(/from Biwi\?$/)).toBeNull();
     expect(await screen.findByText('Waiting on confirmation')).toBeTruthy();
+    expect(considerRatingPrompt).not.toHaveBeenCalled();
   });
 });
