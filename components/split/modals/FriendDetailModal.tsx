@@ -27,6 +27,7 @@ import type {
 } from '@/components/split/split-types';
 import { ThemedText } from '@/components/themed-text';
 import { AnimatedBottomSheet } from '@/components/ui/AnimatedBottomSheet';
+import { AppToastHost } from '@/components/ui/AppToastHost';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
@@ -34,6 +35,9 @@ import type { SplitBill, SplitFriend } from '@/lib/splits';
 import { useRemindFriend } from '@/hooks/use-remind-friend';
 
 const TText = cssInterop(ThemedText, { className: 'style' });
+
+/** Clear of the floating Add expense button: 24 below it, 56 tall, and a gap. */
+const FRIEND_TOAST_ABOVE = 92;
 
 export function FriendDetailModal({
   summary: liveSummary,
@@ -282,6 +286,8 @@ export function FriendDetailModal({
         </ScrollView>
 
         <FloatingExpenseButton onPress={() => onAddExpense(friend.id)} />
+        {/* Remind asks "Sent the reminder?" here too: this sheet covers the root's. */}
+        <AppToastHost above={FRIEND_TOAST_ABOVE} />
       </View>
       {isSettlementsOpen && liveSummary ? (
         <FriendSettlementsModal

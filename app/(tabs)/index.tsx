@@ -22,6 +22,7 @@ import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
 import { useOfflineQueue } from '@/hooks/use-offline-queue';
 import { canQueueOffline, saveOrKeepOnPhone } from '@/lib/offline-queue';
+import { clearAppToast } from '@/lib/app-toast';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
 import { CAPTURE_COLLAPSED_HEIGHT, CollapsibleCapture } from '@/components/home/CollapsibleCapture';
 import {
@@ -1209,6 +1210,8 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!saveConfirmation) return undefined;
+    // Both sit at the bottom: this one is newer, so the other steps aside.
+    clearAppToast();
     saveConfirmationAnim.stopAnimation();
     saveConfirmationAnim.setValue(0);
     const animation = RNAnimated.sequence([
