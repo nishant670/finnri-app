@@ -48,6 +48,10 @@ export default function MoneyScreen() {
      * open runs again.
      */
     add?: string;
+    /** `recurring` opens Bills & dues with the payments that look recurring already open. */
+    review?: string;
+    /** With `segment=accounts`: the group to show, such as `credit_cards`. */
+    filter?: string;
     type?: string;
     name?: string;
     provider?: string;
@@ -71,6 +75,19 @@ export default function MoneyScreen() {
     if (requestedAdd) setStartAdding(true);
   }, [requestedAdd, requestedSegment]);
 
+  /** Counts the links that asked for the recurring review, so each one opens it. */
+  const [reviewRequest, setReviewRequest] = useState(0);
+  const requestedReview = toParam(params.review);
+  useEffect(() => {
+    if (requestedReview !== 'recurring') return;
+    setList('bills');
+    setReviewRequest((count) => count + 1);
+    // Used once: a later link with the same address must be seen as new.
+    router.setParams({ review: undefined });
+    // The router is the same one every time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedReview]);
+
   const openList = useCallback((next: MoneyFullList, add = false) => {
     setStartAdding(add);
     setList(next);
@@ -79,6 +96,7 @@ export default function MoneyScreen() {
   const closeList = useCallback(() => {
     setList(null);
     setStartAdding(false);
+    setReviewRequest(0);
     if (requestedSegment) router.setParams({ segment: undefined, add: undefined });
   }, [requestedSegment, router]);
 
@@ -114,13 +132,8 @@ export default function MoneyScreen() {
             ? []
             : [
                 {
-                  icon: 'party-popper',
-                  accessibilityLabel: 'Events',
-                  onPress: () => router.push('/events'),
-                },
-                {
-                  icon: 'calculator-variant-outline',
-                  accessibilityLabel: 'Calculators',
+                  icon: 'view-grid-plus-outline',
+                  accessibilityLabel: 'Tools: calculators and Plan a purchase',
                   onPress: () => router.push('/tools'),
                 },
               ]
@@ -134,14 +147,16 @@ export default function MoneyScreen() {
         <SubscriptionsPanel
           embedded
           startAdding={startAdding}
+          reviewRequest={reviewRequest}
           backRef={billsBack}
-          header={({ reload, version, add, open }) => (
+          header={({ reload, version, add, open, committed }) => (
             <UpcomingPanel
               scroll={false}
               reloadKey={version}
               onChanged={reload}
               onOpenRecurring={open}
               onAddRecurring={add}
+              committed={committed}
             />
           )}
         />
@@ -151,6 +166,7 @@ export default function MoneyScreen() {
       {list === 'goals' && <GoalsPanel key={requestedAdd ?? 'goals'} startAdding={startAdding} />}
       {list === 'accounts' && (
         <AccountsPanel
+          requestedFilter={toParam(params.filter)}
           suggestedAccount={
             params.type
               ? {

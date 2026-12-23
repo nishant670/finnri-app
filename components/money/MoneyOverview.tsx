@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/Button';
 import { ListRow } from '@/components/ui/ListRow';
 import { SkeletonCards, SkeletonFrame } from '@/components/ui/Skeleton';
 import { SCREEN_GUTTER } from '@/components/ui/theme-primitives';
-import { withAlpha } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { artForAccount } from '@/lib/account-display';
@@ -23,7 +22,7 @@ import { GoalRow } from '@/components/goals/GoalRow';
 import { useGoals } from '@/lib/goals';
 import { fetchDashboard, type DashboardBudgetStatus } from '@/lib/insights';
 import { formatMoney } from '@/lib/money';
-import { accountKindGroups, cardTotalSummary, dueAction, overviewDues } from '@/lib/money-overview';
+import { accountKindGroups, cardTotalSummary, dueAction, overviewBudgets, overviewDues } from '@/lib/money-overview';
 import { kindOf } from '@/lib/recurring';
 import { fetchRefundables, type RefundableEntry } from '@/lib/refundables';
 import { fetchSubscriptions, type Subscription } from '@/lib/subscriptions';
@@ -38,12 +37,15 @@ import {
 
 const HORIZON_DAYS = 30;
 
+const NOT_LOADED = 'This did not load. Pull down to try again.';
+
 export type MoneyFullList = 'bills' | 'budgets' | 'goals' | 'accounts';
 
 /**
  * Money opens on one overview (P17, board R5-Money-Proposals): what is due,
- * what the cards owe, the budget, and the accounts by kind. Each section's
- * "See all" opens its full list.
+ * what the cards owe, the accounts by kind, the budgets and the goals. Each
+ * section's "See all" opens its full list. A section with nothing in it is a
+ * chip at the foot instead (cleaner screens, 23 Dec).
  */
 export function MoneyOverview({
   onOpenList,
@@ -65,6 +67,13 @@ export function MoneyOverview({
   const [budgets, setBudgets] = useState<DashboardBudgetStatus[]>([]);
   /** This month's spending on the dashboard's terms (Home's figure); null until it loads. */
   const [monthSpent, setMonthSpent] = useState<{ total: number; count: number } | null>(null);
+  /** Which reads have come back at least once: a failed one is not an empty one. */
+  const [read, setRead] = useState({
+    accounts: false,
+    subscriptions: false,
+    budgets: false,
+    goals: false,
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const goals = useGoals((state) => state.goals);
@@ -101,6 +110,14 @@ export function MoneyOverview({
             : null
         );
       }
+      // A quiet goals read keeps its failure to itself; the store knows.
+      const goalStore = useGoals.getState();
+      setRead((current) => ({
+        accounts: current.accounts || nextAccounts !== null,
+        subscriptions: current.subscriptions || nextSubscriptions !== null,
+        budgets: current.budgets || dashboard !== null,
+        goals: current.goals || goalStore.loadedAt > 0,
+      }));
       setLoading(false);
       setRefreshing(false);
     },
@@ -122,6 +139,7 @@ export function MoneyOverview({
   const dueTotal = dueMonth.leftToPay;
   const overdueTotal = totalUpcomingAmount(dues.filter((due) => due.state === 'overdue'));
   const shownDues = overviewDues(dues);
+  const shownBudgets = overviewBudgets(budgets);
   const cards = cardTotalSummary(accounts);
   const groups = accountKindGroups(accounts);
   // The dashboard's total counts spending logged without an account too, so
@@ -153,6 +171,27 @@ export function MoneyOverview({
       onOpenList('bills');
     }
   };
+
+  const known = { ...read, bills: read.subscriptions && read.accounts };
+  // Something tracked but nothing due soon is not a missing section.
+  const tracksBills = subscriptions.some((item) => item.status !== 'cancelled');
+  const missing = {
+    bills: known.bills && dues.length === 0 && !tracksBills,
+    budgets: known.budgets && budgets.length === 0,
+    goals: known.goals && goals.length === 0,
+    accounts: known.accounts && groups.length === 0,
+  };
+  const starters = [
+    { shown: missing.bills, label: 'Bill', spoken: 'a bill', onPress: () => onAddTo('bills') },
+    { shown: missing.budgets, label: 'Budget', spoken: 'a budget', onPress: () => onAddTo('budgets') },
+    { shown: missing.goals, label: 'Goal', spoken: 'a goal', onPress: () => onAddTo('goals') },
+    {
+      shown: missing.accounts,
+      label: 'Account',
+      spoken: 'an account',
+      onPress: () => router.push('/accounts/manage'),
+    },
+  ].filter((starter) => starter.shown);
 
   const cardStyle = [styles.card, { backgroundColor: colors.card, borderColor: colors.border }];
 
@@ -248,206 +287,214 @@ export function MoneyOverview({
         </View>
 
         {/* Bills & dues (P18): renewals, card statements and refunds in one place. */}
-        <SectionHeading
-          title="Bills & dues"
-          link={dues.length > 0 ? 'See all' : undefined}
-          onLink={() => onOpenList('bills')}
-          onAdd={dues.length > 0 ? () => onAddTo('bills') : undefined}
-        />
-        {shownDues.length > 0 ? (
-          <View style={cardStyle}>
-            {shownDues.map((due, index) => {
-              const visual = visualFor(due);
-              const isRefund = isIncomingDue(due);
-              const amount =
-                due.amount === null
-                  ? '—'
-                  : isRefund
-                    ? formatMoney(due.amount, { sign: 'always' })
-                    : formatMoney(due.amount);
-              const action = dueAction(due);
-              const status = dueStatusLabel(due);
-              const tone =
-                due.state === 'overdue'
-                  ? due.incoming
-                    ? 'warning'
-                    : 'negative'
-                  : due.state === 'scheduled'
-                    ? 'muted'
-                    : due.incoming
-                      ? 'positive'
-                      : 'warning';
-              return action ? (
-                <ListRow
-                  key={due.key}
-                  icon={visual.icon}
-                  hue={visual.hue}
-                  title={due.title}
-                  divider={index > 0}
-                  onPress={() => openDue(due)}
-                  accessibilityLabel={`${due.title}, ${amount}, ${status}`}
-                  accessory={<View style={styles.accessory}>{accessoryFor(due)}</View>}>
-                  <DueStatusLine due={due} />
-                </ListRow>
-              ) : (
-                <ListRow
-                  key={due.key}
-                  icon={visual.icon}
-                  hue={visual.hue}
-                  title={due.title}
-                  meta={due.subtitle}
-                  amount={amount}
-                  amountTone={isRefund ? 'positive' : 'default'}
-                  status={status}
-                  statusTone={tone}
-                  divider={index > 0}
-                  onPress={() => openDue(due)}
-                />
-              );
-            })}
-          </View>
-        ) : (
-          <EmptyRow
-            icon="calendar-check"
-            title="Nothing due in the next 30 days"
-            body="Renewals, card due dates and money expected back show up here."
-            actionLabel="Add"
-            onAction={() => onAddTo('bills')}
-          />
+        {missing.bills ? null : (
+          <>
+            <SectionHeading
+              title="Bills & dues"
+              link="See all"
+              onLink={() => onOpenList('bills')}
+              onAdd={() => onAddTo('bills')}
+            />
+            {shownDues.length > 0 ? (
+              <View style={cardStyle}>
+                {shownDues.map((due, index) => {
+                  const visual = visualFor(due);
+                  const isRefund = isIncomingDue(due);
+                  const amount =
+                    due.amount === null
+                      ? '—'
+                      : isRefund
+                        ? formatMoney(due.amount, { sign: 'always' })
+                        : formatMoney(due.amount);
+                  const action = dueAction(due);
+                  const status = dueStatusLabel(due);
+                  const tone =
+                    due.state === 'overdue'
+                      ? due.incoming
+                        ? 'warning'
+                        : 'negative'
+                      : due.state === 'scheduled'
+                        ? 'muted'
+                        : due.incoming
+                          ? 'positive'
+                          : 'warning';
+                  return action ? (
+                    <ListRow
+                      key={due.key}
+                      icon={visual.icon}
+                      hue={visual.hue}
+                      title={due.title}
+                      divider={index > 0}
+                      onPress={() => openDue(due)}
+                      accessibilityLabel={`${due.title}, ${amount}, ${status}`}
+                      accessory={<View style={styles.accessory}>{accessoryFor(due)}</View>}>
+                      <DueStatusLine due={due} />
+                    </ListRow>
+                  ) : (
+                    <ListRow
+                      key={due.key}
+                      icon={visual.icon}
+                      hue={visual.hue}
+                      title={due.title}
+                      meta={due.subtitle}
+                      amount={amount}
+                      amountTone={isRefund ? 'positive' : 'default'}
+                      status={status}
+                      statusTone={tone}
+                      divider={index > 0}
+                      onPress={() => openDue(due)}
+                    />
+                  );
+                })}
+              </View>
+            ) : (
+              <QuietLine>{known.bills ? 'Nothing due in the next 30 days.' : NOT_LOADED}</QuietLine>
+            )}
+          </>
+        )}
+
+        {/* Accounts by kind. */}
+        {missing.accounts ? null : (
+          <>
+            <SectionHeading
+              title="Accounts"
+              link="See all"
+              onLink={() => onOpenList('accounts')}
+              onAdd={() => router.push('/accounts/manage')}
+            />
+            {groups.length > 0 ? (
+              <View style={cardStyle}>
+                {groups.map((group, index) => (
+                  <ListRow
+                    key={group.key}
+                    icon={group.icon as never}
+                    hue={group.hue}
+                    // The kind's first account that holds or owes money, drawn as
+                    // its object in its look (audit L2).
+                    leading={<KindThumb accounts={group.accounts} />}
+                    title={group.label}
+                    meta={
+                      group.key === 'cards'
+                        ? `${group.accounts.length} card${group.accounts.length === 1 ? '' : 's'}`
+                        : group.key === 'paylater'
+                          ? `${group.accounts.length} line${group.accounts.length === 1 ? '' : 's'}`
+                          : `${group.accounts.length} account${group.accounts.length === 1 ? '' : 's'}`
+                    }
+                    amount={group.amount !== null ? formatMoney(group.amount) : undefined}
+                    status={group.amount !== null ? group.amountLabel : undefined}
+                    divider={index > 0}
+                    // Cards open drawn in full, bill on the face (board R18-AllCards).
+                    onPress={() => (group.key === 'cards' ? router.push('/cards') : onOpenList('accounts'))}
+                  />
+                ))}
+              </View>
+            ) : (
+              <QuietLine>{NOT_LOADED}</QuietLine>
+            )}
+          </>
         )}
 
         {/* Budgets are free: they cost no AI to run. */}
-        <SectionHeading
-          title="Budgets"
-          link={budgets.length > 0 ? 'See all' : undefined}
-          onLink={() => onOpenList('budgets')}
-          onAdd={budgets.length > 0 ? () => onAddTo('budgets') : undefined}
-        />
-        {budgets.length > 0 ? (
-          <View style={cardStyle}>
-            {budgets.map((budget, index) => {
-              const visual = budget.category ? categoryVisual(budget.category) : null;
-              const share =
-                budget.limit_amount > 0
-                  ? Math.min(1, budget.spent_amount / budget.limit_amount)
-                  : 0;
-              const barColor =
-                budget.status === 'exceeded'
-                  ? colors.negative
-                  : budget.status === 'watch'
-                    ? colors.warning
-                    : (visual?.color ?? colors.accent);
-              return (
-                <ListRow
-                  key={budget.budget_id}
-                  icon={visual ? visual.icon : 'chart-donut'}
-                  hue={visual ? visual.color : '#64748B'}
-                  title={budget.name}
-                  amount={`${formatMoney(budget.spent_amount)} of ${formatMoney(budget.limit_amount)}`}
-                  divider={index > 0}
-                  onPress={() => onOpenList('budgets')}>
-                  <View style={[styles.track, { backgroundColor: colors.track }]}>
-                    <View
-                      style={[styles.fill, { width: `${share * 100}%`, backgroundColor: barColor }]}
-                    />
-                  </View>
-                </ListRow>
-              );
-            })}
-          </View>
-        ) : (
-          <EmptyRow
-            icon="target"
-            title="Set a monthly budget"
-            body="See what is left as you spend."
-            actionLabel="Add"
-            onAction={() => onAddTo('budgets')}
-          />
+        {missing.budgets ? null : (
+          <>
+            <SectionHeading
+              title="Budgets"
+              link={budgets.length > shownBudgets.length ? `See all ${budgets.length}` : 'See all'}
+              onLink={() => onOpenList('budgets')}
+              onAdd={() => onAddTo('budgets')}
+            />
+            {budgets.length > 0 ? (
+              <View style={cardStyle}>
+                {shownBudgets.map((budget, index) => {
+                  const visual = budget.category ? categoryVisual(budget.category) : null;
+                  const share =
+                    budget.limit_amount > 0
+                      ? Math.min(1, budget.spent_amount / budget.limit_amount)
+                      : 0;
+                  const barColor =
+                    budget.status === 'exceeded'
+                      ? colors.negative
+                      : budget.status === 'watch'
+                        ? colors.warning
+                        : (visual?.color ?? colors.accent);
+                  return (
+                    <ListRow
+                      key={budget.budget_id}
+                      icon={visual ? visual.icon : 'chart-donut'}
+                      hue={visual ? visual.color : '#64748B'}
+                      title={budget.name}
+                      amount={`${formatMoney(budget.spent_amount)} of ${formatMoney(budget.limit_amount)}`}
+                      divider={index > 0}
+                      onPress={() => onOpenList('budgets')}>
+                      <View style={[styles.track, { backgroundColor: colors.track }]}>
+                        <View
+                          style={[styles.fill, { width: `${share * 100}%`, backgroundColor: barColor }]}
+                        />
+                      </View>
+                    </ListRow>
+                  );
+                })}
+              </View>
+            ) : (
+              <QuietLine>{NOT_LOADED}</QuietLine>
+            )}
+          </>
         )}
 
         {/* Goals are free too: rules over what the user logged (B2). */}
-        <SectionHeading
-          title="Goals"
-          link={goals.length > 0 ? 'See all' : undefined}
-          onLink={() => onOpenList('goals')}
-          onAdd={goals.length > 0 ? () => onAddTo('goals') : undefined}
-        />
-        {goals.length > 0 ? (
-          <View style={cardStyle}>
-            {goals.slice(0, 3).map((goal, index) => (
-              <GoalRow
-                key={goal.id}
-                goal={goal}
-                divider={index > 0}
-                onPress={() => router.push({ pathname: '/goals/[id]', params: { id: String(goal.id) } })}
-              />
-            ))}
-          </View>
-        ) : (
-          <EmptyRow
-            icon="piggy-bank-outline"
-            title="Save for something"
-            body="A trip, a phone, an emergency fund: see what to set aside each month."
-            actionLabel="Add"
-            onAction={() => onAddTo('goals')}
-          />
+        {missing.goals ? null : (
+          <>
+            <SectionHeading
+              title="Goals"
+              link="See all"
+              onLink={() => onOpenList('goals')}
+              onAdd={() => onAddTo('goals')}
+            />
+            {goals.length > 0 ? (
+              <View style={cardStyle}>
+                {goals.slice(0, 3).map((goal, index) => (
+                  <GoalRow
+                    key={goal.id}
+                    goal={goal}
+                    divider={index > 0}
+                    onPress={() => router.push({ pathname: '/goals/[id]', params: { id: String(goal.id) } })}
+                  />
+                ))}
+              </View>
+            ) : (
+              <QuietLine>{NOT_LOADED}</QuietLine>
+            )}
+          </>
         )}
 
-        {/* B6: "Can I afford it?", free, from what the user logged (A1, A2). */}
-        <View style={cardStyle}>
-          <ListRow
-            testID="money-plan-purchase"
-            icon="cart-check"
-            hue="#0EA5E9"
-            title="Plan a purchase"
-            meta="Can I afford it? Based on what you logged"
-            chevron
-            onPress={() => router.push('/plan-purchase')}
-          />
-        </View>
-
-        {/* Accounts by kind. */}
-        <SectionHeading
-          title="Accounts"
-          link={accounts.length > 0 ? 'See all' : undefined}
-          onLink={() => onOpenList('accounts')}
-          onAdd={accounts.length > 0 ? () => router.push('/accounts/manage') : undefined}
-        />
-        {groups.length > 0 ? (
-          <View style={cardStyle}>
-            {groups.map((group, index) => (
-              <ListRow
-                key={group.key}
-                icon={group.icon as never}
-                hue={group.hue}
-                // The kind's first account that holds or owes money, drawn as
-                // its object in its look (audit L2).
-                leading={<KindThumb accounts={group.accounts} />}
-                title={group.label}
-                meta={
-                  group.key === 'cards'
-                    ? `${group.accounts.length} card${group.accounts.length === 1 ? '' : 's'}`
-                    : group.key === 'paylater'
-                      ? `${group.accounts.length} line${group.accounts.length === 1 ? '' : 's'}`
-                      : `${group.accounts.length} account${group.accounts.length === 1 ? '' : 's'}`
-                }
-                amount={group.amount !== null ? formatMoney(group.amount) : undefined}
-                status={group.amount !== null ? group.amountLabel : undefined}
-                divider={index > 0}
-                // Cards open drawn in full, bill on the face (board R18-AllCards).
-                onPress={() => (group.key === 'cards' ? router.push('/cards') : onOpenList('accounts'))}
-              />
-            ))}
+        {/* One row for whatever is not set up yet, in place of a heading and a
+            pitch for each. With nothing but the figures above, it is where to
+            start, and says so. */}
+        {starters.length > 0 ? (
+          <View style={styles.starters}>
+            {missing.bills && missing.budgets && missing.goals ? (
+              <ThemedText
+                accessibilityRole="header"
+                style={[styles.headingText, { color: colors.text }]}>
+                Start with one of these
+              </ThemedText>
+            ) : null}
+            <View style={styles.chips}>
+              {starters.map((starter) => (
+                <Button
+                  key={starter.label}
+                  label={starter.label}
+                  accessibilityLabel={`Add ${starter.spoken}`}
+                  icon="plus"
+                  variant="outline"
+                  height={40}
+                  hitSlop={4}
+                  onPress={starter.onPress}
+                />
+              ))}
+            </View>
           </View>
-        ) : (
-          <EmptyRow
-            icon="bank-outline"
-            title="Add your first account"
-            body="Drafts pick the right bank or card once Finnri knows them."
-            actionLabel="Add"
-            onAction={() => router.push('/accounts/manage')}
-          />
-        )}
+        ) : null}
       </ScrollView>
       {sheet}
     </>
@@ -466,10 +513,10 @@ function SectionHeading({
   onAdd,
 }: {
   title: string;
-  link?: string;
+  link: string;
   onLink: () => void;
   /** "+ Add" beside the link, so adding is not one screen deeper. */
-  onAdd?: () => void;
+  onAdd: () => void;
 }) {
   const { colors } = useThemeTokens();
   return (
@@ -478,65 +525,35 @@ function SectionHeading({
         {title}
       </ThemedText>
       <View style={styles.headingActions}>
-        {onAdd ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Add, ${title}`}
-            onPress={onAdd}
-            hitSlop={10}
-            style={styles.link}>
-            <MaterialCommunityIcons name="plus" size={18} color={colors.text} />
-            <ThemedText style={[styles.linkLabel, { color: colors.text }]}>Add</ThemedText>
-          </Pressable>
-        ) : null}
-        {link ? (
-          <Pressable
-            accessibilityRole="link"
-            accessibilityLabel={`${link}, ${title}`}
-            onPress={onLink}
-            hitSlop={10}
-            style={styles.link}>
-            <ThemedText style={[styles.linkLabel, { color: colors.text }]}>{link}</ThemedText>
-            <MaterialCommunityIcons name="chevron-right" size={18} color={colors.text} />
-          </Pressable>
-        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Add, ${title}`}
+          onPress={onAdd}
+          hitSlop={10}
+          style={styles.link}>
+          <MaterialCommunityIcons name="plus" size={18} color={colors.text} />
+          <ThemedText style={[styles.linkLabel, { color: colors.text }]}>Add</ThemedText>
+        </Pressable>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`${link}, ${title}`}
+          onPress={onLink}
+          hitSlop={10}
+          style={styles.link}>
+          <ThemedText style={[styles.linkLabel, { color: colors.text }]}>{link}</ThemedText>
+          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.text} />
+        </Pressable>
       </View>
     </View>
   );
 }
 
-function EmptyRow({
-  icon,
-  title,
-  body,
-  actionLabel,
-  onAction,
-}: {
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  title: string;
-  body: string;
-  actionLabel: string;
-  onAction: () => void;
-}) {
-  const { colors } = useThemeTokens();
+/** The one muted line of a section that has no rows to show. */
+function QuietLine({ children }: { children: string }) {
   return (
-    <View
-      style={[
-        styles.card,
-        styles.empty,
-        { backgroundColor: colors.card, borderColor: colors.border },
-      ]}>
-      <View style={[styles.emptyTile, { backgroundColor: withAlpha(colors.accent, 0.14) }]}>
-        <MaterialCommunityIcons name={icon} size={18} color={colors.text} />
-      </View>
-      <View style={styles.flex}>
-        <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>{title}</ThemedText>
-        <ThemedText tone="muted" style={styles.emptyBody}>
-          {body}
-        </ThemedText>
-      </View>
-      <Button label={actionLabel} icon="plus" variant="outline" height={36} onPress={onAction} />
-    </View>
+    <ThemedText tone="muted" style={styles.quiet}>
+      {children}
+    </ThemedText>
   );
 }
 
@@ -627,31 +644,19 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
   },
-  empty: {
+  quiet: {
+    marginHorizontal: SCREEN_GUTTER,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  starters: {
+    gap: 10,
+    marginTop: 22,
+    marginHorizontal: SCREEN_GUTTER,
+  },
+  chips: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    paddingLeft: 14,
-  },
-  emptyTile: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  flex: {
-    flex: 1,
-    minWidth: 0,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
-  },
-  emptyBody: {
-    fontSize: 12,
-    lineHeight: 16,
+    flexWrap: 'wrap',
+    gap: 8,
   },
 });

@@ -4,6 +4,8 @@ import React from 'react';
 import { MoneyOverview } from '@/components/money/MoneyOverview';
 import * as accountsLib from '@/lib/accounts';
 import type { Account } from '@/lib/accounts';
+import * as goalsLib from '@/lib/goals';
+import { useGoals } from '@/lib/goals';
 import * as insights from '@/lib/insights';
 import { accountKindGroups, cardTotalSummary, dueAction } from '@/lib/money-overview';
 import * as refundables from '@/lib/refundables';
@@ -103,9 +105,15 @@ describe('Money overview (P17, P18)', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
     mockPush.mockClear();
+    useGoals.setState({ goals: [], loadedFor: 'test-token', loadedAt: 0 });
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ goals: [] }) })) as never;
     jest.spyOn(accountsLib, 'fetchAccounts').mockResolvedValue([card(1, 2000, 0)]);
     jest.spyOn(subscriptions, 'fetchSubscriptions').mockResolvedValue([]);
     jest.spyOn(refundables, 'fetchRefundables').mockResolvedValue([]);
+  });
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
   });
 
   it('opens on the figures and sections, and budgets open the full list', async () => {
@@ -127,7 +135,7 @@ describe('Money overview (P17, P18)', () => {
 
     expect(await ui.findByText('Owed on cards')).toBeTruthy();
     expect(ui.getByText('1 card · 1 without a limit')).toBeTruthy();
-    expect(ui.getByText('Bills & dues')).toBeTruthy();
+    expect(ui.getByText('Budgets')).toBeTruthy();
     expect(ui.getByText('₹58,150 of ₹64,000')).toBeTruthy();
 
     await fireEvent.press(ui.getByLabelText('See all, Budgets'));
@@ -168,13 +176,89 @@ describe('Money overview (P17, P18)', () => {
     expect(mockPush).toHaveBeenCalledWith('/accounts/manage');
   });
 
-  it('offers a first budget when there is none', async () => {
+  it('drops the sections with nothing in them for one row of chips', async () => {
     jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({ budget_statuses: [] } as never);
-    const onOpenList = jest.fn();
     const onAddTo = jest.fn();
-    const ui = await render(<MoneyOverview onOpenList={onOpenList} onAddTo={onAddTo} />);
+    const ui = await render(<MoneyOverview onOpenList={jest.fn()} onAddTo={onAddTo} />);
 
-    expect(await ui.findByText('Set a monthly budget')).toBeTruthy();
-    await waitFor(() => expect(ui.getByText('See what is left as you spend.')).toBeTruthy());
+    await fireEvent.press(await ui.findByLabelText('Add a budget'));
+    expect(onAddTo).toHaveBeenLastCalledWith('budgets');
+    await fireEvent.press(ui.getByLabelText('Add a bill'));
+    expect(onAddTo).toHaveBeenLastCalledWith('bills');
+    await fireEvent.press(ui.getByLabelText('Add a goal'));
+    expect(onAddTo).toHaveBeenLastCalledWith('goals');
+    // There is a card, so accounts are a section and not a chip.
+    expect(ui.queryByLabelText('Add an account')).toBeNull();
+    expect(ui.getByText('Accounts')).toBeTruthy();
+    ['Bills & dues', 'Budgets', 'Goals', 'Set a monthly budget', 'Plan a purchase'].forEach((text) =>
+      expect(ui.queryByText(text)).toBeNull()
+    );
+  });
+
+  it('gives a brand-new user one place to start, account included', async () => {
+    jest.spyOn(accountsLib, 'fetchAccounts').mockResolvedValue([]);
+    jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({ budget_statuses: [] } as never);
+    const ui = await render(<MoneyOverview onOpenList={jest.fn()} onAddTo={jest.fn()} />);
+
+    expect(await ui.findByText('Start with one of these')).toBeTruthy();
+    ['a bill', 'a budget', 'a goal'].forEach((what) => expect(ui.getByLabelText(`Add ${what}`)).toBeTruthy());
+    await fireEvent.press(ui.getByLabelText('Add an account'));
+    expect(mockPush).toHaveBeenCalledWith('/accounts/manage');
+  });
+
+  it('does not call a section empty when it failed to load', async () => {
+    jest.spyOn(accountsLib, 'fetchAccounts').mockRejectedValue(new Error('offline'));
+    jest.spyOn(subscriptions, 'fetchSubscriptions').mockRejectedValue(new Error('offline'));
+    jest.spyOn(insights, 'fetchDashboard').mockRejectedValue(new Error('offline'));
+    global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as never;
+    const ui = await render(<MoneyOverview onOpenList={jest.fn()} onAddTo={jest.fn()} />);
+
+    expect(await ui.findAllByText('This did not load. Pull down to try again.')).toHaveLength(4);
+    expect(ui.getByLabelText('See all, Budgets')).toBeTruthy();
+    expect(ui.queryByLabelText('Add a budget')).toBeNull();
+    expect(ui.queryByText('Start with one of these')).toBeNull();
+  });
+
+  it('keeps Bills & dues for someone whose payments are further off', async () => {
+    jest.spyOn(subscriptions, 'fetchSubscriptions').mockResolvedValue([
+      { id: 1, name: 'Insurance', status: 'active', amount: 9000, next_due_date: '2099-01-01', billing_interval: 'yearly' },
+    ] as never);
+    jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({ budget_statuses: [] } as never);
+    const ui = await render(<MoneyOverview onOpenList={jest.fn()} onAddTo={jest.fn()} />);
+
+    expect(await ui.findByText('Nothing due in the next 30 days.')).toBeTruthy();
+    expect(ui.queryByLabelText('Add a bill')).toBeNull();
+  });
+
+  it('orders the sections, and shows three budgets with the pressing ones first', async () => {
+    const budget = (id: number, name: string, status: string) => ({
+      budget_id: id, name, category: '', limit_amount: 100, spent_amount: 10, status,
+    });
+    jest.spyOn(subscriptions, 'fetchSubscriptions').mockResolvedValue([
+      { id: 1, name: 'Insurance', status: 'active', amount: 9000, next_due_date: '2099-01-01', billing_interval: 'yearly' },
+    ] as never);
+    jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({
+      budget_statuses: [
+        budget(1, 'Food', 'safe'),
+        budget(2, 'Travel', 'watch'),
+        budget(3, 'Fun', 'safe'),
+        budget(4, 'Shopping', 'exceeded'),
+      ],
+    } as never);
+    useGoals.setState({
+      goals: [goalsLib.readGoal({ id: 1, name: 'Goa', target_amount: 100, status: 'active', progress: {} })],
+      loadedFor: 'test-token',
+      loadedAt: Date.now(),
+    });
+    const ui = await render(<MoneyOverview onOpenList={jest.fn()} onAddTo={jest.fn()} />);
+
+    await ui.findByLabelText('See all 4, Budgets');
+    const headings = ui.getAllByRole('header').map((node) => node.children.join(''));
+    expect(headings).toEqual(['Bills & dues', 'Accounts', 'Budgets', 'Goals']);
+    expect(ui.queryAllByText(/^(Food|Travel|Fun|Shopping)$/).map((node) => node.children.join(''))).toEqual([
+      'Shopping',
+      'Travel',
+      'Food',
+    ]);
   });
 });
