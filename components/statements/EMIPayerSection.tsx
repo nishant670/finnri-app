@@ -172,7 +172,11 @@ export function EMIPayerSection({
     if (!token || busy) return;
     const confirmed = await dialog.confirm({
       title: `Remove ${name} from this EMI?`,
-      message: `Months the card has not billed yet go back to being your own spending. Months already billed stay owed in your group with ${name}, and ${name} is told.`,
+      message: `${
+        plan.status === 'active'
+          ? 'Months the card has not billed yet go back to being your own spending.'
+          : `${name} no longer pays the months still to come.`
+      } Months already billed stay owed in your group with ${name}, and ${name} is told.`,
       confirmLabel: 'Remove',
       destructive: true,
     });

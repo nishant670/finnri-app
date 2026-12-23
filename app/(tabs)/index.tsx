@@ -70,6 +70,7 @@ import { isAccountSetupNudgeSnoozed, snoozeAccountSetupNudge } from '@/lib/accou
 import { firstWeekInboxOfferDone, markFirstWeekInboxOfferDone } from '@/lib/sms-inbox';
 import { putAskHandoff } from '@/lib/ask-handoff';
 import { GET_STARTED_MAX_ENTRIES, isGetStartedDismissed } from '@/lib/get-started';
+import { emisDueNow, fetchEMIRequests, type EMIRequest } from '@/lib/emi-payer';
 import { buildNeedsYouItems, type NeedsYouItem } from '@/lib/needs-you';
 import { API_BASE_URL, formatApiDate, formatDateLabel, groupTransactionsBySection, loadTransactionPage, mapEntryToTransaction, parseDateLabel } from '@/lib/transactions';
 import { Transaction } from '@/types/transaction';
@@ -127,7 +128,7 @@ import { describeReceiptBalanceUpdate } from '@/lib/receipt-balance';
 import { clampDateToStatementCycle } from '@/lib/statement-composer';
 import { requestMicAccess } from '@/lib/microphone-access';
 import { formatTime } from '@/lib/datetime';
-import { maskAmountsInText } from '@/lib/money';
+import { formatMoney, MASKED_AMOUNT, MASKED_AMOUNT_SPOKEN, maskAmountsInText } from '@/lib/money';
 import {
   applyParsedDraftToForm,
   buildAiReview,
@@ -416,6 +417,7 @@ export default function HomeScreen() {
   /** The AI read behind the draft in the sheet, linked to the saved entry (P57). */
   const [aiRequestId, setAiRequestId] = useState<string | null>(null);
   const [aiInputSource, setAiInputSource] = useState<'text' | 'voice' | 'receipt'>('text');
+  const [emiRequests, setEmiRequests] = useState<EMIRequest[]>([]);
   const [autopayReviews, setAutopayReviews] = useState<SubscriptionOccurrence[]>([]);
   const [isGuestUpgradeSnoozed, setIsGuestUpgradeSnoozed] = useState(true);
   const createSaveProgress = useRef<TransactionSaveProgress>({});
@@ -753,6 +755,17 @@ export default function HomeScreen() {
     );
   }, [token]);
 
+  /** Friend's EMI: what the reader pays somebody back, for the Needs-you line. */
+  const fetchEMIsToPay = useCallback(async () => {
+    if (!token || user?.is_guest) {
+      setEmiRequests([]);
+      return;
+    }
+    // A failed read leaves the line as it was.
+    const requests = await fetchEMIRequests(token).catch(() => null);
+    if (requests) setEmiRequests(requests);
+  }, [token, user?.is_guest]);
+
   // A refusal's card steps aside once fresh billing data shows the credits are
   // back — a gifted pass, a purchase, tomorrow's allowance — rather than
   // waiting for the next capture or a restart.
@@ -918,6 +931,7 @@ export default function HomeScreen() {
       // These change in Notifications too, behind Home's Needs-you line.
       void isGetStartedDismissed().then(setGetStartedDismissed);
       void fetchAccountSetupNudge();
+      void fetchEMIsToPay();
       void firstWeekInboxOfferDone().then(setInboxOfferDone);
       if (token) {
         void syncSubscriptionAutomation(token)
@@ -932,6 +946,7 @@ export default function HomeScreen() {
       fetchAccountSetupNudge,
       fetchBudgetPresence,
       fetchCredits,
+      fetchEMIsToPay,
       fetchEntries,
       fetchMonthSummary,
       fetchNotificationCount,
@@ -2082,6 +2097,7 @@ export default function HomeScreen() {
   const startAppUpdate = useAppUpdateStore((state) => state.startUpdate);
   const restartForUpdate = useAppUpdateStore((state) => state.restart);
   const firstWeekPrompt = firstWeekCard(firstWeek, isStealthMode);
+  const emisToPay = useMemo(() => emisDueNow(emiRequests), [emiRequests]);
   const needsYouItems = useMemo(() => {
     const updateName =
       updateOffer.kind === 'card' && updateOffer.release?.versionName
@@ -2094,6 +2110,14 @@ export default function HomeScreen() {
           ? ('downloading' as const)
           : ('ready' as const);
     return buildNeedsYouItems({
+      emiDue: emisToPay.map((due) => ({
+        dueId: due.dueId,
+        label: due.label,
+        owner: due.owner,
+        detail: due.detail,
+        amount: isStealthMode ? MASKED_AMOUNT : formatMoney(due.amount),
+        ...(isStealthMode ? { amountSpoken: MASKED_AMOUNT_SPOKEN } : null),
+      })),
       autopay: autopayReviews.map((item) => {
         const charge = describeAutopayCharge(item, isStealthMode);
         return {
@@ -2137,6 +2161,7 @@ export default function HomeScreen() {
   }, [
     accountSetupNudge,
     autopayReviews,
+    emisToPay,
     entriesError,
     firstWeekPrompt?.title,
     hasLoadedEntries,
@@ -2166,6 +2191,15 @@ export default function HomeScreen() {
   /** The top item's one step, done from Home. Everything else is behind the bell. */
   const handleNeedsYouAction = async (item: NeedsYouItem) => {
     switch (item.kind) {
+      case 'emi_due': {
+        const due = emisToPay.find((entry) => `emi_due:${entry.dueId}` === item.key);
+        if (!due) return;
+        router.push({
+          pathname: '/split/emi-requests/[id]',
+          params: { id: String(due.requestId), due: String(due.dueId) },
+        });
+        return;
+      }
       case 'autopay': {
         const charge = autopayReviews.find((entry) => `autopay:${entry.id}` === item.key);
         if (!charge || isNeedsYouBusy) return;

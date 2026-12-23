@@ -198,6 +198,26 @@ describe('a push tap marks the notification read', () => {
     ]);
   });
 
+  it('marks the push’s own notification first, even when the list cannot be read', async () => {
+    const d = deps();
+    expect(await markPushTapRead('token', { ...data, notification_id: 9 }, d)).toBe(3);
+    expect(d.markRead.mock.calls).toEqual([
+      ['token', 9],
+      ['token', 2],
+      ['token', 3],
+    ]);
+
+    const offline = { ...deps(), fetchUnread: jest.fn().mockRejectedValue(new Error('offline')) };
+    await markPushTapRead('token', { ...data, notification_id: 9 }, offline).catch(() => undefined);
+    expect(offline.markRead).toHaveBeenCalledWith('token', 9);
+  });
+
+  it('marks its own notification once when it is also in the list', async () => {
+    const d = deps();
+    expect(await markPushTapRead('token', { ...data, notification_id: 2 }, d)).toBe(2);
+    expect(d.markRead).toHaveBeenCalledTimes(2);
+  });
+
   it('does nothing for a push that is not about a friend’s EMI', async () => {
     const d = deps();
     expect(

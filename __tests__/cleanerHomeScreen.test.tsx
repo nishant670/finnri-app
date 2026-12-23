@@ -80,6 +80,12 @@ jest.mock('@/lib/first-week', () => ({
   fetchFirstWeek: (...args: unknown[]) => mockFirstWeek(...args),
 }));
 
+const mockEMIRequests = jest.fn();
+jest.mock('@/lib/emi-payer', () => ({
+  ...jest.requireActual('@/lib/emi-payer'),
+  fetchEMIRequests: (...args: unknown[]) => mockEMIRequests(...args),
+}));
+
 // The month card's read is not what these tests are about.
 jest.mock('@/lib/insights', () => ({
   ...jest.requireActual('@/lib/insights'),
@@ -121,6 +127,7 @@ beforeEach(async () => {
   mockMarkRead.mockClear();
   mockLoadPage.mockReset().mockResolvedValue({ transactions: [], categoryCounts: {}, total: 0 });
   mockFirstWeek.mockReset().mockRejectedValue(new Error('offline'));
+  mockEMIRequests.mockReset().mockResolvedValue([]);
   await AsyncStorage.clear();
   global.fetch = jest.fn(async () => ({
     ok: true,
@@ -273,6 +280,50 @@ describe('Account set-up "Later" during a refresh', () => {
       answer({ notifications: [nudge()], unread_count: 1 });
     });
     expect(screen.queryByText('Finish setting up SBI Account')).toBeNull();
+  });
+});
+
+describe('a friend’s EMI on the Needs-you line', () => {
+  const emi = (state: string) => ({
+    id: 9,
+    title: 'Phone',
+    owner_name: 'Nishant Munjal',
+    status: 'accepted',
+    reminders_muted: false,
+    dues: [
+      { id: 101, seq: 2, label: 'EMI 2 of 6', pay_by: '2026-12-23', amount: 5000, paid_amount: 0, pending_amount: 0, billed: true, state },
+    ],
+  });
+
+  it('shows a month due today, opens it, and leaves once it is marked paid', async () => {
+    mockEMIRequests.mockResolvedValue([emi('due')]);
+    await render(<HomeScreen />);
+    await waitFor(() => expect(screen.getByText('₹5,000 to Nishant')).toBeTruthy());
+    expect(screen.getByText('EMI 2 of 6 · Due today')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Open: ₹5,000 to Nishant'));
+    });
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/split/emi-requests/[id]',
+      params: { id: '9', due: '101' },
+    });
+
+    mockEMIRequests.mockResolvedValue([emi('claimed')]);
+    await refocus();
+    await waitFor(() => expect(screen.queryByText('₹5,000 to Nishant')).toBeNull());
+  });
+
+  it('hides the amount when amounts are hidden', async () => {
+    await act(() =>
+      useAuthStore.setState({
+        user: { id: 1, name: 'Asha', is_guest: false, stealth_mode: true } as never,
+      })
+    );
+    mockEMIRequests.mockResolvedValue([emi('due')]);
+    await render(<HomeScreen />);
+    await waitFor(() => expect(screen.getByText('₹•••• to Nishant')).toBeTruthy());
+    expect(screen.getByLabelText('Open: Nishant’s EMI, amount hidden')).toBeTruthy();
+    expect(screen.queryByText(/5,000/)).toBeNull();
   });
 });
 

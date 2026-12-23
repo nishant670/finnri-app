@@ -65,6 +65,40 @@ const renderScreen = () =>
     </AppDialogProvider>
   );
 
+describe('the friend’s EMI screen when the plan changed', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    mockParams.current = { id: '9' };
+  });
+
+  it('shows the rest as one amount, not a monthly one', async () => {
+    jest.spyOn(emiPayer, 'fetchEMIRequest').mockResolvedValue(
+      request({
+        dues: [due({ seq: 3, last_seq: 6, label: 'EMI 3 to 6 of 6', amount: 20000, pay_by: '2026-12-30' })],
+      })
+    );
+    await renderScreen();
+    expect(await screen.findByText('for EMI 3 to 6 of 6, by 30 Dec')).toBeTruthy();
+    expect(screen.queryByText(/a month/)).toBeNull();
+  });
+
+  it('lets somebody who was removed still say they paid what they owe', async () => {
+    jest.spyOn(emiPayer, 'fetchEMIRequest').mockResolvedValue(
+      request({ status: 'ended', responded_at: '2026-12-01T10:00:00Z', dues: [due({ seq: 1 })] })
+    );
+    await renderScreen();
+    expect(await screen.findByLabelText('I\'ve paid EMI 1 of 6')).toBeTruthy();
+    expect(screen.getByText(/You still owe ₹5,000 for what was already billed/)).toBeTruthy();
+  });
+
+  it('tells somebody who left that the owner marks it received', async () => {
+    jest.spyOn(emiPayer, 'fetchEMIRequest').mockResolvedValue(request({ status: 'stopped', dues: [due({ seq: 1 })] }));
+    await renderScreen();
+    expect(await screen.findByText(/Once you pay, Nishant can mark it received/)).toBeTruthy();
+    expect(screen.queryByLabelText('I\'ve paid EMI 1 of 6')).toBeNull();
+  });
+});
+
 describe('the friend’s EMI screen', () => {
   let fetchRequest: jest.SpyInstance;
 
@@ -211,6 +245,7 @@ describe('the Splits tab’s EMIs strip', () => {
     groupId: 31,
     friendId: 4,
     owedAmount: 5000,
+    payableHere: true,
     planId: 7,
     ...over,
   });
