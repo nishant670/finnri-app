@@ -6,6 +6,7 @@ import {
 } from '@/components/split/primitives/SplitPrimitives';
 import { TText } from '@/components/split/primitives/themed-interop';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { INVITE_LINK_LIFETIME } from '@/lib/split-invite-link';
 
 type SplitGroupInviteModalProps = {
   visible: boolean;
@@ -41,7 +42,8 @@ export function SplitGroupInviteModal({
       <TText className="text-xs" style={{ color: theme.muted }}>
         Finnri does not send emails or texts — the share sheet opens next and you send the link
         yourself. The address here is how Finnri recognises them when they open it, so they join on
-        the balance you have already been keeping for them.
+        the balance you have already been keeping for them. The link works for{' '}
+        {INVITE_LINK_LIFETIME}; share it again any time for a fresh one.
       </TText>
       <FormInput
         label="Email"

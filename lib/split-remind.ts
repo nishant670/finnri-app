@@ -2,6 +2,7 @@ import { Linking, Share } from 'react-native';
 
 import { formatDayMonth } from './datetime';
 import { formatMoney } from './money';
+import { INVITE_LINK_LIFETIME } from './split-invite-link';
 import { remindMessageWithLink } from './split-share';
 import { fromISODate } from './statement-dates';
 
@@ -131,7 +132,7 @@ export const emiInviteMessage = (invite: {
 }) => {
   const firstName = invite.friendName.trim().split(/\s+/)[0] || 'there';
   const what = invite.title.trim() ? ` for ${invite.title.trim()}` : '';
-  return `Hi ${firstName}, I've added the EMI${what} (${formatMoney(invite.monthlyAmount)} a month) to Finnri so we can both see the schedule and what's paid. Join here: ${invite.link}`;
+  return `Hi ${firstName}, I've added the EMI${what} (${formatMoney(invite.monthlyAmount)} a month) to Finnri so we can both see the schedule and what's paid. Join here, the link works for ${INVITE_LINK_LIFETIME}: ${invite.link}`;
 };
 
 /** Opens the share sheet with the EMI's invite link. */

@@ -130,7 +130,7 @@ describe('emiInviteMessage', () => {
         link: 'https://finnri.app/invite/split/abc',
       })
     ).toBe(
-      "Hi Rahul, I've added the EMI for Phone for mom (₹5,000 a month) to Finnri so we can both see the schedule and what's paid. Join here: https://finnri.app/invite/split/abc"
+      "Hi Rahul, I've added the EMI for Phone for mom (₹5,000 a month) to Finnri so we can both see the schedule and what's paid. Join here, the link works for 3 days: https://finnri.app/invite/split/abc"
     );
   });
 });

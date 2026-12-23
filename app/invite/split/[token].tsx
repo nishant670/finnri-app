@@ -15,6 +15,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useEntitlementGate } from '@/hooks/use-entitlement-gate';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { INVITE_LINK_LIFETIME, isInviteLinkExpired } from '@/lib/split-invite-link';
 import { isInSplitGroup, joinedGroupRoute } from '@/lib/split-joined-group';
 import {
   acceptSplitGroupInvite,
@@ -31,6 +32,7 @@ export default function SplitInviteScreen() {
   const theme = useThemeTokens().colors;
   const [invite, setInvite] = useState<SplitGroupInviteDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [accepting, setAccepting] = useState(false);
   const inviteToken = Array.isArray(routeToken) ? routeToken[0] : routeToken;
@@ -53,6 +55,7 @@ export default function SplitInviteScreen() {
       }
       setLoading(true);
       setError(null);
+      setExpired(false);
       // Not knowing who is in the group only costs a needless question, so a
       // failure here never hides the invite.
       const groupsRequest = fetchSplitGroups(authToken).catch(() => null);
@@ -70,8 +73,10 @@ export default function SplitInviteScreen() {
         setInvite(details);
       } catch (loadError) {
         if (cancelled) return;
-        // The invite endpoints sit inside the entitlement-gated split group.
-        if (!captureEntitlement(loadError)) {
+        if (isInviteLinkExpired(loadError)) {
+          setExpired(true);
+        } else if (!captureEntitlement(loadError)) {
+          // The invite endpoints sit inside the entitlement-gated split group.
           setError(getFriendlyErrorMessage(loadError, 'Unable to load this invite.'));
         }
       }
@@ -94,6 +99,10 @@ export default function SplitInviteScreen() {
       // whole reason they are here.
       router.replace(joinedGroupRoute(joined?.group?.id));
     } catch (acceptError) {
+      if (isInviteLinkExpired(acceptError)) {
+        setExpired(true);
+        return;
+      }
       if (captureEntitlement(acceptError)) {
         presentUpgrade();
         return;
@@ -125,7 +134,11 @@ export default function SplitInviteScreen() {
           <View
             className="h-16 w-16 items-center justify-center rounded-full"
             style={{ backgroundColor: theme.secondary }}>
-            <MaterialCommunityIcons name="account-group-outline" size={34} color={theme.accent} />
+            <MaterialCommunityIcons
+              name={expired ? 'link-variant-off' : 'account-group-outline'}
+              size={34}
+              color={theme.accent}
+            />
           </View>
           {/* The group's name and who is inviting you are the whole content of
               this card, so they are what waits — a spinner underneath two lines
@@ -144,12 +157,18 @@ export default function SplitInviteScreen() {
               <ThemedText
                 className="mt-5 text-center text-2xl"
                 style={{ color: theme.text, fontFamily: Fonts.title }}>
-                {invite ? `Join ${invite.group.name}` : 'Split group invite'}
+                {expired
+                  ? 'This invite link has expired'
+                  : invite
+                    ? `Join ${invite.group.name}`
+                    : 'Split group invite'}
               </ThemedText>
               <ThemedText tone="muted" className="mt-3 text-center text-base leading-6">
-                {invite
-                  ? `${invite.owner_name} invited you to track shared expenses with ${invite.member_count} people on Finnri.`
-                  : 'Open this invite while signed in to Finnri.'}
+                {expired
+                  ? `A link to join a group works for ${INVITE_LINK_LIFETIME}. Ask your friend to share a new one.`
+                  : invite
+                    ? `${invite.owner_name} invited you to track shared expenses with ${invite.member_count} people on Finnri.`
+                    : 'Open this invite while signed in to Finnri.'}
               </ThemedText>
             </>
           )}
@@ -159,14 +178,16 @@ export default function SplitInviteScreen() {
           <Pressable
             accessibilityRole="button"
             disabled={loading || accepting}
-            onPress={user ? acceptInvite : goToAuth}
+            onPress={
+              expired ? () => router.replace('/(tabs)/split') : user ? acceptInvite : goToAuth
+            }
             className="mt-7 min-h-14 w-full items-center justify-center rounded-2xl px-5"
             style={{ backgroundColor: theme.accent, opacity: loading || accepting ? 0.65 : 1 }}>
             {accepting ? (
               <ActivityIndicator color={theme.onAccent} />
             ) : (
               <ThemedText tone="onAccent" className="text-base" style={{ fontFamily: Fonts.title }}>
-                {user ? 'Join group' : 'Sign in to join'}
+                {expired ? 'Go to Splits' : user ? 'Join group' : 'Sign in to join'}
               </ThemedText>
             )}
           </Pressable>
