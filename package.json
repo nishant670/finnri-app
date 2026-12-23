@@ -13,6 +13,8 @@
     "test": "jest",
     "release-notes:publish": "jiti scripts/publish-release-notes.ts",
     "release-notes:check": "node scripts/check-release-notes.js",
+    "native:record": "node scripts/native-fingerprint.js --record",
+    "update:publish": "node scripts/publish-update.js",
     "eas-build-pre-install": "node scripts/check-release-notes.js"
   },
   "dependencies": {
@@ -50,6 +52,7 @@
     "expo-store-review": "~57.0.3",
     "expo-symbols": "~57.0.1",
     "expo-system-ui": "~57.0.2",
+    "expo-updates": "~57.0.29",
     "expo-web-browser": "~57.0.2",
     "nativewind": "^4.2.6",
     "prettier-plugin-tailwindcss": "^0.5.14",
