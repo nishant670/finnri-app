@@ -4,7 +4,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { loginUser } from '@/lib/auth';
 import { getDeviceId } from '@/lib/device';
-import { hasLocalSecurityPin, saveLocalSecurityPin, verifyLocalSecurityPin } from '@/lib/security';
+import { checkLocalSecurityPin, saveLocalSecurityPin } from '@/lib/security';
 
 /**
  * Checks the app-lock PIN (or a fingerprint) for the signed-in person: the
@@ -42,19 +42,23 @@ export function usePinUnlock({
     setError(null);
 
     try {
-      if (await hasLocalSecurityPin(user.uuid)) {
-        if (await verifyLocalSecurityPin(user.uuid, pin)) {
-          onUnlocked();
-          return;
-        }
-
+      const check = await checkLocalSecurityPin(user.uuid, pin);
+      if (check === 'correct') {
+        onUnlocked();
+        return;
+      }
+      if (check === 'wrong') {
         setError('Incorrect PIN.');
         return;
       }
 
       const identifier = user.email || user.phone;
       if (!identifier) {
-        setError('Incorrect PIN.');
+        setError(
+          check === 'unreadable'
+            ? "This phone can't read your saved PIN. Tap Switch account and start again. Your entries are safe."
+            : 'Incorrect PIN.'
+        );
         return;
       }
 
