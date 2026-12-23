@@ -1,5 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import {
+  createSerialQueue,
+  deleteSecureValue,
+  readSecureValue,
+  writeSecureValue,
+} from './secure-value';
+
 type PinRecord = {
   salt: string;
   hash: string;
@@ -124,9 +131,66 @@ export const getSecurityPinValidationError = (pin: string) => {
   return null;
 };
 
+/**
+ * What AsyncStorage holds once the record itself is in the phone's encrypted
+ * storage (SEC-2). It says a PIN was set on this install, so a Keychain entry
+ * left over from an earlier install is never mistaken for one.
+ */
+const MOVED_TO_SECURE = JSON.stringify({ secure: true });
+
+const inOrder = createSerialQueue();
+
+type StoredPin =
+  | { status: 'found'; record: PinRecord }
+  | { status: 'missing' }
+  /** A PIN was set here, and the phone can't give it back. */
+  | { status: 'unreadable' };
+
+const parseRecord = (raw: string): StoredPin => {
+  try {
+    const record = JSON.parse(raw) as Partial<PinRecord>;
+    if (typeof record.hash === 'string' && typeof record.salt === 'string') {
+      return { status: 'found', record: record as PinRecord };
+    }
+  } catch {
+    // Falls through: a damaged record can't be checked against.
+  }
+  return { status: 'unreadable' };
+};
+
+/** Saves securely when the phone can, and as 1.10 did when it can't. */
+const storeRecord = async (userUuid: string, raw: string) => {
+  const isSecure = await writeSecureValue(pinKey(userUuid), raw);
+  await AsyncStorage.setItem(pinKey(userUuid), isSecure ? MOVED_TO_SECURE : raw);
+};
+
+const readStoredPin = (userUuid: string): Promise<StoredPin> =>
+  inOrder(async () => {
+    const raw = await AsyncStorage.getItem(pinKey(userUuid));
+    if (raw === null) return { status: 'missing' };
+    if (raw !== MOVED_TO_SECURE) {
+      // From 1.10 or earlier, or a phone where secure storage failed before.
+      const stored = parseRecord(raw);
+      if (stored.status === 'found') await storeRecord(userUuid, raw).catch(() => undefined);
+      return stored;
+    }
+    let read = await readSecureValue(pinKey(userUuid));
+    if (read.status === 'failed') read = await readSecureValue(pinKey(userUuid));
+    return read.status === 'found' ? parseRecord(read.value) : { status: 'unreadable' };
+  });
+
+/**
+ * Moves a PIN saved by 1.10 or earlier. Reading it does the move; this is for
+ * people who unlock with a fingerprint and would never have it read.
+ */
+export const secureLocalSecurityPin = async (userUuid?: string | null) => {
+  if (userUuid) await readStoredPin(userUuid).catch(() => undefined);
+};
+
+/** Whether there is a PIN on this phone that can be checked. */
 export const hasLocalSecurityPin = async (userUuid?: string | null) => {
   if (!userUuid) return false;
-  return (await AsyncStorage.getItem(pinKey(userUuid))) !== null;
+  return (await readStoredPin(userUuid)).status === 'found';
 };
 
 export const saveLocalSecurityPin = async (userUuid: string, pin: string) => {
@@ -141,22 +205,29 @@ export const saveLocalSecurityPin = async (userUuid: string, pin: string) => {
     hash: sha256(`${salt}:${pin}`),
     updated_at: new Date().toISOString(),
   };
-  await AsyncStorage.setItem(pinKey(userUuid), JSON.stringify(record));
+  await inOrder(() => storeRecord(userUuid, JSON.stringify(record)));
 };
 
 export const deleteLocalSecurityPin = async (userUuid?: string | null) => {
   if (!userUuid) return;
-  await AsyncStorage.removeItem(pinKey(userUuid));
+  await inOrder(async () => {
+    await AsyncStorage.removeItem(pinKey(userUuid));
+    await deleteSecureValue(pinKey(userUuid));
+  });
 };
 
-export const verifyLocalSecurityPin = async (userUuid: string, pin: string) => {
-  const rawRecord = await AsyncStorage.getItem(pinKey(userUuid));
-  if (!rawRecord) return false;
+/**
+ * `missing` and `unreadable` are not wrong PINs, and the lock screen must not
+ * call them that: nothing the person types could ever be right.
+ */
+export type PinCheck = 'correct' | 'wrong' | 'missing' | 'unreadable';
 
-  try {
-    const record = JSON.parse(rawRecord) as PinRecord;
-    return timingSafeEqual(record.hash, sha256(`${record.salt}:${pin}`));
-  } catch {
-    return false;
-  }
+export const checkLocalSecurityPin = async (userUuid: string, pin: string): Promise<PinCheck> => {
+  const stored = await readStoredPin(userUuid);
+  if (stored.status !== 'found') return stored.status;
+  const { hash, salt } = stored.record;
+  return timingSafeEqual(hash, sha256(`${salt}:${pin}`)) ? 'correct' : 'wrong';
 };
+
+export const verifyLocalSecurityPin = async (userUuid: string, pin: string) =>
+  (await checkLocalSecurityPin(userUuid, pin)) === 'correct';

@@ -124,6 +124,12 @@
       "expo-image",
       "expo-status-bar",
       "expo-web-browser",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Allow Finnri to use Face ID to unlock the app."
+        }
+      ],
       "expo-asset",
       "expo-localization"
     ],

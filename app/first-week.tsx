@@ -135,7 +135,19 @@ export default function FirstWeekScreen() {
                 variant="outline"
                 onPress={() => router.push(leakDestination(leak))}
               />
-            ) : null}
+            ) : (
+              // Home opens its add form for this, as "Log 3 entries" does there.
+              <Button
+                label="Log an expense"
+                variant={recap ? 'outline' : undefined}
+                onPress={() =>
+                  router.navigate({
+                    pathname: '/(tabs)',
+                    params: { compose: 'manual', composeKey: String(Date.now()) },
+                  })
+                }
+              />
+            )}
           </View>
 
           {recap ? (

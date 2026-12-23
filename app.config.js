@@ -37,6 +37,26 @@ const isPlayStoreBundle = process.env.EAS_BUILD_PROFILE === 'production';
 const crashReportingEnabled = () => Boolean(process.env.EXPO_PUBLIC_SENTRY_DSN);
 
 /**
+ * Where the build uploads its source maps, so a crash names our file and line
+ * instead of a position in the bundle. The organization and project names are
+ * not secret (`SENTRY_ORG` / `SENTRY_PROJECT` in `eas.json`). The upload token
+ * is: it lives only on EAS as `SENTRY_AUTH_TOKEN` and is never read here, since
+ * anything in this file is written into the app.
+ *
+ * A missing or expired token, or Sentry being down, must not fail a release:
+ * `SENTRY_ALLOW_FAILURE` in `eas.json` lets the upload step fail and the build
+ * carry on. That build's crashes still arrive, only harder to read.
+ */
+const sentryPlugin = () => [
+  '@sentry/react-native',
+  {
+    url: 'https://sentry.io/',
+    ...(process.env.SENTRY_ORG ? { organization: process.env.SENTRY_ORG } : {}),
+    ...(process.env.SENTRY_PROJECT ? { project: process.env.SENTRY_PROJECT } : {}),
+  },
+];
+
+/**
  * The preview variant: a second copy of the app, installed beside the Play
  * Store one to test a build on the same phone.
  *
@@ -142,9 +162,11 @@ const withAppUpdates = (config) => ({
 
 module.exports = ({ config }) => ({
   ...withVariant(withPushConfig(withAppUpdates(withReleaseVersion(config)))),
+  // Which users a crash came from: Finnri Preview's testers or the Play app's.
+  extra: { ...config.extra, releaseEnv: isPreviewVariant() ? 'staging' : 'production' },
   plugins: [
     ...config.plugins,
-    ...(crashReportingEnabled() ? ['@sentry/react-native'] : []),
+    ...(crashReportingEnabled() ? [sentryPlugin()] : []),
     [
       'expo-build-properties',
       {
