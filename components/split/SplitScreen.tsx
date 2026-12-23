@@ -4,7 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useFocusEffect, useLocalSearchParams, useRouter, useScrollToTop } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Keyboard, Share, StyleSheet, View, type ListRenderItem } from 'react-native';
+import { FlatList, Keyboard, Share, StyleSheet, View, type ListRenderItem, type ScrollViewProps } from 'react-native';
 
 import { UpgradeSheet } from '@/components/billing/UpgradeSheet';
 import {
@@ -62,8 +62,7 @@ import {
   BalanceFilterSheet,
   type BalanceFilter,
 } from '@/components/split/sheets/BalanceFilterSheet';
-import { PaymentClaimRequests } from '@/components/split/PaymentClaimRequests';
-import { SettlementRequests } from '@/components/split/SettlementRequests';
+import { ToConfirmRequests } from '@/components/split/ToConfirmRequests';
 import { BillSortSheet } from '@/components/split/sheets/BillSortSheet';
 import { DeleteGroupSheet } from '@/components/split/sheets/DeleteGroupSheet';
 import {
@@ -80,6 +79,7 @@ import {
 import { notifyTransactionsChanged } from '@/lib/transaction-events';
 import { FriendActionsSheet } from '@/components/split/sheets/FriendActionsSheet';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
+import { RevealScrollView } from '@/components/ui/RevealScrollView';
 import { submitFeedback } from '@/lib/feedback';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
@@ -245,6 +245,9 @@ const activityKey = (item: SplitActivityItem) => item.id;
 
 const activityItemKey = (item: ActivityListItem) => item.key;
 const noActivityItems: ActivityListItem[] = [];
+
+/** What opens inside the list's header (a request's "?", the EMIs line) scrolls into view. */
+const renderRevealScroll = (props: ScrollViewProps) => <RevealScrollView {...props} />;
 
 export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const router = useRouter();
@@ -2757,6 +2760,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         <FlatList
           ref={scrollRef}
           testID="split-screen-list"
+          renderScrollComponent={renderRevealScroll}
           data={isActivityList ? visibleActivityItems : noActivityItems}
           keyExtractor={activityItemKey}
           renderItem={renderActivityItem}
@@ -2861,27 +2865,25 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
                         activityBadge={unreadSplitCount > 0}
                       />
                     </View>
-
-                    {/*
-                     * Above the section, on every section, because it is the only
-                     * thing on this screen that is waiting on the user rather than
-                     * describing what they already have.
-                     */}
-                    <PaymentClaimRequests
-                      claims={paymentClaims}
-                      decidingId={decidingClaimId}
-                      onDecide={(claim, decision) => {
-                        void decidePaymentClaim(claim, decision);
-                      }}
-                    />
-                    <SettlementRequests
-                      settlements={settlementRequests}
-                      decidingId={decidingSettlementId}
-                      onDecide={(settlement, decision) => {
-                        void decideSettlementRequest(settlement, decision);
-                      }}
-                    />
                   </View>
+
+                  {/*
+                   * Above the section, on every section, because it is the only
+                   * thing on this screen that is waiting on the user rather than
+                   * describing what they already have.
+                   */}
+                  <ToConfirmRequests
+                    claims={paymentClaims}
+                    decidingClaimId={decidingClaimId}
+                    onDecideClaim={(claim, decision) => {
+                      void decidePaymentClaim(claim, decision);
+                    }}
+                    settlements={settlementRequests}
+                    decidingSettlementId={decidingSettlementId}
+                    onDecideSettlement={(settlement, decision) => {
+                      void decideSettlementRequest(settlement, decision);
+                    }}
+                  />
 
                   {activeSection === 'balances' && !normalizedSearch && (
                     <SplitEMIStrip items={emiItems} onOpen={openEMI} />

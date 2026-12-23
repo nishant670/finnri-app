@@ -3,7 +3,6 @@ import { act, fireEvent, render, renderHook } from '@testing-library/react-nativ
 import { AppState, Linking, Share } from 'react-native';
 
 import { OwedChip } from '@/components/home/MonthChips';
-import { PaymentClaimRequests } from '@/components/split/PaymentClaimRequests';
 import { SplitSettlementModal } from '@/components/split/SplitSettlementModal';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { SHARE_LINK_DEADLINE_MS, useRemindFriend } from '@/hooks/use-remind-friend';
@@ -285,27 +284,6 @@ describe('Settle up by UPI (S1)', () => {
 });
 
 describe('Payment claims (S2)', () => {
-  it('records or dismisses a friend’s "I’ve paid"', async () => {
-    const onDecide = jest.fn();
-    const claim = {
-      id: 4,
-      friend_id: 1,
-      friend: { id: 1, name: 'Rahul' },
-      amount: 1500,
-      status: 'pending',
-      created_at: '',
-    };
-    const screen = await render(
-      <PaymentClaimRequests claims={[claim as never]} decidingId={null} onDecide={onDecide} />
-    );
-    expect(screen.getByText('Rahul says they paid you')).toBeTruthy();
-    expect(screen.getByText(/Not counted yet/)).toBeTruthy();
-    fireEvent.press(screen.getByText('Record it'));
-    expect(onDecide).toHaveBeenCalledWith(claim, 'record');
-    fireEvent.press(screen.getByText('Not received'));
-    expect(onDecide).toHaveBeenCalledWith(claim, 'dismiss');
-  });
-
   it('a claim notification opens Splits', () => {
     expect(
       notificationDestination({ type: 'split.payment_claim', action_url: '/split/payment-claims' })
