@@ -76,7 +76,7 @@ describe('SplitFriendRow', () => {
 
   it('opens on press and offers the actions on long press', async () => {
     const { screen, onOpen, onLongPress } = await setup(0);
-    const row = screen.getByLabelText('Open Asha');
+    const row = screen.getByLabelText('Open Asha, settled, 98765 • a@x.com');
     await fireEvent.press(row);
     expect(onOpen).toHaveBeenCalledTimes(1);
     await fireEvent(row, 'longPress');

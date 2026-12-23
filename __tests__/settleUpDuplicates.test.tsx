@@ -100,7 +100,7 @@ const renderSplits = () =>
 
 /** Open Settle up with Biwi (You paid ₹250) and save it. */
 const saveYouPaid = async (screen: Awaited<ReturnType<typeof renderSplits>>) => {
-  await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+  await fireEvent.press(await screen.findByLabelText('Settle up with Biwi, you owe ₹250'));
   await screen.findByDisplayValue(/^250(\.00)?$/);
   await fireEvent.press(screen.getByText('UPI'));
   await fireEvent.press(screen.getByText('Save settlement'));
@@ -217,7 +217,9 @@ describe('"Did it reach you?" — Already recorded', () => {
       },
     ]);
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Already recorded this settlement'));
+    // One tap down: behind the row's "?", with the words that explain it.
+    await fireEvent.press(await screen.findByLabelText('About this settlement: Biwi paid you ₹400'));
+    await fireEvent.press(screen.getByLabelText('Already recorded: Biwi paid you ₹400'));
     expect(await screen.findByText('Already recorded?')).toBeTruthy();
     expect(screen.getByText(/^Only if you already saved this ₹400 payment yourself in Finnri\./)).toBeTruthy();
 
@@ -239,7 +241,9 @@ describe('"Did it reach you?" — Already recorded', () => {
       { id: 31, user_id: 44, friend_id: 9, amount: '400.00', direction: 'user_paid_friend', status: 'pending', date: '2026-12-10', recorded_by_name: 'Biwi' },
     ]);
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Already recorded this settlement'));
+    // One tap down: behind the row's "?", with the words that explain it.
+    await fireEvent.press(await screen.findByLabelText('About this settlement: Biwi paid you ₹400'));
+    await fireEvent.press(screen.getByLabelText('Already recorded: Biwi paid you ₹400'));
     await screen.findByText('Already recorded?');
     const buttons = screen.getAllByText('Already recorded');
     await fireEvent.press(buttons[buttons.length - 1]);
@@ -250,7 +254,7 @@ describe('"Did it reach you?" — Already recorded', () => {
       )
     ).toBeTruthy();
     // The request stays for a Confirm or Deny.
-    expect(screen.getByLabelText('Confirm this settlement')).toBeTruthy();
+    expect(screen.getByLabelText('Confirm: Biwi paid you ₹400')).toBeTruthy();
   });
 });
 

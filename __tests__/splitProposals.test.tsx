@@ -35,21 +35,38 @@ describe('People rows on Balances (P23–P25)', () => {
     ).then((screen) => ({ screen, ...handlers }));
   };
 
-  it('offers Remind and Settle up while the friend owes you', async () => {
+  // One button a row (cleaner screens, 23 Dec); the friend's page has both.
+  it('offers only Remind while the friend owes you, and keeps the caption', async () => {
     const { screen, onRemind, onSettle } = await renderRow(10999);
+    expect(screen.getByText('₹10,999')).toBeTruthy();
+    expect(screen.getByText('owes you')).toBeTruthy();
     expect(screen.getByText('In 2 groups')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('Remind Biwi'));
-    await fireEvent.press(screen.getByLabelText('Settle up with Biwi'));
+    expect(screen.queryByText('Settle up')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Remind Biwi, owes you ₹10,999'));
     expect(onRemind).toHaveBeenCalledTimes(1);
-    expect(onSettle).toHaveBeenCalledTimes(1);
+    expect(onSettle).not.toHaveBeenCalled();
   });
 
-  it('only offers Settle up when you owe them, and nothing when settled', async () => {
+  it('offers only Settle up when you owe them, and nothing when settled', async () => {
     const owing = await renderRow(-500);
-    expect(owing.screen.queryByLabelText('Remind Biwi')).toBeNull();
-    expect(owing.screen.getByLabelText('Settle up with Biwi')).toBeTruthy();
+    expect(owing.screen.queryByText('Remind')).toBeNull();
+    await fireEvent.press(owing.screen.getByLabelText('Settle up with Biwi, you owe ₹500'));
+    expect(owing.onSettle).toHaveBeenCalledTimes(1);
     const settled = await renderRow(0);
-    expect(settled.screen.queryByLabelText('Settle up with Biwi')).toBeNull();
+    expect(settled.screen.queryByText('Remind')).toBeNull();
+    expect(settled.screen.queryByText('Settle up')).toBeNull();
+  });
+
+  it('keeps the button, amount and caption with large text', async () => {
+    const window = jest
+      .spyOn(jest.requireActual('react-native'), 'useWindowDimensions')
+      .mockReturnValue({ width: 360, height: 800, scale: 2, fontScale: 1.5 });
+    const { screen, onRemind } = await renderRow(1234567);
+    expect(screen.getByText('₹12,34,567')).toBeTruthy();
+    expect(screen.getByText('In 2 groups')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Remind'));
+    expect(onRemind).toHaveBeenCalledTimes(1);
+    window.mockRestore();
   });
 
   it('writes the reminder with the amount and shares it', async () => {
