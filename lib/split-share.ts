@@ -1,6 +1,6 @@
 import { readApiError } from './api-error';
 import { withDeadline } from './deadline';
-import { SITE_URL } from './legal';
+import { siteUrlForApi } from './legal';
 import { formatMoney } from './money';
 import type { SplitBalance, SplitFriend, SplitSettlement } from './splits';
 import { API_BASE_URL } from './transactions';
@@ -49,8 +49,12 @@ export const upiPayUrl = ({
   return `upi://pay?${params.join('&')}`;
 };
 
-/** The page a reminder links to: finnri.app/settle/<token>. */
-export const settleUrl = (token: string) => `${SITE_URL}/settle/${encodeURIComponent(token)}`;
+/**
+ * The page a reminder links to: finnri.app/settle/<token>, or the staging
+ * site's in a build that made the token on staging.
+ */
+export const settleUrl = (token: string, apiBaseUrl: string = API_BASE_URL) =>
+  `${siteUrlForApi(apiBaseUrl)}/settle/${encodeURIComponent(token)}`;
 
 /**
  * The reminder text, with the link when there is one. Friendly and guilt-free
