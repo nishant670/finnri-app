@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import type { ComponentProps } from 'react';
 import { Animated as RNAnimated, useWindowDimensions } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -19,12 +20,14 @@ export function SaveConfirmationToast({
   anim,
   actionLabel,
   onAction,
+  icon = 'check',
   bottom = SAVE_TOAST_BOTTOM_OFFSET,
 }: {
   message: string;
   anim: RNAnimated.Value;
   actionLabel?: string;
   onAction?: () => void;
+  icon?: ComponentProps<typeof MaterialCommunityIcons>['name'];
   /** Above the tab bar's edge on Home; other screens sit it clear of their own. */
   bottom?: number;
 }) {
@@ -59,7 +62,7 @@ export function SaveConfirmationToast({
         ],
       }}
       pointerEvents={hasAction ? 'box-none' : 'none'}>
-      <MaterialCommunityIcons name="check" size={15} color={theme.onAccent} style={{ flexShrink: 0 }} />
+      <MaterialCommunityIcons name={icon} size={15} color={theme.onAccent} style={{ flexShrink: 0 }} />
       <ThemedText
         testID="save-toast-message"
         tone="onAccent"
