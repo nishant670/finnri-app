@@ -84,7 +84,8 @@ export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
       icon: 'calendar-alert',
       title: `${due.amount} to ${due.owner}`,
       ...(due.amountSpoken ? { spokenTitle: `${due.owner}’s EMI, ${due.amountSpoken}` } : null),
-      detail: `${due.label} · ${due.detail}`,
+      // How late comes first: beside the count of the rest, the end is cut short.
+      detail: `${due.detail} · ${due.label}`,
       action: 'Open',
     })
   );

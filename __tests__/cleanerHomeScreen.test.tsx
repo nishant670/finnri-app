@@ -299,7 +299,7 @@ describe('a friend’s EMI on the Needs-you line', () => {
     mockEMIRequests.mockResolvedValue([emi('due')]);
     await render(<HomeScreen />);
     await waitFor(() => expect(screen.getByText('₹5,000 to Nishant')).toBeTruthy());
-    expect(screen.getByText('EMI 2 of 6 · Due today')).toBeTruthy();
+    expect(screen.getByText('Due today · EMI 2 of 6')).toBeTruthy();
     await act(async () => {
       fireEvent.press(screen.getByLabelText('Open: ₹5,000 to Nishant'));
     });

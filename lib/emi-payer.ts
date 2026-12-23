@@ -531,7 +531,9 @@ export const forecloseFriendChoices = (
     toISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + REST_PAY_BY_DAYS)),
   );
   return {
-    question: `${name} still has ${formatMoney(total)} to pay you back.`,
+    question: `What about ${name}’s ${
+      toCome.length === 1 ? 'month' : `${toCome.length} months`
+    } still to come (${formatMoney(total)})?`,
     choices: [
       {
         value: 'keep',
@@ -574,7 +576,11 @@ export const emiDueStateLine = (due: EMIPayerDue): { text: string; tone: EMIDueT
     case 'claimed':
       return { text: 'Waiting on confirmation', tone: 'warning' };
     default:
-      return { text: emiDayLabel(due.pay_by), tone: 'muted' };
+      return {
+        // The rest asked for at once is owed already; a month to come is not.
+        text: restDue([due]) ? `Due by ${emiDayLabel(due.pay_by)}` : emiDayLabel(due.pay_by),
+        tone: 'muted',
+      };
   }
 };
 

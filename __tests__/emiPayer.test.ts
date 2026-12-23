@@ -661,7 +661,7 @@ describe('foreclosing while a friend still pays', () => {
 
   it('offers the schedule as it is, or the rest in a week', () => {
     const asked = forecloseFriendChoices(payer, now);
-    expect(asked?.question).toBe('Rahul still has ₹10,000 to pay you back.');
+    expect(asked?.question).toBe('What about Rahul’s 2 months still to come (₹10,000)?');
     expect(asked?.choices).toEqual([
       expect.objectContaining({
         value: 'keep',
@@ -688,6 +688,10 @@ describe('foreclosing while a friend still pays', () => {
 
 describe('the rest of the EMI, asked for at once', () => {
   const rest = due({ seq: 3, last_seq: 6, label: 'EMI 3 to 6 of 6', amount: 20000, pay_by: '2026-12-30' });
+
+  it('says when it is due, unlike a month still to come', () => {
+    expect(emiDueStateLine({ ...rest, state: 'upcoming' }).text).toBe('Due by 30 Dec');
+  });
 
   it('replaces the monthly terms, which are no longer true', () => {
     expect(emiTermsLine({ monthly_amount: 5000, pay_by_day: 5, dues: [rest] })).toBe(
