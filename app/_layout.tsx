@@ -31,6 +31,7 @@ import { analyticsScreen } from '@/lib/analytics-screens';
 import { startInstallAnalytics } from '@/lib/install-analytics';
 import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
+import { secureLocalSecurityPin } from '@/lib/security';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
 import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
 import { unlockApp } from '@/lib/app-relock';
@@ -102,6 +103,8 @@ const waitForAuthHydration = () =>
  */
 const resolveInitialRoute = async () => {
   const currentUser = useAuthStore.getState().user;
+  // A PIN saved by 1.10 or earlier moves to encrypted storage. Nothing waits for it.
+  void secureLocalSecurityPin(currentUser?.uuid);
 
   if (currentUser) {
     return currentUser.has_pin || currentUser.biometrics_enabled ? '/lock' : '/(tabs)';
