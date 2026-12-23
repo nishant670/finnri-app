@@ -459,6 +459,14 @@ export default function BillingScreen() {
               divider
             />
           ) : null}
+          {/* Both live only here now, so they show for everyone, guests too. */}
+          <SettingsRow
+            icon="tag-outline"
+            title="What uses AI credits"
+            subtitle="The price of each AI read, and what’s free"
+            onPress={() => router.push('/ai-credits')}
+            divider
+          />
           <SettingsRow
             icon="creation"
             title="AI usage"
