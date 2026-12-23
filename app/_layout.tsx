@@ -24,6 +24,7 @@ import { useAppMoodStore } from '@/hooks/use-app-mood-store';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useMotion } from '@/hooks/use-motion';
+import { useSmsAutoRead } from '@/hooks/use-sms-auto-read';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { startAnalytics, track } from '@/lib/analytics';
 import { analyticsScreen } from '@/lib/analytics-screens';
@@ -239,6 +240,9 @@ export default function RootLayout() {
   // With an app lock on, Recents shows no picture of the app (SEC-9).
   useEffect(() => startRecentsPrivacy(), []);
 
+  // Bank texts read on open, for someone who turned it on (B7 route A).
+  useSmsAutoRead(isAppReady);
+
   useEffect(() => {
     const stopInstall = startInstallAnalytics();
     const stopProduct = startAnalytics();
@@ -435,6 +439,7 @@ export default function RootLayout() {
             open (or held behind the app lock) brings this one back to the
             top rather than pushing a second copy. */}
         <Stack.Screen name="sms-inbox" dangerouslySingular />
+        <Stack.Screen name="sms-auto-read" />
         {/* The one screen in the app that does not slide, and C9 is the reason.
             Its icon and amount are drawn on top of where the tapped row's were
             and released towards where they belong, and two elements can only
