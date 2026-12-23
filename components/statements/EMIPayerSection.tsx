@@ -31,6 +31,7 @@ import {
 import type { EMIPlan } from '@/lib/emi-plans';
 import { haptics } from '@/lib/haptics';
 import { formatMoney } from '@/lib/money';
+import { INVITE_LINK_LIFETIME } from '@/lib/split-invite-link';
 import { nudgeFriendAboutEMI, shareEMIInvite } from '@/lib/split-remind';
 import { decideSplitSettlement } from '@/lib/splits';
 
@@ -252,7 +253,7 @@ export function EMIPayerSection({
               style={{ fontFamily: Fonts.body, color: theme.text }}>
               {reachLine}, so Finnri’s reminders don’t reach them.{' '}
               {canInvite
-                ? 'Send the invite link; the request is waiting when they join.'
+                ? `Send the invite link; it works for ${INVITE_LINK_LIFETIME}, and the request is waiting when they join.`
                 : 'You can nudge them on WhatsApp from a month that is due.'}
             </TText>
           </View>
