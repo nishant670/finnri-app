@@ -3,6 +3,7 @@ import path from 'path';
 
 const { nativeFingerprint, readRecord } = require('../scripts/native-fingerprint');
 const { Refused, checkBundle, parseArgs, profileEnv } = require('../scripts/publish-update');
+const { readReleaseNotesIndex, updateRuntimeVersion } = require('../scripts/release-notes-index');
 const eas = require('../eas.json');
 const appJson = require('../app.json').expo;
 
@@ -26,7 +27,19 @@ describe('updates without a Play review', () => {
     const config = require('../app.config.js')({ config: appJson });
     expect(config.updates.fallbackToCacheTimeout).toBe(0);
     expect(config.updates.url).toBe(`https://u.expo.dev/${appJson.extra.eas.projectId}`);
-    expect(config.runtimeVersion).toBe(readRecord().runtimeVersion);
+    expect(config.runtimeVersion).toBe(updateRuntimeVersion());
+  });
+
+  it("never offers the next release's code to a build of the last one", () => {
+    const [newest, previous] = readReleaseNotesIndex();
+    const { runtimeVersion } = readRecord();
+    expect(updateRuntimeVersion([newest])).toBe(`${runtimeVersion}-${newest.versionName}`);
+    expect(updateRuntimeVersion([previous])).not.toBe(updateRuntimeVersion([newest]));
+  });
+
+  it('leaves the phone-to-phone copy alone, which carries a guest to a new phone', () => {
+    const plugin = appJson.plugins.find((entry: unknown) => Array.isArray(entry) && entry[0] === 'expo-secure-store');
+    expect(plugin[1].configureAndroidBackup).toBe(false);
   });
 
   it('keeps staging and production on their own channels', () => {
@@ -40,7 +53,8 @@ describe('publishing an update', () => {
   it('refuses production without the owner, and anything half-said', () => {
     const production = ['--channel', 'production', '--message', 'Fix'];
     expect(() => parseArgs(production)).toThrow(Refused);
-    expect(parseArgs([...production, '--owner-approved']).channel).toBe('production');
+    expect(() => parseArgs([...production, '--owner-approved'])).toThrow(Refused);
+    expect(parseArgs([...production, '--owner-approved', '--rollout', '10']).rollout).toBe(10);
     expect(parseArgs([...production, '--dry-run']).dryRun).toBe(true);
     expect(() => parseArgs(['--message', 'Fix'])).toThrow(Refused);
     expect(() => parseArgs(['--channel', 'constructor', '--message', 'Fix'])).toThrow(Refused);

@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { nativeFingerprint, readRecord } = require('./native-fingerprint');
+const { updateRuntimeVersion } = require('./release-notes-index');
 
 const ROOT = path.join(__dirname, '..');
 const OUTPUT = 'dist-update';
@@ -50,6 +51,9 @@ const parseArgs = (argv) => {
     throw new Refused(
       "This reaches everyone on the Play app. It needs the owner's yes first, then --owner-approved."
     );
+  }
+  if (args.channel === 'production' && !args.dryRun && args.rollout === undefined) {
+    throw new Refused('Say how many get it first: --rollout 10 is the usual start.');
   }
   return args;
 };
@@ -89,13 +93,13 @@ const checkSource = (channel) => {
       `Check out the latest origin/${branch} first: ${channel} updates come from there.`
     );
   }
-  const { runtimeVersion, fingerprint } = readRecord();
+  const { fingerprint } = readRecord();
   if (nativeFingerprint() !== fingerprint) {
     throw new Refused(
       'The native side changed since the last build. This needs a Play release, not an update.'
     );
   }
-  return runtimeVersion;
+  return updateRuntimeVersion();
 };
 
 const run = (command, args, env) => {

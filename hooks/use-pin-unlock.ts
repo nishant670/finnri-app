@@ -52,13 +52,18 @@ export function usePinUnlock({
         return;
       }
 
+      // Asked of the server, a right PIN can come back wrong (one set in the
+      // app lives only on this phone) and count towards a login lock.
+      if (check === 'unreadable') {
+        setError(
+          "This phone couldn't read your saved PIN. Try again, or tap Switch account and start again. Your entries are safe."
+        );
+        return;
+      }
+
       const identifier = user.email || user.phone;
       if (!identifier) {
-        setError(
-          check === 'unreadable'
-            ? "This phone can't read your saved PIN. Tap Switch account and start again. Your entries are safe."
-            : 'Incorrect PIN.'
-        );
+        setError('Incorrect PIN.');
         return;
       }
 

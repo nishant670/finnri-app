@@ -291,6 +291,7 @@ export default function InsightScreen() {
             <StandsOut
               dashboard={dashboard}
               rangeLabel={currentRange.label}
+              thisMonth={currentRange.preset === 'this_month'}
               check={moneyCheck}
               withPatterns={insightLevel >= 2}
             />

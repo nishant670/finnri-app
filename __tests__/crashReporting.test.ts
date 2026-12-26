@@ -56,6 +56,8 @@ describe('crash reporting', () => {
     // Finnri holds someone's spending. Screen recording and auto-collected
     // identity are both the wrong trade for debugging a null pointer.
     expect(options.sendDefaultPii).toBe(false);
+    // Nothing leaves the phone until something fails.
+    expect(options.enableAutoSessionTracking).toBe(false);
     expect(options.replaysSessionSampleRate).toBe(0);
     expect(options.replaysOnErrorSampleRate).toBe(0);
   });
@@ -113,6 +115,7 @@ describe('crash reporting', () => {
       'GET https://api.finnri.app/v1/entries failed'
     );
     expect(scrubText('/invite/split/aB3dE5fG7hJ9kL1m')).toBe('/invite/split/[id]');
+    expect(scrubText('finnri://invite/split/aBcDeFgHiJkLmNoP')).toBe('finnri://invite/split/[id]');
     expect(scrubText('/v1/first-week')).toBe('/v1/first-week');
     expect(scrubText('saved ₹2,499.50 for priya@okhdfc to +91 98765 43210')).toBe(
       'saved [amount] for [contact] to [number]'

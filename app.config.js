@@ -1,8 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const nativeRuntime = require('./native-runtime.json');
-const { readReleaseNotesIndex } = require('./scripts/release-notes-index');
+const { readReleaseNotesIndex, updateRuntimeVersion } = require('./scripts/release-notes-index');
 
 /**
  * Android packaging, which depends on what the build is *for*.
@@ -147,12 +146,13 @@ const withReleaseVersion = (config) => {
  *
  * Who gets an update is decided twice. The channel (`eas.json`) keeps staging
  * and production apart. The runtime version keeps JavaScript off a build whose
- * native code it wasn't written for: a number in `native-runtime.json` that a
- * test makes someone raise whenever the native side changes.
+ * native code it wasn't written for (a number in `native-runtime.json` that a
+ * test makes someone raise whenever the native side changes) and off an older
+ * release (the version name of the newest notes).
  */
 const withAppUpdates = (config) => ({
   ...config,
-  runtimeVersion: nativeRuntime.runtimeVersion,
+  runtimeVersion: updateRuntimeVersion(),
   updates: {
     url: `https://u.expo.dev/${config.extra.eas.projectId}`,
     checkAutomatically: 'ON_LOAD',
