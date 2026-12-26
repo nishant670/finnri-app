@@ -22,6 +22,7 @@ import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
 import { useOfflineQueue } from '@/hooks/use-offline-queue';
 import { canQueueOffline, saveOrKeepOnPhone } from '@/lib/offline-queue';
+import { clearAppToast, showAppToast } from '@/lib/app-toast';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
 import { CAPTURE_COLLAPSED_HEIGHT, CollapsibleCapture } from '@/components/home/CollapsibleCapture';
 import {
@@ -49,7 +50,9 @@ import { useWhatsNewAnnouncement } from '@/hooks/use-whats-new-announcement';
 import { useOnAppUnlocked } from '@/hooks/use-relock-gate';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { useWidgetHandoff } from '@/hooks/use-widget-handoff';
+import { useBudgetAlert } from '@/hooks/use-budget-alert';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
+import { noteSessionQuestion } from '@/lib/session-popups';
 import type { PlansSheetReason } from '@/lib/plans-prompt';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Screen } from '@/components/ui/theme-primitives';
@@ -57,10 +60,8 @@ import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import {
-  budgetAlertDialog,
   isBillingActionURL,
   fetchNotifications,
-  fetchNewUnreadBudgetNotification,
   fetchUnreadBudgetNotificationIds,
   fetchUnreadNotificationCount,
   markNotificationRead,
@@ -70,6 +71,7 @@ import { isAccountSetupNudgeSnoozed, snoozeAccountSetupNudge } from '@/lib/accou
 import { firstWeekInboxOfferDone, markFirstWeekInboxOfferDone } from '@/lib/sms-inbox';
 import { putAskHandoff } from '@/lib/ask-handoff';
 import { GET_STARTED_MAX_ENTRIES, isGetStartedDismissed } from '@/lib/get-started';
+import { emisDueNow, fetchEMIRequests, type EMIRequest } from '@/lib/emi-payer';
 import { buildNeedsYouItems, type NeedsYouItem } from '@/lib/needs-you';
 import { API_BASE_URL, formatApiDate, formatDateLabel, groupTransactionsBySection, loadTransactionPage, mapEntryToTransaction, parseDateLabel } from '@/lib/transactions';
 import { Transaction } from '@/types/transaction';
@@ -127,7 +129,7 @@ import { describeReceiptBalanceUpdate } from '@/lib/receipt-balance';
 import { clampDateToStatementCycle } from '@/lib/statement-composer';
 import { requestMicAccess } from '@/lib/microphone-access';
 import { formatTime } from '@/lib/datetime';
-import { maskAmountsInText } from '@/lib/money';
+import { formatMoney, MASKED_AMOUNT, MASKED_AMOUNT_SPOKEN, maskAmountsInText } from '@/lib/money';
 import {
   applyParsedDraftToForm,
   buildAiReview,
@@ -390,6 +392,8 @@ export default function HomeScreen() {
   const [saveConfirmation, setSaveConfirmation] = useState<string | null>(null);
   /** Entries the save toast's Undo deletes (P115); empty when it has no Undo. */
   const [saveUndoIds, setSaveUndoIds] = useState<number[]>([]);
+  /** The Saved toast's words while they carry a budget line: that toast gets View. */
+  const [budgetToast, setBudgetToast] = useState<string | null>(null);
   /** Home's bill scan, for the focus effect above it to call. */
   const scanReceiptRef = useRef<((uri: string) => Promise<void>) | null>(null);
   const [aiReview, setAiReview] = useState<AiReviewMetadata | null>(null);
@@ -414,6 +418,7 @@ export default function HomeScreen() {
   /** The AI read behind the draft in the sheet, linked to the saved entry (P57). */
   const [aiRequestId, setAiRequestId] = useState<string | null>(null);
   const [aiInputSource, setAiInputSource] = useState<'text' | 'voice' | 'receipt'>('text');
+  const [emiRequests, setEmiRequests] = useState<EMIRequest[]>([]);
   const [autopayReviews, setAutopayReviews] = useState<SubscriptionOccurrence[]>([]);
   const [isGuestUpgradeSnoozed, setIsGuestUpgradeSnoozed] = useState(true);
   const createSaveProgress = useRef<TransactionSaveProgress>({});
@@ -436,16 +441,10 @@ export default function HomeScreen() {
   // runs after a delay, against whatever is on screen by then.
   const screenBusyRef = useRef(false);
   screenBusyRef.current = isEditOpen || isPromptModalOpen || creditAction !== null;
-  // A budget alert after a save already interrupted once; a second prompt
-  // straight after it would be the spam this pop-up is built to avoid.
-  const promptQuietUntilRef = useRef(0);
   const plansPrompt = usePlansPrompt({
     token,
     isGuest: !!user?.is_guest,
-    isBusy: useCallback(
-      () => screenBusyRef.current || Date.now() < promptQuietUntilRef.current,
-      []
-    ),
+    isBusy: useCallback(() => screenBusyRef.current, []),
   });
   const considerPlansPrompt = plansPrompt.considerAfterSave;
   const offerPlansForBlockedAI = plansPrompt.offerForBlockedAI;
@@ -757,6 +756,17 @@ export default function HomeScreen() {
     );
   }, [token]);
 
+  /** Friend's EMI: what the reader pays somebody back, for the Needs-you line. */
+  const fetchEMIsToPay = useCallback(async () => {
+    if (!token || user?.is_guest) {
+      setEmiRequests([]);
+      return;
+    }
+    // A failed read leaves the line as it was.
+    const requests = await fetchEMIRequests(token).catch(() => null);
+    if (requests) setEmiRequests(requests);
+  }, [token, user?.is_guest]);
+
   // A refusal's card steps aside once fresh billing data shows the credits are
   // back — a gifted pass, a purchase, tomorrow's allowance — rather than
   // waiting for the next capture or a restart.
@@ -849,30 +859,36 @@ export default function HomeScreen() {
     };
   }, [checkForGift, token]);
 
-  const showNewBudgetAlert = useCallback(
-    async (previousBudgetNotificationIds: Set<number>) => {
-      if (!token) return;
-      try {
-        const notification = await fetchNewUnreadBudgetNotification(
-          token,
-          previousBudgetNotificationIds
-        );
-        if (!notification) return;
-        promptQuietUntilRef.current = Date.now() + 60_000;
-        if (
-          await dialog.confirm({
-            ...budgetAlertDialog(notification),
-          })
-        ) {
-          router.push('/budgets');
-        }
-        await fetchNotificationCount();
-      } catch {
-        // Budget alerts are also available in Notifications if the inline alert cannot load.
-      }
-    },
-    [dialog, fetchNotificationCount, router, token]
+  const homeInFront = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      homeInFront.current = true;
+      return () => {
+        homeInFront.current = false;
+      };
+    }, [])
   );
+
+  // Close to a budget: the Saved toast says so, with View. Past it, the red stop.
+  const offerBudgetAlert = useBudgetAlert(
+    token,
+    useCallback((line: string) => {
+      const message = `Saved · ${line}`;
+      // Gone back to a statement, or to another tab, before the check answered:
+      // Home's own toast would play where nobody sees it.
+      if (!homeInFront.current) {
+        showAppToast({ message, actionLabel: 'View', onAction: () => router.push('/budgets') });
+        return;
+      }
+      setSaveUndoIds([]);
+      setBudgetToast(message);
+      setSaveConfirmation(message);
+    }, [router])
+  );
+  const openBudgetsFromToast = useCallback(() => {
+    setSaveConfirmation(null);
+    router.push('/budgets');
+  }, [router]);
 
   /**
    * Whether any budget exists, for "Get started" (P5). Null until known; a
@@ -932,6 +948,7 @@ export default function HomeScreen() {
       // These change in Notifications too, behind Home's Needs-you line.
       void isGetStartedDismissed().then(setGetStartedDismissed);
       void fetchAccountSetupNudge();
+      void fetchEMIsToPay();
       void firstWeekInboxOfferDone().then(setInboxOfferDone);
       if (token) {
         void syncSubscriptionAutomation(token)
@@ -946,6 +963,7 @@ export default function HomeScreen() {
       fetchAccountSetupNudge,
       fetchBudgetPresence,
       fetchCredits,
+      fetchEMIsToPay,
       fetchEntries,
       fetchMonthSummary,
       fetchNotificationCount,
@@ -1208,6 +1226,8 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!saveConfirmation) return undefined;
+    // Both sit at the bottom: this one is newer, so the other steps aside.
+    clearAppToast();
     saveConfirmationAnim.stopAnimation();
     saveConfirmationAnim.setValue(0);
     const animation = RNAnimated.sequence([
@@ -1217,7 +1237,11 @@ export default function HomeScreen() {
         easing: TOAST_IN_EASING,
         useNativeDriver: true,
       }),
-      RNAnimated.delay(saveUndoIds.length > 0 ? SAVE_TOAST_UNDO_DWELL_MS : SAVE_TOAST_DWELL_MS),
+      RNAnimated.delay(
+        saveUndoIds.length > 0 || saveConfirmation === budgetToast
+          ? SAVE_TOAST_UNDO_DWELL_MS
+          : SAVE_TOAST_DWELL_MS
+      ),
       RNAnimated.timing(saveConfirmationAnim, {
         toValue: 0,
         duration: motion.exitDuration('base'),
@@ -1419,7 +1443,9 @@ export default function HomeScreen() {
    */
   const offerReceiptBalance = useCallback(
     async (accountId: number, balance: number, question: AppConfirmOptions) => {
-      if (!token || !(await dialog.confirm(question))) return;
+      if (!token) return;
+      noteSessionQuestion();
+      if (!(await dialog.confirm(question))) return;
       try {
         const updated = await setAccountBalance(token, accountId, balance);
         setAccounts((current) =>
@@ -1537,12 +1563,16 @@ export default function HomeScreen() {
         if (balanceQuestion && resolvedAccount && printedBalance != null) {
           void offerReceiptBalance(resolvedAccount.id, printedBalance, balanceQuestion);
         }
-        // The moment Finnri just did something useful is the one moment a
-        // plans prompt reads as help rather than a toll — see usePlansPrompt.
-        considerPlansPrompt(loggedEntries + (convertedToEMI ? 0 : 1));
-        if (formData.type === 'Expense' && !convertedToEMI) {
-          void showNewBudgetAlert(budgetNotificationIds);
-        }
+        void (async () => {
+          if (formData.type === 'Expense' && !convertedToEMI) {
+            await offerBudgetAlert(budgetNotificationIds);
+            void fetchNotificationCount();
+          }
+          // The moment Finnri AI just did something useful is the one moment a
+          // plans prompt reads as help rather than a toll — see usePlansPrompt.
+          // After the budget check, so a stop there is known about.
+          if (modalMode === 'audio') considerPlansPrompt();
+        })();
         void fetchSplitOptions();
         // The connection is good: send anything still waiting.
         void flushOfflineQueue();
@@ -1568,14 +1598,14 @@ export default function HomeScreen() {
       ensureAccountForEntry,
       fetchSplitOptions,
       flushOfflineQueue,
-      loggedEntries,
       modalMode,
       offerReceiptBalance,
       noteOfflineSaveKept,
       recordRefund,
       refundReceived,
       router,
-      showNewBudgetAlert,
+      offerBudgetAlert,
+      fetchNotificationCount,
       token,
       user?.uuid,
     ]
@@ -2086,6 +2116,7 @@ export default function HomeScreen() {
   const startAppUpdate = useAppUpdateStore((state) => state.startUpdate);
   const restartForUpdate = useAppUpdateStore((state) => state.restart);
   const firstWeekPrompt = firstWeekCard(firstWeek, isStealthMode);
+  const emisToPay = useMemo(() => emisDueNow(emiRequests), [emiRequests]);
   const needsYouItems = useMemo(() => {
     const updateName =
       updateOffer.kind === 'card' && updateOffer.release?.versionName
@@ -2098,6 +2129,14 @@ export default function HomeScreen() {
           ? ('downloading' as const)
           : ('ready' as const);
     return buildNeedsYouItems({
+      emiDue: emisToPay.map((due) => ({
+        dueId: due.dueId,
+        label: due.label,
+        owner: due.owner,
+        detail: due.detail,
+        amount: isStealthMode ? MASKED_AMOUNT : formatMoney(due.amount),
+        ...(isStealthMode ? { amountSpoken: MASKED_AMOUNT_SPOKEN } : null),
+      })),
       autopay: autopayReviews.map((item) => {
         const charge = describeAutopayCharge(item, isStealthMode);
         return {
@@ -2141,6 +2180,7 @@ export default function HomeScreen() {
   }, [
     accountSetupNudge,
     autopayReviews,
+    emisToPay,
     entriesError,
     firstWeekPrompt?.title,
     hasLoadedEntries,
@@ -2170,6 +2210,15 @@ export default function HomeScreen() {
   /** The top item's one step, done from Home. Everything else is behind the bell. */
   const handleNeedsYouAction = async (item: NeedsYouItem) => {
     switch (item.kind) {
+      case 'emi_due': {
+        const due = emisToPay.find((entry) => `emi_due:${entry.dueId}` === item.key);
+        if (!due) return;
+        router.push({
+          pathname: '/split/emi-requests/[id]',
+          params: { id: String(due.requestId), due: String(due.dueId) },
+        });
+        return;
+      }
       case 'autopay': {
         const charge = autopayReviews.find((entry) => `autopay:${entry.id}` === item.key);
         if (!charge || isNeedsYouBusy) return;
@@ -2350,6 +2399,7 @@ export default function HomeScreen() {
             <HomeHeader
               welcome={isBrandNewHome}
               unreadCount={unreadNotifications}
+              hasNews={whatsNew.notesWaiting}
               onNotificationsPress={() => router.push('/notifications')}
               onAskPress={() => router.push('/ask' as never)}
             />
@@ -2406,8 +2456,11 @@ export default function HomeScreen() {
           // ₹1,240"); stealth mode hides them like every other figure here.
           message={maskAmountsInText(saveConfirmation, isStealthMode)}
           anim={saveConfirmationAnim}
-          actionLabel={saveUndoIds.length > 0 ? 'Undo' : undefined}
-          onAction={saveUndoIds.length > 0 ? () => void undoDaySave() : undefined}
+          {...(saveUndoIds.length > 0
+            ? { actionLabel: 'Undo', onAction: () => void undoDaySave() }
+            : saveConfirmation === budgetToast
+              ? { actionLabel: 'View', onAction: openBudgetsFromToast }
+              : null)}
         />
       )}
 

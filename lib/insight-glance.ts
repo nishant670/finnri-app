@@ -119,12 +119,3 @@ export const lastMonth = (today = new Date()) => {
     name: month.toLocaleDateString('en-GB', { month: 'long' }),
   };
 };
-
-/**
- * The questions Insights offers to ask (P32), named for the window on screen.
- */
-export const askSuggestions = (monthName: string, previousMonthName: string) => [
-  'Where did my money go this week?',
-  'My biggest expenses this month',
-  `How does ${monthName} compare to ${previousMonthName}?`,
-];

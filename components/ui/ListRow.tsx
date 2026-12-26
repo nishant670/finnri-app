@@ -31,6 +31,8 @@ type ListRowProps = {
   divider?: boolean;
   /** Shows a chevron in place of the amount column, for rows that open a choice. */
   chevron?: boolean;
+  /** A row that opens more rows under itself: turns the chevron up or down, and says so aloud. */
+  expanded?: boolean;
   /** Anything that belongs under the two lines — a progress bar. */
   children?: ReactNode;
   /** A control at the row's end, outside its press target — a delete button. */
@@ -63,6 +65,7 @@ export function ListRow({
   onLongPress,
   divider = false,
   chevron = false,
+  expanded,
   children,
   accessory,
   leading,
@@ -120,7 +123,11 @@ export function ListRow({
           {children}
         </View>
         {chevron ? (
-          <MaterialCommunityIcons name="chevron-right" size={18} color={withAlpha(colors.text, 0.6)} />
+          <MaterialCommunityIcons
+            name={expanded === undefined ? 'chevron-right' : expanded ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={withAlpha(colors.text, 0.6)}
+          />
         ) : null}
       </View>
     </>
@@ -134,6 +141,7 @@ export function ListRow({
     <PressableView
       testID={testID}
       accessibilityRole="button"
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
       accessibilityLabel={accessibilityLabel ?? [title, amount, status].filter(Boolean).join(', ')}
       onPress={onPress}
       onLongPress={onLongPress}

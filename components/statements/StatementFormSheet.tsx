@@ -2,7 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { cssInterop } from 'nativewind';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { AnimatedBottomSheet } from '@/components/ui/AnimatedBottomSheet';
@@ -82,6 +83,7 @@ export function StatementFormSheet({
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
   const sheetBottom = useBottomInset(32);
+  const insets = useSafeAreaInsets();
 
   const [statementDate, setStatementDate] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -273,7 +275,13 @@ export function StatementFormSheet({
   };
 
   return (
-    <AnimatedBottomSheet visible={visible} onClose={onClose} avoidKeyboard>
+    <AnimatedBottomSheet
+      visible={visible}
+      onClose={onClose}
+      avoidKeyboard
+      // With the keyboard up the form is as tall as the screen: it stops below
+      // the clock, and the fields scroll between the title and the button.
+      containerStyle={{ paddingTop: insets.top }}>
       <View
         /*
          * The sheet paints its own surface. Without it the form floated on the
@@ -281,7 +289,12 @@ export function StatementFormSheet({
          * fields read as though they belonged to the page underneath.
          */
         className="rounded-t-[28px] border px-6 pt-5"
-        style={{ backgroundColor: theme.card, borderColor: theme.border, paddingBottom: sheetBottom }}>
+        style={{
+          backgroundColor: theme.card,
+          borderColor: theme.border,
+          paddingBottom: sheetBottom,
+          flexShrink: 1,
+        }}>
         <View className="mb-5 flex-row items-center justify-between">
           <TText className="text-xl" style={{ fontFamily: Fonts.title, color: theme.text }}>
             {initial ? 'Edit statement' : 'Add statement'}
@@ -297,207 +310,213 @@ export function StatementFormSheet({
           </Pressable>
         </View>
 
-        <TText className="mb-2 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
-          {card.name}
-        </TText>
+        <ScrollView
+          testID="statement-fields"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={{ flexGrow: 0, flexShrink: 1 }}>
+          <TText className="mb-2 text-xs" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+            {card.name}
+          </TText>
 
-        {error && <ErrorBanner message={error} style={{ marginBottom: 12 }} />}
+          {error && <ErrorBanner message={error} style={{ marginBottom: 12 }} />}
 
-        {!initial && onReadSource && (
-          <>
-            <SheetLabel>Upload statement</SheetLabel>
-            {source ? (
-              <View
-                testID="statement-upload-picked"
-                className="h-14 flex-row items-center rounded-[18px] border px-4"
-                style={{ backgroundColor: theme.background, borderColor: theme.border }}>
-                <MaterialCommunityIcons
-                  name={source.kind === 'pdf' ? 'file-pdf-box' : 'image-multiple-outline'}
-                  size={20}
-                  color={theme.accent}
-                  style={{ marginRight: 8 }}
-                />
-                <TText
-                  className="min-w-0 flex-1 text-sm"
-                  numberOfLines={1}
-                  style={{ fontFamily: Fonts.body, color: theme.text }}>
-                  {source.kind === 'pdf'
-                    ? source.name
-                    : `${source.files.length} screenshot${source.files.length === 1 ? '' : 's'}`}
-                </TText>
-                {isReading ? (
-                  <ActivityIndicator testID="statement-reading" color={theme.accent} />
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Remove statement file"
-                    onPress={clearSource}
-                    hitSlop={8}>
-                    <MaterialCommunityIcons name="close-circle" size={20} color="#94A3B8" />
-                  </Pressable>
-                )}
-              </View>
-            ) : (
-              <View className="flex-row gap-3">
-                <UploadChoice
-                  testID="statement-upload-pdf"
-                  icon="file-pdf-box"
-                  label="PDF"
-                  onPress={() => void pickPDF()}
-                />
-                <UploadChoice
-                  testID="statement-upload-screenshots"
-                  icon={screenshotsLocked ? 'lock-outline' : 'image-multiple-outline'}
-                  label="Screenshots"
-                  onPress={() => {
-                    if (screenshotsLocked) {
-                      setSourceError(null);
-                      setShowScreenshotsLock(true);
-                      return;
-                    }
-                    void pickScreenshots();
-                  }}
-                />
-              </View>
-            )}
-            {showScreenshotsLock && !source ? (
-              <View testID="statement-screenshots-locked" className="mt-2 flex-row flex-wrap">
-                <TText className="text-[11px]" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
-                  Reading screenshots needs a plan. A PDF works on every plan.{' '}
-                </TText>
-                {onSeePlans ? (
-                  <Pressable accessibilityRole="link" onPress={onSeePlans} hitSlop={6}>
-                    <TText
-                      className="text-[11px]"
-                      style={{ fontFamily: Fonts.title, color: theme.accentText }}>
-                      See plans
-                    </TText>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-            {needsPassword && source?.kind === 'pdf' ? (
-              <View testID="statement-password" className="mt-3 flex-row items-center gap-2">
+          {!initial && onReadSource && (
+            <>
+              <SheetLabel>Upload statement</SheetLabel>
+              {source ? (
                 <View
-                  className="h-12 flex-1 flex-row items-center rounded-[16px] border px-4"
+                  testID="statement-upload-picked"
+                  className="h-14 flex-row items-center rounded-[18px] border px-4"
                   style={{ backgroundColor: theme.background, borderColor: theme.border }}>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="Statement password"
-                    placeholderTextColor="#AAB7C6"
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    // A document key, not an account credential: never offered
-                    // to a password manager.
-                    autoComplete="off"
-                    textContentType="none"
-                    style={{ flex: 1, fontFamily: Fonts.body, fontSize: 15, color: theme.text }}
+                  <MaterialCommunityIcons
+                    name={source.kind === 'pdf' ? 'file-pdf-box' : 'image-multiple-outline'}
+                    size={20}
+                    color={theme.accent}
+                    style={{ marginRight: 8 }}
+                  />
+                  <TText
+                    className="min-w-0 flex-1 text-sm"
+                    numberOfLines={1}
+                    style={{ fontFamily: Fonts.body, color: theme.text }}>
+                    {source.kind === 'pdf'
+                      ? source.name
+                      : `${source.files.length} screenshot${source.files.length === 1 ? '' : 's'}`}
+                  </TText>
+                  {isReading ? (
+                    <ActivityIndicator testID="statement-reading" color={theme.accent} />
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove statement file"
+                      onPress={clearSource}
+                      hitSlop={8}>
+                      <MaterialCommunityIcons name="close-circle" size={20} color="#94A3B8" />
+                    </Pressable>
+                  )}
+                </View>
+              ) : (
+                <View className="flex-row gap-3">
+                  <UploadChoice
+                    testID="statement-upload-pdf"
+                    icon="file-pdf-box"
+                    label="PDF"
+                    onPress={() => void pickPDF()}
+                  />
+                  <UploadChoice
+                    testID="statement-upload-screenshots"
+                    icon={screenshotsLocked ? 'lock-outline' : 'image-multiple-outline'}
+                    label="Screenshots"
+                    onPress={() => {
+                      if (screenshotsLocked) {
+                        setSourceError(null);
+                        setShowScreenshotsLock(true);
+                        return;
+                      }
+                      void pickScreenshots();
+                    }}
                   />
                 </View>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!password || isReading}
-                  onPress={() => void readSource(source, password)}
-                  className="h-12 items-center justify-center rounded-full px-5"
-                  style={{ backgroundColor: password ? theme.accent : theme.secondary }}>
+              )}
+              {showScreenshotsLock && !source ? (
+                <View testID="statement-screenshots-locked" className="mt-2 flex-row flex-wrap">
+                  <TText className="text-[11px]" style={{ fontFamily: Fonts.body, color: '#7C8EA8' }}>
+                    Reading screenshots needs a plan. A PDF works on every plan.{' '}
+                  </TText>
+                  {onSeePlans ? (
+                    <Pressable accessibilityRole="link" onPress={onSeePlans} hitSlop={6}>
+                      <TText
+                        className="text-[11px]"
+                        style={{ fontFamily: Fonts.title, color: theme.accentText }}>
+                        See plans
+                      </TText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+              {needsPassword && source?.kind === 'pdf' ? (
+                <View testID="statement-password" className="mt-3 flex-row items-center gap-2">
+                  <View
+                    className="h-12 flex-1 flex-row items-center rounded-[16px] border px-4"
+                    style={{ backgroundColor: theme.background, borderColor: theme.border }}>
+                    <TextInput
+                      value={password}
+                      onChangeText={setPassword}
+                      placeholder="Statement password"
+                      placeholderTextColor="#AAB7C6"
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      // A document key, not an account credential: never offered
+                      // to a password manager.
+                      autoComplete="off"
+                      textContentType="none"
+                      style={{ flex: 1, fontFamily: Fonts.body, fontSize: 15, color: theme.text }}
+                    />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!password || isReading}
+                    onPress={() => void readSource(source, password)}
+                    className="h-12 items-center justify-center rounded-full px-5"
+                    style={{ backgroundColor: password ? theme.accent : theme.secondary }}>
+                    <TText
+                      className="text-sm"
+                      style={{ fontFamily: Fonts.title, color: password ? theme.onAccent : '#94A3B8' }}>
+                      Open
+                    </TText>
+                  </Pressable>
+                </View>
+              ) : null}
+              {read?.warnings.map((warning) => (
+                <View
+                  key={warning}
+                  testID="statement-read-warning"
+                  className="mt-3 flex-row items-start gap-2 rounded-[14px] px-3 py-2"
+                  style={{ backgroundColor: themeTokens.mode === 'light' ? '#FFF7ED' : '#321C0E' }}>
+                  <MaterialCommunityIcons name="alert-outline" size={16} color="#F97316" />
                   <TText
-                    className="text-sm"
-                    style={{ fontFamily: Fonts.title, color: password ? theme.onAccent : '#94A3B8' }}>
-                    Open
+                    className="min-w-0 flex-1 text-xs"
+                    style={{ fontFamily: Fonts.body, color: theme.text }}>
+                    {warning}
+                  </TText>
+                </View>
+              ))}
+              <TText
+                testID="statement-upload-hint"
+                className="mt-2 text-[11px]"
+                style={{ fontFamily: Fonts.body, color: sourceError ? '#EF4444' : '#7C8EA8' }}>
+                {sourceError ??
+                  (isReading
+                    ? 'Reading your statement…'
+                    : read
+                      ? describeRead(read, prefilled)
+                      : `Upload the bank’s PDF and Finnri fills this in, then checks every row against your entries. Statement text is read by an AI service${priceNote(prices)}; the file and any password are never stored.`)}
+              </TText>
+              {sourceError && creditBlocked && onSeePlans ? (
+                <Pressable
+                  testID="statement-credits-see-plans"
+                  accessibilityRole="link"
+                  onPress={onSeePlans}
+                  hitSlop={6}
+                  className="mt-1 self-start">
+                  <TText className="text-[11px]" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
+                    See plans
                   </TText>
                 </Pressable>
-              </View>
-            ) : null}
-            {read?.warnings.map((warning) => (
-              <View
-                key={warning}
-                testID="statement-read-warning"
-                className="mt-3 flex-row items-start gap-2 rounded-[14px] px-3 py-2"
-                style={{ backgroundColor: themeTokens.mode === 'light' ? '#FFF7ED' : '#321C0E' }}>
-                <MaterialCommunityIcons name="alert-outline" size={16} color="#F97316" />
-                <TText
-                  className="min-w-0 flex-1 text-xs"
-                  style={{ fontFamily: Fonts.body, color: theme.text }}>
-                  {warning}
-                </TText>
-              </View>
-            ))}
-            <TText
-              testID="statement-upload-hint"
-              className="mt-2 text-[11px]"
-              style={{ fontFamily: Fonts.body, color: sourceError ? '#EF4444' : '#7C8EA8' }}>
-              {sourceError ??
-                (isReading
-                  ? 'Reading your statement…'
-                  : read
-                    ? describeRead(read, prefilled)
-                    : `Upload the bank’s PDF and Finnri fills this in, then checks every row against your entries. Statement text is read by an AI service${priceNote(prices)}; the file and any password are never stored.`)}
-            </TText>
-            {sourceError && creditBlocked && onSeePlans ? (
-              <Pressable
-                testID="statement-credits-see-plans"
-                accessibilityRole="link"
-                onPress={onSeePlans}
-                hitSlop={6}
-                className="mt-1 self-start">
-                <TText className="text-[11px]" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
-                  See plans
-                </TText>
-              </Pressable>
-            ) : null}
-          </>
-        )}
+              ) : null}
+            </>
+          )}
 
-        <SheetLabel>Total due</SheetLabel>
-        <SheetInput
-          value={totalDue}
-          onChangeText={setTotalDue}
-          placeholder="12,400"
-          keyboardType="decimal-pad"
-          icon="currency-inr"
-          autoFocus={Boolean(initial)}
-        />
+          <SheetLabel>Total due</SheetLabel>
+          <SheetInput
+            value={totalDue}
+            onChangeText={setTotalDue}
+            placeholder="12,400"
+            keyboardType="decimal-pad"
+            icon="currency-inr"
+            autoFocus={Boolean(initial)}
+          />
 
-        <SheetLabel>Minimum due (optional)</SheetLabel>
-        <SheetInput
-          value={minimumDue}
-          onChangeText={setMinimumDue}
-          placeholder="620"
-          keyboardType="decimal-pad"
-          icon="currency-inr"
-        />
+          <SheetLabel>Minimum due (optional)</SheetLabel>
+          <SheetInput
+            value={minimumDue}
+            onChangeText={setMinimumDue}
+            placeholder="620"
+            keyboardType="decimal-pad"
+            icon="currency-inr"
+          />
 
-        <View className="flex-row gap-3">
-          <View className="flex-1">
-            <SheetLabel>Statement date</SheetLabel>
-            <DateField value={statementDate} onPress={() => openPicker('statement')} />
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <SheetLabel>Statement date</SheetLabel>
+              <DateField value={statementDate} onPress={() => openPicker('statement')} />
+            </View>
+            <View className="flex-1">
+              <SheetLabel>Due date</SheetLabel>
+              <DateField value={dueDate} onPress={() => openPicker('due')} />
+            </View>
           </View>
-          <View className="flex-1">
-            <SheetLabel>Due date</SheetLabel>
-            <DateField value={dueDate} onPress={() => openPicker('due')} />
-          </View>
-        </View>
 
-        {validationError && (
-          <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: '#EF4444' }}>
-            {validationError}
-          </TText>
-        )}
-
-        {dateProblem ? (
-          <Pressable
-            testID="statement-keep-date"
-            accessibilityRole="button"
-            onPress={() => setKeptDate(statementDate)}
-            hitSlop={6}
-            className="mt-1 self-start">
-            <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
-              My statement shows this date
+          {validationError && (
+            <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: '#EF4444' }}>
+              {validationError}
             </TText>
-          </Pressable>
-        ) : null}
+          )}
+
+          {dateProblem ? (
+            <Pressable
+              testID="statement-keep-date"
+              accessibilityRole="button"
+              onPress={() => setKeptDate(statementDate)}
+              hitSlop={6}
+              className="mt-1 self-start">
+              <TText className="text-xs" style={{ fontFamily: Fonts.title, color: theme.accentText }}>
+                My statement shows this date
+              </TText>
+            </Pressable>
+          ) : null}
+        </ScrollView>
 
         <Pressable
           accessibilityRole="button"

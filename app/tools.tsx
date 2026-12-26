@@ -224,7 +224,7 @@ export default function ToolsScreen() {
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScreenHeader title="Calculators" onBack={() => router.back()} />
+        <ScreenHeader title="Tools" onBack={() => router.back()} />
 
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -242,6 +242,9 @@ export default function ToolsScreen() {
               onPress={() => router.push('/plan-purchase')}
             />
           </View>
+          <ThemedText accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>
+            Calculators
+          </ThemedText>
           <Segments
             active={activeTool}
             options={toolOptions}

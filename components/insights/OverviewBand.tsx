@@ -101,6 +101,7 @@ export function OverviewBand({
       </ThemedText>
 
       <View
+        testID="overview-months"
         style={{ marginTop: 16 }}
         onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}>
         {barWidth > 0 ? (

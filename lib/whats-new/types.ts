@@ -18,7 +18,7 @@ export type WhatsNewPreview = 'payment-habit' | 'wallets' | 'profile';
  * A before/after pair for a `ui` card (decision C13, board R22-WhatsNew): the
  * old screen as a frozen drawing beside the new one, in the viewer's theme.
  */
-export type WhatsNewCompare = 'home';
+export type WhatsNewCompare = 'home' | 'insights' | 'popups';
 
 export type WhatsNewItem = {
   kind: WhatsNewKind;
@@ -48,5 +48,10 @@ export type WhatsNewRelease = {
   /** `YYYY-MM`, shown as "November 2026". */
   month: string;
   headline: string;
+  /**
+   * Opens the after-update sheet by itself. For the few releases that change
+   * how the app looks or works; the rest put a dot on the bell and wait.
+   */
+  big?: boolean;
   items: WhatsNewItem[];
 };

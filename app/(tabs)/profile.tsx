@@ -244,22 +244,10 @@ export default function ProfileScreen() {
           </SettingsSection>
         ) : null}
 
+        {/* What uses AI credits and AI usage are one level down, in Plans &
+            credits. */}
         <SettingsSection title="Plan & AI">
           <SettingsRow icon="creation" title="Plans & credits" subtitle={creditLine} onPress={() => router.push('/billing')} />
-          <SettingsRow
-            icon="tag-outline"
-            title="What uses AI credits"
-            subtitle="The price of each AI read, and what's free"
-            onPress={() => router.push('/ai-credits')}
-            divider
-          />
-          <SettingsRow
-            icon="history"
-            title="AI usage history"
-            subtitle="What each AI action was spent on"
-            onPress={() => router.push('/ai-usage')}
-            divider
-          />
           <SettingsRow
             icon="auto-fix"
             title="Smart Sorting"
@@ -276,14 +264,14 @@ export default function ProfileScreen() {
 
         {/* P38: the two tools people look for in Profile. Calculators also
             sit on Money and Export in the Transactions ⋯; App mood stays on
-            the header's wand (P35 declined). */}
+            the header's wand (P35 declined). A subtitle stays only where it
+            says something the title doesn't. */}
         <SettingsSection title="App">
           {showFirstWeekSwitch ? (
             <SettingsRow
               icon="calendar-star"
               title="First-week tips"
               subtitle="Day 1, 3 and 7 tips and your first-week recap"
-              divider
               accessory={
                 <HapticSwitch
                   accessibilityLabel="First-week tips"
@@ -297,19 +285,18 @@ export default function ProfileScreen() {
             icon="message-text-outline"
             title="Bank texts"
             subtitle="Paste bank alerts to log them; read free on your phone"
-            divider
+            divider={showFirstWeekSwitch}
             onPress={() => router.push({ pathname: '/sms-inbox', params: { from: 'settings' } })}
           />
           <SettingsRow
             icon="calculator-variant-outline"
             title="Calculators"
-            subtitle="EMI and SIP"
             onPress={() => router.push('/tools')}
+            divider
           />
           <SettingsRow
             icon="tray-arrow-up"
             title="Export your data"
-            subtitle="All your transactions as a spreadsheet or PDF"
             onPress={() => router.push({ pathname: '/transactions', params: { export: '1' } })}
             divider
           />
@@ -319,7 +306,6 @@ export default function ProfileScreen() {
           <SettingsRow
             icon="shield-check-outline"
             title="Security & privacy"
-            subtitle="PIN lock, biometrics and stealth mode"
             onPress={() => router.push('/security')}
           />
         </SettingsSection>
@@ -328,20 +314,17 @@ export default function ProfileScreen() {
           <SettingsRow
             icon="help-circle-outline"
             title="Help & support"
-            subtitle="Answers, contact and what’s next"
             onPress={() => router.push('/help-support')}
           />
           <SettingsRow
             icon="message-text-outline"
             title="Feedback & ideas"
-            subtitle="Suggest features or report issues"
             onPress={() => router.push({ pathname: '/feedback', params: { from: 'Profile' } })}
             divider
           />
           <SettingsRow
             icon="information-outline"
             title="About Finnri"
-            subtitle="Our story and values"
             onPress={() => router.push('/about-finnri')}
             divider
           />

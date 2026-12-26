@@ -1,7 +1,8 @@
-import { Linking, Share } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
 
 import { formatDayMonth } from './datetime';
 import { formatMoney } from './money';
+import { INVITE_LINK_LIFETIME } from './split-invite-link';
 import { remindMessageWithLink } from './split-share';
 import { fromISODate } from './statement-dates';
 
@@ -90,7 +91,7 @@ export const whatsAppChatLink = (phone: string | null | undefined, message: stri
   return number ? `https://wa.me/${number}?text=${encodeURIComponent(message)}` : null;
 };
 
-export type NudgeChannel = 'whatsapp' | 'share' | 'none';
+export type NudgeChannel = 'whatsapp' | 'share' | 'unsure' | 'none';
 
 /**
  * Sends the owner to the friend's WhatsApp chat with the nudge written, when
@@ -99,6 +100,8 @@ export type NudgeChannel = 'whatsapp' | 'share' | 'none';
  *
  * Says which way it went, and `none` when the share sheet was closed without
  * sending, so the caller records a nudge only when one may have gone out.
+ * Android's share sheet never says which, so there it is `unsure` and the
+ * caller asks.
  */
 export const nudgeFriendAboutEMI = async (
   nudge: EMINudge,
@@ -116,7 +119,8 @@ export const nudgeFriendAboutEMI = async (
   }
   try {
     const result = await Share.share({ message });
-    return result.action === Share.dismissedAction ? 'none' : 'share';
+    if (result.action === Share.dismissedAction) return 'none';
+    return Platform.OS === 'android' ? 'unsure' : 'share';
   } catch {
     return 'none';
   }
@@ -127,11 +131,16 @@ export const emiInviteMessage = (invite: {
   friendName: string;
   title: string;
   monthlyAmount: number;
+  /** Set once the owner asked for the rest at once: there are no months then. */
+  rest?: { amount: number; payBy: string } | null;
   link: string;
 }) => {
   const firstName = invite.friendName.trim().split(/\s+/)[0] || 'there';
   const what = invite.title.trim() ? ` for ${invite.title.trim()}` : '';
-  return `Hi ${firstName}, I've added the EMI${what} (${formatMoney(invite.monthlyAmount)} a month) to Finnri so we can both see the schedule and what's paid. Join here: ${invite.link}`;
+  const terms = invite.rest
+    ? `${formatMoney(invite.rest.amount)} by ${formatDayMonth(fromISODate(invite.rest.payBy))}`
+    : `${formatMoney(invite.monthlyAmount)} a month`;
+  return `Hi ${firstName}, I've added the EMI${what} (${terms}) to Finnri so we can both see the schedule and what's paid. Join here, the link works for ${INVITE_LINK_LIFETIME}: ${invite.link}`;
 };
 
 /** Opens the share sheet with the EMI's invite link. */

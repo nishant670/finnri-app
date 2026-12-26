@@ -3,7 +3,6 @@ import { act, fireEvent, render, renderHook } from '@testing-library/react-nativ
 import { AppState, Linking, Share } from 'react-native';
 
 import { OwedChip } from '@/components/home/MonthChips';
-import { PaymentClaimRequests } from '@/components/split/PaymentClaimRequests';
 import { SplitSettlementModal } from '@/components/split/SplitSettlementModal';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { SHARE_LINK_DEADLINE_MS, useRemindFriend } from '@/hooks/use-remind-friend';
@@ -82,6 +81,34 @@ describe('OwedChip (S4; a chip on Home\u2019s month card since 17 Dec)', () => {
     expect(screen.queryByTestId('home-owed-chip')).toBeNull();
     await screen.rerender(<OwedChip amount={100} onPress={jest.fn()} />);
     expect(screen.getByTestId('home-owed-chip')).toBeTruthy();
+  });
+});
+
+describe('which site a pay link opens', () => {
+  const profiles = (
+    jest.requireActual('../eas.json') as {
+      build: Record<string, { env: { EXPO_PUBLIC_API_URL: string } }>;
+    }
+  ).build;
+
+  it('is staging for the Preview build and the live site for production', () => {
+    expect(settleUrl('t', profiles.preview.env.EXPO_PUBLIC_API_URL)).toBe(
+      'https://staging.finnri.app/settle/t'
+    );
+    expect(settleUrl('t', profiles.production.env.EXPO_PUBLIC_API_URL)).toBe(
+      'https://finnri.app/settle/t'
+    );
+  });
+
+  it('is the live site for any address it does not know', () => {
+    for (const api of [
+      'http://127.0.0.1:8080',
+      '',
+      'https://ez-money-be-staging.up.railway.app.example.com',
+      'https://api.finnri.app/ez-money-be-staging.up.railway.app',
+    ]) {
+      expect(settleUrl('t', api)).toBe('https://finnri.app/settle/t');
+    }
   });
 });
 
@@ -285,27 +312,6 @@ describe('Settle up by UPI (S1)', () => {
 });
 
 describe('Payment claims (S2)', () => {
-  it('records or dismisses a friend’s "I’ve paid"', async () => {
-    const onDecide = jest.fn();
-    const claim = {
-      id: 4,
-      friend_id: 1,
-      friend: { id: 1, name: 'Rahul' },
-      amount: 1500,
-      status: 'pending',
-      created_at: '',
-    };
-    const screen = await render(
-      <PaymentClaimRequests claims={[claim as never]} decidingId={null} onDecide={onDecide} />
-    );
-    expect(screen.getByText('Rahul says they paid you')).toBeTruthy();
-    expect(screen.getByText(/Not counted yet/)).toBeTruthy();
-    fireEvent.press(screen.getByText('Record it'));
-    expect(onDecide).toHaveBeenCalledWith(claim, 'record');
-    fireEvent.press(screen.getByText('Not received'));
-    expect(onDecide).toHaveBeenCalledWith(claim, 'dismiss');
-  });
-
   it('a claim notification opens Splits', () => {
     expect(
       notificationDestination({ type: 'split.payment_claim', action_url: '/split/payment-claims' })

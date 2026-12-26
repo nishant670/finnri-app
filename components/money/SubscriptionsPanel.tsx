@@ -16,7 +16,7 @@ import {
   RecurringKindTiles,
 } from '@/components/money/RecurringList';
 import { RecurringSwipeRow } from '@/components/money/RecurringSwipeRow';
-import { RecurringCandidatesCard } from '@/components/money/RecurringCandidatesCard';
+import { RecurringCandidatesReview } from '@/components/money/RecurringCandidatesReview';
 import { AppHeader } from '@/components/navigation/AppHeader';
 import { ThemedText } from '@/components/themed-text';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
@@ -109,6 +109,7 @@ export function SubscriptionsPanel({
   embedded = false,
   header,
   startAdding = false,
+  reviewRequest = 0,
   backRef,
   onFormDone,
 }: MoneyPanelProps & {
@@ -124,6 +125,8 @@ export function SubscriptionsPanel({
   backRef?: RefObject<(() => boolean) | null>;
   /** Opens with the add sheet up: "+ Add" on the Money overview. */
   startAdding?: boolean;
+  /** Above zero, opens the payments that look recurring; a new number opens them again. */
+  reviewRequest?: number;
   /**
    * Drawn first inside the list's scroll — Bills & dues puts what is due
    * there (P18). `version` moves after every load, and `reload` refreshes
@@ -136,6 +139,8 @@ export function SubscriptionsPanel({
     add: () => void;
     /** Opens a recurring payment's actions, for a due the header lists. */
     open: (subscriptionId: number) => void;
+    /** What recurring payments commit each month, once anything is active. */
+    committed: RecurringSummary | null;
   }) => ReactNode;
 }) {
   const router = useRouter();
@@ -196,6 +201,9 @@ export function SubscriptionsPanel({
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [candidates, setCandidates] = useState<DashboardRecurringCandidate[]>([]);
   const [candidatesHidden, setCandidatesHidden] = useState(false);
+  const [candidatesOpen, setCandidatesOpen] = useState(false);
+  /** Waits for the candidates to load, then for the card to scroll into view. */
+  const [revealCandidates, setRevealCandidates] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -291,6 +299,15 @@ export function SubscriptionsPanel({
   );
   const formTitle = editing ? kindMeta.editTitle : kindMeta.newTitle;
   const visibleCandidates = candidatesHidden ? [] : candidates;
+
+  // The review is on "All", so a link to it leaves a kind's list first.
+  useEffect(() => {
+    if (reviewRequest <= 0) return;
+    setFilter('all');
+    setCandidatesOpen(true);
+    setRevealCandidates(true);
+  }, [reviewRequest]);
+  const candidatesRevealed = useCallback(() => setRevealCandidates(false), []);
 
   const startedAdding = useRef(false);
   /** The open form came from a prefill link whose host wants to know when it ends. */
@@ -886,11 +903,9 @@ export function SubscriptionsPanel({
   const cardStyle = [styles.card, { backgroundColor: colors.card, borderColor: colors.border }];
   // Income is kept out of active_count (it is not a commitment), so a list
   // holding only a salary must still count as tracked (device, 2026-11-17).
-  const hasOverview =
-    !loading &&
-    Boolean(
-      overview && (overview.active_count > 0 || (overview.income_active_count ?? 0) > 0)
-    );
+  const activeOverview =
+    overview && (overview.active_count > 0 || (overview.income_active_count ?? 0) > 0) ? overview : null;
+  const hasOverview = !loading && activeOverview !== null;
   // Board R5-RecurringList: a card per kind, cancelled items folded below.
   const liveItems = visibleItems.filter((item) => item.status !== 'cancelled');
   const cancelledItems = visibleItems.filter((item) => item.status === 'cancelled');
@@ -971,26 +986,30 @@ export function SubscriptionsPanel({
                 const item = subscriptions.find((candidate) => candidate.id === subscriptionId);
                 if (item) openActions(item);
               },
+              committed: activeOverview,
             })
           : null}
         {filter === 'all' && visibleCandidates.length > 0 && (
-          <View style={styles.gutter}>
-            <RecurringCandidatesCard
-              candidates={visibleCandidates}
-              onTracked={(createdCount) => {
-                if (createdCount > 0) void load();
-                void loadCandidates();
-              }}
-              onDismissed={() => setCandidatesHidden(true)}
-            />
-          </View>
+          <RecurringCandidatesReview
+            candidates={visibleCandidates}
+            open={candidatesOpen}
+            onToggle={() => setCandidatesOpen((open) => !open)}
+            reveal={revealCandidates}
+            onRevealed={candidatesRevealed}
+            onTracked={(createdCount) => {
+              if (createdCount > 0) void load();
+              void loadCandidates();
+            }}
+            onDismissed={() => setCandidatesHidden(true)}
+          />
         )}
 
         {hasOverview && overview ? (
           <View>
             {showTiles ? (
               <>
-                <RecurringSummaryCard summary={overview} onAdd={() => openCreateForm()} />
+                {/* Bills & dues says it in its month card. */}
+                {header ? null : <RecurringSummaryCard summary={overview} onAdd={() => openCreateForm()} />}
                 <RecurringKindTiles summary={overview} counts={kindCounts} onOpen={changeFilter} />
               </>
             ) : (

@@ -248,6 +248,8 @@ type ThemedConfirmDialogProps = {
   onDismiss?: () => void;
   /** What the backdrop says to a screen reader when `onDismiss` is set. */
   dismissLabel?: string;
+  /** A choice the question needs, between the message and the buttons. */
+  children?: ReactNode;
 };
 
 export function ThemedConfirmDialog({
@@ -264,6 +266,7 @@ export function ThemedConfirmDialog({
   onConfirm,
   onDismiss,
   dismissLabel,
+  children,
 }: ThemedConfirmDialogProps) {
   const theme = useThemeTokens();
   const colors = theme.colors;
@@ -284,6 +287,7 @@ export function ThemedConfirmDialog({
       dismissLabel={onDismiss ? (dismissLabel ?? 'Close') : cancelLabel}
       dismissDisabled={loading}
       onDismiss={onDismiss ?? onCancel}>
+      {children}
       <View style={styles.actions}>
         <PressableView
           accessibilityRole="button"

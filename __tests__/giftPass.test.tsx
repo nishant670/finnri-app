@@ -6,6 +6,7 @@ import { useGiftPassAnnouncement } from '@/hooks/use-gift-pass-announcement';
 import { useAppRelock } from '@/lib/app-relock';
 import { GIFT_PASS_NOTIFICATION_TYPE, latestUnreadGift } from '@/lib/gift-pass';
 import type { AppNotification } from '@/lib/notifications';
+import { claimSessionPopup, resetSessionPopups } from '@/lib/session-popups';
 
 const mockFetchNotifications = jest.fn();
 const mockMarkAllRead = jest.fn();
@@ -48,6 +49,8 @@ describe('latestUnreadGift', () => {
 });
 
 describe('useGiftPassAnnouncement', () => {
+  beforeEach(resetSessionPopups);
+
   const setup = async (canInterrupt = () => true, enabled = true) => {
     const onAnnounce = jest.fn();
     const hook = await renderHook(() =>
@@ -71,6 +74,18 @@ describe('useGiftPassAnnouncement', () => {
     // The same gift, still unread because marking failed or is in flight, is not shown twice.
     await act(async () => hook.result.current.check());
     expect(hook.result.current.gift).toBeNull();
+  });
+
+  it('waits for another session when something has already popped up in this one', async () => {
+    mockFetchNotifications.mockResolvedValue({ notifications: [notification({ id: 5 })] });
+    const { hook } = await setup();
+    claimSessionPopup('whats_new');
+    await act(async () => hook.result.current.check());
+    expect(hook.result.current.gift).toBeNull();
+
+    resetSessionPopups();
+    await act(async () => hook.result.current.check());
+    expect(hook.result.current.gift?.id).toBe(5);
   });
 
   it('waits while something else has the screen', async () => {

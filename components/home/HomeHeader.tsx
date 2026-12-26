@@ -10,6 +10,8 @@ import { userDisplayName } from '@/lib/display-name';
 
 type HomeHeaderProps = {
   unreadCount?: number;
+  /** An update's notes wait behind the bell: a dot, while no count is showing. */
+  hasNews?: boolean;
   onNotificationsPress?: () => void;
   /**
    * Opens Ask Finnri. The capture field used to carry an "Or ask — …" link
@@ -25,6 +27,7 @@ type HomeHeaderProps = {
 /** The 56dp identity row over Home: the mark, the greeting, the bell (board R1-Home-Empty). */
 export function HomeHeader({
   unreadCount = 0,
+  hasNews = false,
   onNotificationsPress,
   onAskPress,
   welcome = false,
@@ -70,7 +73,13 @@ export function HomeHeader({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Notifications"
+        accessibilityLabel={
+          unreadCount > 0
+            ? `Notifications, ${unreadCount} unread`
+            : hasNews
+              ? 'Notifications, what’s new in Finnri'
+              : 'Notifications'
+        }
         onPress={onNotificationsPress}
         style={styles.bell}
         hitSlop={4}>
@@ -91,6 +100,15 @@ export function HomeHeader({
             </ThemedText>
           </View>
         )}
+        {unreadCount === 0 && hasNews ? (
+          <View
+            testID="home-bell-dot"
+            style={[
+              styles.dot,
+              { backgroundColor: theme.colors.accent, borderColor: theme.colors.background },
+            ]}
+          />
+        ) : null}
       </Pressable>
     </View>
   );
@@ -155,6 +173,15 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  dot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
   },
   badgeLabel: {
     width: '100%',

@@ -70,6 +70,22 @@ describe('EMI plan screen', () => {
     await waitFor(() => expect(foreclose).toHaveBeenCalledWith('test-token', 7));
   });
 
+  it('shows the closed plan when an earlier try had already gone through', async () => {
+    jest
+      .spyOn(emiPlans, 'forecloseEMIPlan')
+      .mockRejectedValue(new emiPlans.EMIPlanApiError('No', 409, 'emi_plan_not_active'));
+    await render(<EMIPlanDetailScreen />);
+    await fireEvent.press(await screen.findByLabelText('More options for this plan'));
+    await fireEvent.press(await screen.findByLabelText('Foreclose Bed and mattress'));
+    await screen.findByText('Foreclose this plan?');
+    const fetchPlan = jest.spyOn(emiPlans, 'fetchEMIPlan').mockResolvedValue({ ...plan, status: 'foreclosed' });
+    fetchPlan.mockClear();
+    await fireEvent.press(screen.getByText('Foreclose'));
+    await waitFor(() => expect(fetchPlan).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText('Foreclose this plan?')).toBeNull());
+    expect(screen.queryByText('No')).toBeNull();
+  });
+
   it('deletes from the menu after confirming', async () => {
     const remove = jest.spyOn(emiPlans, 'deleteEMIPlan').mockResolvedValue();
     await render(<EMIPlanDetailScreen />);

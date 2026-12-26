@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Dimensions, Pressable, StyleSheet, View } from 'react-native';
+import { Dimensions, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { AnimatedBottomSheet } from '@/components/ui/AnimatedBottomSheet';
@@ -12,6 +12,9 @@ import { SheetCloseButton } from '@/components/ui/SheetCloseButton';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { haptics } from '@/lib/haptics';
+import type { DashboardOverview, DashboardOverviewMonth } from '@/lib/insights';
+import { rangeForOverviewMonth, selectedMonthKey } from '@/lib/insights-periods';
+import { OverviewBand } from './OverviewBand';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -30,6 +33,8 @@ interface PeriodPickerProps {
   onClose: () => void;
   onSelect: (range: DateRange) => void;
   currentRange: DateRange;
+  /** The last twelve months as bars, each one a period to pick. Absent until loaded. */
+  overview?: DashboardOverview | null;
 }
 
 const PRESETS: { key: PeriodPreset; label: string }[] = [
@@ -40,7 +45,13 @@ const PRESETS: { key: PeriodPreset; label: string }[] = [
   { key: 'last_3_months', label: 'Last 3 months' },
 ];
 
-export function PeriodPicker({ visible, onClose, onSelect, currentRange }: PeriodPickerProps) {
+export function PeriodPicker({
+  visible,
+  onClose,
+  onSelect,
+  currentRange,
+  overview = null,
+}: PeriodPickerProps) {
   const themeTokens = useThemeTokens();
   const sheetBottom = useBottomInset(24);
   const theme = themeTokens.colors;
@@ -52,6 +63,17 @@ export function PeriodPicker({ visible, onClose, onSelect, currentRange }: Perio
   // Custom range Local State
   const [customStart, setCustomStart] = useState<Date | null>(currentRange.start);
   const [customEnd, setCustomEnd] = useState<Date | null>(currentRange.end);
+
+  // A month's bar is a choice, not a draft: it applies and closes.
+  const handleSelectMonth = (month: DashboardOverviewMonth) => {
+    haptics.select();
+    const range = rangeForOverviewMonth(month);
+    setSelectedPreset(range.preset === 'this_month' ? 'this_month' : undefined);
+    setCustomStart(range.start);
+    setCustomEnd(range.end);
+    onSelect(range);
+    onClose();
+  };
 
   const handleApplyPreset = () => {
     if (!selectedPreset) return;
@@ -115,6 +137,9 @@ export function PeriodPicker({ visible, onClose, onSelect, currentRange }: Perio
             onGoToCustom={() => setView('custom')}
             onApply={handleApplyPreset}
             onClose={onClose}
+            overview={overview?.has_history ? overview : null}
+            selectedMonth={selectedMonthKey(currentRange)}
+            onSelectMonth={handleSelectMonth}
           />
         ) : (
           <CustomRangeView
@@ -137,12 +162,18 @@ function PresetsView({
   onGoToCustom,
   onApply,
   onClose,
+  overview,
+  selectedMonth,
+  onSelectMonth,
 }: {
   selectedPreset: PeriodPreset | undefined;
   onSelectPreset: (preset: PeriodPreset) => void;
   onGoToCustom: () => void;
   onApply: () => void;
   onClose: () => void;
+  overview: DashboardOverview | null;
+  selectedMonth: string | null;
+  onSelectMonth: (month: DashboardOverviewMonth) => void;
 }) {
   const { colors } = useThemeTokens();
   return (
@@ -154,36 +185,51 @@ function PresetsView({
         <SheetCloseButton onPress={onClose} />
       </View>
 
-      <PickerOptionList
-        accessibilityLabel="Period"
-        options={PRESETS}
-        selectedKey={selectedPreset === 'custom' ? null : selectedPreset}
-        onSelect={(key) => {
-          haptics.select();
-          onSelectPreset(key as PeriodPreset);
-        }}
-      />
+      <ScrollView
+        style={styles.choices}
+        showsVerticalScrollIndicator={false}
+        alwaysBounceVertical={false}>
+        <PickerOptionList
+          accessibilityLabel="Period"
+          options={PRESETS}
+          selectedKey={selectedPreset === 'custom' ? null : selectedPreset}
+          onSelect={(key) => {
+            haptics.select();
+            onSelectPreset(key as PeriodPreset);
+          }}
+        />
 
-      <PressableView
-        accessibilityRole="button"
-        onPress={onGoToCustom}
-        style={[
-          styles.customRow,
-          selectedPreset === 'custom'
-            ? { backgroundColor: colors.selectedFill, borderColor: colors.selectedBorder }
-            : { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        pressedStyle={styles.pressed}>
-        <MaterialCommunityIcons name="calendar-range" size={20} color={colors.text} />
-        <ThemedText
+        <PressableView
+          accessibilityRole="button"
+          onPress={onGoToCustom}
           style={[
-            styles.customLabel,
-            { color: colors.text, fontWeight: selectedPreset === 'custom' ? '700' : '500' },
-          ]}>
-          Custom range
-        </ThemedText>
-        <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
-      </PressableView>
+            styles.customRow,
+            selectedPreset === 'custom'
+              ? { backgroundColor: colors.selectedFill, borderColor: colors.selectedBorder }
+              : { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+          pressedStyle={styles.pressed}>
+          <MaterialCommunityIcons name="calendar-range" size={20} color={colors.text} />
+          <ThemedText
+            style={[
+              styles.customLabel,
+              { color: colors.text, fontWeight: selectedPreset === 'custom' ? '700' : '500' },
+            ]}>
+            Custom range
+          </ThemedText>
+          <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
+        </PressableView>
+
+        {overview ? (
+          <View style={styles.months}>
+            <OverviewBand
+              overview={overview}
+              selectedMonth={selectedMonth}
+              onSelectMonth={onSelectMonth}
+            />
+          </View>
+        ) : null}
+      </ScrollView>
 
       <PrimaryButton
         label="Apply"
@@ -320,6 +366,13 @@ const styles = StyleSheet.create({
   },
   body: {
     paddingHorizontal: 16,
+  },
+  /** Scrolls on a short phone, so Apply is always in reach. */
+  choices: {
+    maxHeight: SCREEN_HEIGHT * 0.62,
+  },
+  months: {
+    marginTop: 12,
   },
   bodyTall: {
     flex: 1,

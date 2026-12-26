@@ -4,7 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useFocusEffect, useLocalSearchParams, useRouter, useScrollToTop } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Keyboard, Share, StyleSheet, View, type ListRenderItem } from 'react-native';
+import { FlatList, Keyboard, Share, StyleSheet, View, type ListRenderItem, type ScrollViewProps } from 'react-native';
 
 import { UpgradeSheet } from '@/components/billing/UpgradeSheet';
 import {
@@ -57,13 +57,13 @@ import {
   type TransactionSaveProgress,
 } from '@/lib/transaction-composer';
 import { haptics } from '@/lib/haptics';
+import { groupLinkMessage } from '@/lib/split-invite-link';
 import { readJoinedGroupParam } from '@/lib/split-joined-group';
 import {
   BalanceFilterSheet,
   type BalanceFilter,
 } from '@/components/split/sheets/BalanceFilterSheet';
-import { PaymentClaimRequests } from '@/components/split/PaymentClaimRequests';
-import { SettlementRequests } from '@/components/split/SettlementRequests';
+import { ToConfirmRequests } from '@/components/split/ToConfirmRequests';
 import { BillSortSheet } from '@/components/split/sheets/BillSortSheet';
 import { DeleteGroupSheet } from '@/components/split/sheets/DeleteGroupSheet';
 import {
@@ -80,6 +80,7 @@ import {
 import { notifyTransactionsChanged } from '@/lib/transaction-events';
 import { FriendActionsSheet } from '@/components/split/sheets/FriendActionsSheet';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
+import { RevealScrollView } from '@/components/ui/RevealScrollView';
 import { submitFeedback } from '@/lib/feedback';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
@@ -94,6 +95,7 @@ import { userDisplayName } from '@/lib/display-name';
 import { fetchEntry, updateEntry } from '@/lib/entries';
 import type { ApiEntry } from '@/lib/transactions';
 import { formatMoney, toAmountString } from '@/lib/money';
+import { considerRatingPrompt } from '@/lib/rating-prompt';
 import { newIdempotencyKey, refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { resolveAttachmentForSave } from '@/lib/uploads';
 import {
@@ -245,6 +247,9 @@ const activityKey = (item: SplitActivityItem) => item.id;
 
 const activityItemKey = (item: ActivityListItem) => item.key;
 const noActivityItems: ActivityListItem[] = [];
+
+/** What opens inside the list's header (a request's "?", the EMIs line) scrolls into view. */
+const renderRevealScroll = (props: ScrollViewProps) => <RevealScrollView {...props} />;
 
 export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const router = useRouter();
@@ -663,6 +668,14 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       void loadSplitData();
     }, [loadSplitData])
   );
+
+  // Settling up may be followed by Play's rating card, but only while they are
+  // still looking at it: leaving the screen or opening a form calls it off.
+  const cancelRatingPrompt = useRef<(() => void) | null>(null);
+  useFocusEffect(useCallback(() => () => cancelRatingPrompt.current?.(), []));
+  useEffect(() => {
+    if (modal) cancelRatingPrompt.current?.();
+  }, [modal]);
 
   const loadDeviceContacts = useCallback(async () => {
     setContactsLoading(true);
@@ -1845,6 +1858,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           title: 'Waiting on confirmation',
           message: `${friend?.name?.trim() || 'Your friend'} has been asked to confirm this settlement. The balance is already updated, and goes back if they deny it.`,
         });
+      } else {
+        cancelRatingPrompt.current = considerRatingPrompt();
       }
     } catch (saveError) {
       const message = await refreshAfterMoneyWriteConflict(saveError, loadSplitData);
@@ -2011,7 +2026,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       const invite = await createSplitGroupInviteLink(token, summary.group.id);
       await Share.share({
         title: `Join ${summary.group.name} on Finnri`,
-        message: `Join ${summary.group.name} on Finnri to track shared expenses together: ${invite.url}`,
+        message: groupLinkMessage(summary.group.name, invite.url),
         url: invite.url,
       });
     } catch (inviteError) {
@@ -2757,6 +2772,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
         <FlatList
           ref={scrollRef}
           testID="split-screen-list"
+          renderScrollComponent={renderRevealScroll}
           data={isActivityList ? visibleActivityItems : noActivityItems}
           keyExtractor={activityItemKey}
           renderItem={renderActivityItem}
@@ -2861,27 +2877,25 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
                         activityBadge={unreadSplitCount > 0}
                       />
                     </View>
-
-                    {/*
-                     * Above the section, on every section, because it is the only
-                     * thing on this screen that is waiting on the user rather than
-                     * describing what they already have.
-                     */}
-                    <PaymentClaimRequests
-                      claims={paymentClaims}
-                      decidingId={decidingClaimId}
-                      onDecide={(claim, decision) => {
-                        void decidePaymentClaim(claim, decision);
-                      }}
-                    />
-                    <SettlementRequests
-                      settlements={settlementRequests}
-                      decidingId={decidingSettlementId}
-                      onDecide={(settlement, decision) => {
-                        void decideSettlementRequest(settlement, decision);
-                      }}
-                    />
                   </View>
+
+                  {/*
+                   * Above the section, on every section, because it is the only
+                   * thing on this screen that is waiting on the user rather than
+                   * describing what they already have.
+                   */}
+                  <ToConfirmRequests
+                    claims={paymentClaims}
+                    decidingClaimId={decidingClaimId}
+                    onDecideClaim={(claim, decision) => {
+                      void decidePaymentClaim(claim, decision);
+                    }}
+                    settlements={settlementRequests}
+                    decidingSettlementId={decidingSettlementId}
+                    onDecideSettlement={(settlement, decision) => {
+                      void decideSettlementRequest(settlement, decision);
+                    }}
+                  />
 
                   {activeSection === 'balances' && !normalizedSearch && (
                     <SplitEMIStrip items={emiItems} onOpen={openEMI} />

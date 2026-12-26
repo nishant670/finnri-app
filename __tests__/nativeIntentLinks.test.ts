@@ -94,13 +94,15 @@ describe('the link that starts the app', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it('still routes Home, the OAuth redirect and unknown paths as before', () => {
+  it('leaves Home and the OAuth redirect alone, and opens Home for any other link', () => {
     expect(redirectSystemPath({ path: 'finnri://', initial: true })).toBe('finnri://');
     expect(redirectSystemPath({ path: 'com.finnri.app:/oauth2redirect?code=1', initial: true })).toBeNull();
-    expect(redirectSystemPath({ path: 'finnri://invite', initial: true })).toBe('finnri://invite');
-    expect(redirectSystemPath({ path: 'finnri://expo-development-client/?url=x', initial: true })).toBe(
-      'finnri://expo-development-client/?url=x'
-    );
+    expect(redirectSystemPath({ path: 'finnri://?compose=type', initial: true })).toBe('finnri://?compose=type');
+    // An address that doesn't exist used to open its page over the PIN screen.
+    for (const path of ['finnri://splits', 'finnri://invite', 'finnri://_sitemap', 'finnri://transactions']) {
+      expect(redirectSystemPath({ path, initial: true })).toBe('/');
+    }
+    expect(redirectSystemPath({ path: 'finnri://expo-development-client/?url=x', initial: true })).toBe('/');
     const open = jest.fn();
     markAppOpen(open);
     expect(open).not.toHaveBeenCalled();

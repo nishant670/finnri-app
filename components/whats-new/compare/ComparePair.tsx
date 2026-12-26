@@ -7,10 +7,14 @@ import type { WhatsNewCompare } from '@/lib/whats-new/types';
 
 import { PREVIEW_LAYOUT_WIDTH } from '../previews/PreviewFrame';
 import { HomeBefore, HomeNow } from './HomeCompare';
+import { InsightsBefore, InsightsNow } from './InsightsCompare';
+import { PopupsBefore, PopupsNow } from './PopupsCompare';
 
 /** Each before/after pair, by the key a release names. */
 export const COMPARES: Record<WhatsNewCompare, { before: ComponentType; now: ComponentType }> = {
   home: { before: HomeBefore, now: HomeNow },
+  insights: { before: InsightsBefore, now: InsightsNow },
+  popups: { before: PopupsBefore, now: PopupsNow },
 };
 
 const SCALE = 0.46;

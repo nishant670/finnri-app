@@ -29,4 +29,17 @@ function readReleaseNotesIndex(dir = NOTES_DIR) {
     .sort((a, b) => b.versionCode - a.versionCode);
 }
 
-module.exports = { readReleaseNotesIndex };
+/**
+ * What a build and an update are matched on: the native number, then the
+ * release. `master` can already hold the next release while Play is still
+ * reviewing it; without the release in here, a small fix published then would
+ * put all of that release on phones that still have the old build.
+ */
+function updateRuntimeVersion(notes = readReleaseNotesIndex()) {
+  const { runtimeVersion } = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'native-runtime.json'), 'utf8')
+  );
+  return `${runtimeVersion}-${notes[0].versionName}`;
+}
+
+module.exports = { readReleaseNotesIndex, updateRuntimeVersion };

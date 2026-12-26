@@ -18,6 +18,7 @@ import { RelockOverlay } from '@/components/security/RelockOverlay';
 import { AppUpdateWatcher } from '@/components/update/AppUpdateWatcher';
 import { FinnriSplashScreen } from '@/components/SplashScreen';
 import { TransactionDeleteProvider } from '@/components/transactions/TransactionDeleteProvider';
+import { AppToastHost } from '@/components/ui/AppToastHost';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
 import { DatePickerProvider } from '@/components/ui/DatePickerProvider';
 import { useAppMoodStore } from '@/hooks/use-app-mood-store';
@@ -30,11 +31,13 @@ import { analyticsScreen } from '@/lib/analytics-screens';
 import { startInstallAnalytics } from '@/lib/install-analytics';
 import { installApiSessionGuard } from '@/lib/api-session';
 import { initCrashReporting, reportHandledError } from '@/lib/crash-reporting';
+import { secureLocalSecurityPin } from '@/lib/security';
 import { takeInstallReferrerInvite } from '@/lib/install-referrer-invite';
 import { beginLaunch, settleLaunchFor } from '@/lib/launch-handoff';
 import { unlockApp } from '@/lib/app-relock';
 import { useAppUpdateStore } from '@/lib/app-update';
 import { hasCompletedOnboarding } from '@/lib/onboarding';
+import { noteRatingEligibleSince } from '@/lib/rating-prompt';
 import { startRecentsPrivacy } from '@/lib/recents-privacy';
 import {
   isNewPushTap,
@@ -101,6 +104,8 @@ const waitForAuthHydration = () =>
  */
 const resolveInitialRoute = async () => {
   const currentUser = useAuthStore.getState().user;
+  // A PIN saved by 1.10 or earlier moves to encrypted storage. Nothing waits for it.
+  void secureLocalSecurityPin(currentUser?.uuid);
 
   if (currentUser) {
     return currentUser.has_pin || currentUser.biometrics_enabled ? '/lock' : '/(tabs)';
@@ -159,6 +164,7 @@ export default function RootLayout() {
     unlockApp();
     beginLaunch();
     markAppLaunching();
+    void noteRatingEligibleSince();
   }, []);
 
   useEffect(() => {
@@ -459,6 +465,7 @@ export default function RootLayout() {
         />
       </Stack>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      <AppToastHost />
       <AppUpdateWatcher />
       <RelockOverlay />
       </TransactionDeleteProvider>

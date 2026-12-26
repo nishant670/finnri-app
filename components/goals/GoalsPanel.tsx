@@ -6,6 +6,7 @@ import { GoalFormSheet } from '@/components/goals/GoalFormSheet';
 import { GoalRow } from '@/components/goals/GoalRow';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
+import { ListRow } from '@/components/ui/ListRow';
 import { PressableView } from '@/components/ui/PressableView';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
 import { SCREEN_GUTTER } from '@/components/ui/theme-primitives';
@@ -160,6 +161,20 @@ export function GoalsPanel({ startAdding = false }: { startAdding?: boolean }) {
             </ThemedText>
           </>
         )}
+
+        {/* B6: "Can I afford it?" is about a goal as often as not, so it is
+            here as well as in Tools. */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <ListRow
+            testID="goals-plan-purchase"
+            icon="cart-check"
+            hue="#0EA5E9"
+            title="Plan a purchase"
+            meta="Can I afford it? Based on what you logged"
+            chevron
+            onPress={() => router.push('/plan-purchase')}
+          />
+        </View>
       </ScrollView>
 
       <GoalFormSheet

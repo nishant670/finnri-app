@@ -10,6 +10,16 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
 
+// A working phone keystore, in memory. Suites about a broken one replace it.
+jest.mock('expo-secure-store', () => {
+  const saved = new Map<string, string>();
+  return {
+    getItemAsync: jest.fn(async (key: string) => saved.get(key) ?? null),
+    setItemAsync: jest.fn(async (key: string, value: string) => void saved.set(key, value)),
+    deleteItemAsync: jest.fn(async (key: string) => void saved.delete(key)),
+  };
+});
+
 jest.mock('@expo/vector-icons', () => {
   return {
     MaterialCommunityIcons: () => null,

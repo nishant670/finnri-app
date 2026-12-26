@@ -10,6 +10,7 @@ import { notificationDestination } from '@/lib/notification-kinds';
 /** B3, the first-week ritual: ../docs/first-week/PLAN_2026-12-09.md, W1–W5. */
 
 const mockPush = jest.fn();
+const mockNavigate = jest.fn();
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
@@ -18,6 +19,7 @@ jest.mock('expo-router', () => {
       back: jest.fn(),
       push: (...args: unknown[]) => mockPush(...args),
       replace: jest.fn(),
+      navigate: (...args: unknown[]) => mockNavigate(...args),
     },
     useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
@@ -154,6 +156,19 @@ describe('The day 7 recap (W3)', () => {
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/money',
       params: { segment: 'goals', add: expect.any(String) },
+    });
+  });
+
+  it('day 3 without enough logged offers the add form, not a dead end', async () => {
+    serve(week({ entries: 1, leak: null }));
+    const screen = await render(<FirstWeekScreen />);
+    await waitFor(() =>
+      expect(screen.getByText('Log 2 more of what you spent to see where your money goes.')).toBeTruthy()
+    );
+    fireEvent.press(screen.getByText('Log an expense'));
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/(tabs)',
+      params: { compose: 'manual', composeKey: expect.any(String) },
     });
   });
 

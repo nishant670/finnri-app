@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { accountShortName, isLinkedAccount, linkedWays, paysFromLabel } from '@/lib/account-links';
-import { Account, AccountType, normalizeAccountType } from '@/lib/accounts';
+import { Account, AccountType, normalizeAccountType, type AnnualFeeStatus } from '@/lib/accounts';
 import { accountArtFrom, cardArtFor, type AccountArt } from '@/lib/card-art';
 import { formatRelativeDay } from '@/lib/datetime';
 import { formatMoney } from '@/lib/money';
@@ -235,7 +235,7 @@ export const getCreditReminderLabel = (account: Account) => {
  * a missing one says what adding it gets you.
  * ------------------------------------------------------------------ */
 
-export type AccountSetupKey = 'provider' | 'identifier' | 'limit' | 'due' | 'balance';
+export type AccountSetupKey = 'provider' | 'identifier' | 'limit' | 'due' | 'balance' | 'product';
 
 export type AccountSetupItem = {
   key: AccountSetupKey;
@@ -453,6 +453,34 @@ export const withSetupDetail = (account: Account, key: string, raw: string): Acc
       return account;
   }
 };
+
+/** "Which card is this?" as one more thing to set up: which of the bank's cards it is. */
+export const cardProductSetupItem: AccountSetupItem = {
+  key: 'product',
+  label: 'Which card is this?',
+  complete: false,
+  detail: 'Picks its real look and what it earns',
+};
+
+/** The reminder as a Details row's value: "28 Dec", "Today", "Off". */
+export const reminderRowValue = (label: string) => {
+  if (label === 'Reminders off') return 'Off';
+  const value = label.replace(/^Reminder /, '');
+  return value.charAt(0).toUpperCase() + value.slice(1);
+};
+
+/** "₹2,500 · renews in March". */
+export const annualFeeRowValue = (status: Pick<AnnualFeeStatus, 'fee' | 'renewal_date' | 'fee_month'>) => {
+  const renewal = new Date(`${status.renewal_date}T00:00:00`);
+  const month = Number.isNaN(renewal.getTime())
+    ? status.fee_month
+    : renewal.toLocaleDateString('en-IN', { month: 'long' });
+  return [formatMoney(status.fee), month ? `renews in ${month}` : null].filter(Boolean).join(' · ');
+};
+
+/** What a rule row says: "Fuel, Groceries", or that nothing is set. */
+export const usedFirstForValue = (phrases: string[]) =>
+  phrases.length > 0 ? phrases.join(', ') : 'Nothing yet';
 
 /* ------------------------------------------------------------------ *
  * Drawn objects (Money tab audit, section 2)

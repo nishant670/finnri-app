@@ -81,6 +81,18 @@ export const keptFigures = (summary: DashboardSummary): KeptFigures | null => {
   return { amount: kept, pct: Math.min(100, Math.round((kept / earned) * 100)), invested, setAside, over: false };
 };
 
+/** The month needs this many days behind it before "kept" is an achievement. */
+export const KEPT_WEEK_DAYS = 7;
+
+/**
+ * A week or more into the month with money still kept. Earlier than that it is
+ * only a salary nobody has spent from yet.
+ */
+export const isKeptWeek = (summary: DashboardSummary, today = new Date()) => {
+  const kept = keptFigures(summary);
+  return !!kept && !kept.over && kept.amount > 0 && today.getDate() > KEPT_WEEK_DAYS;
+};
+
 /**
  * What the Home line says. `previous` is last calendar month's summary, which
  * Home fetches only when `shouldFetchClosedMonth` says so.

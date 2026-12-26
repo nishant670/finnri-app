@@ -5,13 +5,15 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { cardVisual, recurringVisuals, refundVisual } from '@/components/money/money-visuals';
 import { DueStatusLine, useDueActions } from '@/components/money/useDueActions';
+import { RecurringSummaryLines } from '@/components/money/RecurringList';
 import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/Button';
 import { ListRow, type ListRowTone } from '@/components/ui/ListRow';
 import { StateView } from '@/components/ui/StateView';
 import { RevealScrollView, useScrollReveal, useScrollRevealController } from '@/components/ui/RevealScrollView';
 import { GroupHeader, SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import { useAuthStore } from '@/hooks/use-auth-store';
-import { kindOf } from '@/lib/recurring';
+import { kindOf, type RecurringSummary } from '@/lib/recurring';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { fetchAccounts, type Account } from '@/lib/accounts';
 import { haptics } from '@/lib/haptics';
@@ -53,6 +55,11 @@ type UpcomingPanelProps = {
   reloadKey?: number;
   /** Told after a due is marked paid or received here. */
   onChanged?: () => void;
+  /**
+   * What recurring payments commit each month. With it the month card carries
+   * both totals and the list's Add, so the screen has one summary card.
+   */
+  committed?: RecurringSummary | null;
 };
 
 /**
@@ -76,6 +83,7 @@ export function UpcomingPanel({
   scroll = true,
   reloadKey = 0,
   onChanged,
+  committed = null,
 }: UpcomingPanelProps) {
   const router = useRouter();
   const colors = useThemeTokens().colors;
@@ -87,6 +95,8 @@ export function UpcomingPanel({
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [refundables, setRefundables] = useState<RefundableEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  /** The recurring payments or the accounts did not load, so the month's figures are not known. */
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) {
@@ -100,12 +110,13 @@ export function UpcomingPanel({
     // Either source failing should not blank the other — a card due date is
     // still worth showing when the subscriptions call times out.
     const [loadedSubscriptions, loadedAccounts, loadedRefundables] = await Promise.all([
-      fetchSubscriptions(token).catch(() => [] as Subscription[]),
-      fetchAccounts(token).catch(() => [] as Account[]),
+      fetchSubscriptions(token).catch(() => null),
+      fetchAccounts(token).catch(() => null),
       fetchRefundables(token).catch(() => [] as RefundableEntry[]),
     ]);
-    setSubscriptions(loadedSubscriptions);
-    setAccounts(loadedAccounts);
+    setSubscriptions(loadedSubscriptions ?? []);
+    setAccounts(loadedAccounts ?? []);
+    setFailed(loadedSubscriptions === null || loadedAccounts === null);
     setRefundables(loadedRefundables);
     setLoading(false);
   }, [token]);
@@ -253,14 +264,18 @@ export function UpcomingPanel({
   const laterTotal = sections.later.reduce((sum, week) => sum + week.total, 0);
   const monthTotal = month.leftToPay + month.paid;
   const paidShare = monthTotal > 0 ? Math.min(1, month.paid / monthTotal) : 0;
+  // A card for what is committed must not say "₹0 left" over a month that never loaded.
+  const monthUnknown = failed && dues.length === 0 && monthTotal === 0;
+  const paidLine =
+    loading || monthTotal === 0 ? '' : `${formatMoney(month.paid)} of ${formatMoney(monthTotal)} paid`;
   const countOf = (count: number) => `${count} payment${count === 1 ? '' : 's'}`;
-  const namesOf = (group: UpcomingDue[]) => group.map((due) => due.title).join(', ');
 
   /** A row that stands for several dues and opens them in place. */
   const fold = ({
     foldKey,
     icon,
     title,
+    meta,
     group,
     total,
     divider,
@@ -268,6 +283,7 @@ export function UpcomingPanel({
     foldKey: string;
     icon: keyof typeof MaterialCommunityIcons.glyphMap;
     title: string;
+    meta?: string;
     group: UpcomingDue[];
     total: number;
     divider: boolean;
@@ -280,7 +296,7 @@ export function UpcomingPanel({
           icon={open ? 'chevron-up' : icon}
           hue={colors.muted}
           title={title}
-          meta={open ? countOf(group.length) : `${countOf(group.length)} · ${namesOf(group)}`}
+          meta={meta}
           amount={total > 0 ? formatMoney(total) : undefined}
           divider={divider}
           accessibilityLabel={`${title}, ${countOf(group.length)}, ${formatMoney(total)}, ${open ? 'open' : 'closed'}`}
@@ -307,12 +323,16 @@ export function UpcomingPanel({
           <ThemedText tone="muted" style={styles.eyebrow}>
             {month.label}
           </ThemedText>
-          <ThemedText tone="muted" style={styles.caption}>
-            {loading ? '' : `${formatMoney(month.paid)} of ${formatMoney(monthTotal)} paid`}
-          </ThemedText>
+          {committed ? (
+            <Button variant="outline" height={36} icon="plus" label="Add" hitSlop={6} onPress={onAddRecurring} />
+          ) : (
+            <ThemedText tone="muted" style={styles.caption}>
+              {paidLine}
+            </ThemedText>
+          )}
         </View>
         <ThemedText testID="bills-month-left" style={[styles.total, { color: colors.text }]}>
-          {loading ? '…' : formatMoney(month.leftToPay)}
+          {loading ? '…' : monthUnknown ? '—' : formatMoney(month.leftToPay)}
           <ThemedText tone="muted" style={styles.caption}>
             {loading ? '' : '  left to pay'}
           </ThemedText>
@@ -322,10 +342,26 @@ export function UpcomingPanel({
             style={[styles.barFill, { width: `${Math.round(paidShare * 100)}%`, backgroundColor: colors.positive }]}
           />
         </View>
+        {committed && paidLine ? (
+          <ThemedText tone="muted" style={styles.caption}>
+            {paidLine}
+          </ThemedText>
+        ) : null}
         {overdueTotal > 0 ? (
           <ThemedText style={[styles.caption, styles.strong, { color: colors.negative }]}>
             {`${formatMoney(overdueTotal)} overdue`}
           </ThemedText>
+        ) : null}
+        {committed ? (
+          <View testID="recurring-overview" style={[styles.committed, { borderTopColor: colors.border }]}>
+            <View style={styles.committedHead}>
+              <ThemedText style={[styles.committedLabel, { color: colors.text }]}>Committed each month</ThemedText>
+              <ThemedText testID="recurring-monthly-total" style={[styles.committedTotal, { color: colors.text }]}>
+                {formatMoney(committed.monthly_total)}
+              </ThemedText>
+            </View>
+            <RecurringSummaryLines summary={committed} />
+          </View>
         ) : null}
       </View>
 
@@ -364,6 +400,7 @@ export function UpcomingPanel({
                 foldKey: week.key,
                 icon: 'calendar-blank-outline',
                 title: week.label,
+                meta: countOf(week.dues.length),
                 group: week.dues,
                 total: week.total,
                 divider: index > 0,
@@ -387,7 +424,7 @@ export function UpcomingPanel({
   if (!scroll) {
     // Nothing until there is something to say: a card reading "…" used to
     // flash above the empty state while the first load ran.
-    if (dues.length === 0 && monthTotal === 0) return null;
+    if (dues.length === 0 && monthTotal === 0 && !committed) return null;
     return (
       <View style={styles.embedded}>
         {body}
@@ -433,7 +470,7 @@ const styles = StyleSheet.create({
   },
   summaryHead: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
@@ -464,6 +501,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderWidth: 1,
     borderRadius: 16,
+  },
+  committed: {
+    gap: 2,
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+  },
+  committedHead: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  committedLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  committedTotal: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   eyebrow: {
     fontSize: 13,

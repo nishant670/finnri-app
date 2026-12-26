@@ -13,6 +13,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import {
+  dueOpenAmount,
   emiPayerStatusLine,
   emiReachLine,
   emiTermsLine,
@@ -23,6 +24,7 @@ import {
   ownerDueRow,
   payableDue,
   removeEMIPlanPayer,
+  restDue,
   type EMIDuePaymentInput,
   type EMIPayerDue,
   type EMIPlanPayer,
@@ -31,6 +33,8 @@ import {
 import type { EMIPlan } from '@/lib/emi-plans';
 import { haptics } from '@/lib/haptics';
 import { formatMoney } from '@/lib/money';
+import { INVITE_LINK_LIFETIME } from '@/lib/split-invite-link';
+import { askWhetherSent } from '@/lib/ask-sent';
 import { nudgeFriendAboutEMI, shareEMIInvite } from '@/lib/split-remind';
 import { decideSplitSettlement } from '@/lib/splits';
 
@@ -82,6 +86,7 @@ export function EMIPayerSection({
   const name = firstName(payer.friend_name);
   const live = payer.status !== 'ended';
   const payable = payableDue(payer.dues);
+  const rest = restDue(payer.dues.filter((due) => dueOpenAmount(due) > 0));
   const reachLine = payer.reach === 'ok' ? null : emiReachLine(payer.reach, payer.friend_name);
   const canInvite = live && payer.reach === 'not_on_finnri' && Boolean(payer.invite_url);
   const paidOrPending = payer.paid_amount + payer.pending_amount;
@@ -142,6 +147,20 @@ export function EMIPayerSection({
     }
   };
 
+  // Recorded only when a message may have gone: it is what stops Finnri
+  // suggesting another nudge for this month.
+  const recordNudge = async (dueId: number) => {
+    if (!token) return;
+    setBusy(`nudge-${dueId}`);
+    try {
+      onPlanChange(await markEMIDueNudged(token, dueId));
+    } catch (error) {
+      void fail(error, 'Unable to record that nudge right now.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const nudge = async (due: EMIPayerDue) => {
     if (!token || busy) return;
     setBusy(`nudge-${due.id}`);
@@ -151,18 +170,15 @@ export function EMIPayerSection({
           friendName: payer.friend_name,
           label: due.label,
           title: plan.title,
-          amount: due.amount,
+          amount: dueOpenAmount(due),
           payBy: due.pay_by,
           overdue: due.state === 'overdue',
           link: payer.invite_url,
         },
         payer.friend_phone
       );
-      // Recorded only when a message may have gone: it is what stops Finnri
-      // suggesting another nudge for this month.
-      if (channel !== 'none') onPlanChange(await markEMIDueNudged(token, due.id));
-    } catch (error) {
-      void fail(error, 'Unable to record that nudge right now.');
+      if (channel === 'unsure') askWhetherSent(token, () => void recordNudge(due.id));
+      else if (channel !== 'none') await recordNudge(due.id);
     } finally {
       setBusy(null);
     }
@@ -172,7 +188,11 @@ export function EMIPayerSection({
     if (!token || busy) return;
     const confirmed = await dialog.confirm({
       title: `Remove ${name} from this EMI?`,
-      message: `Months the card has not billed yet go back to being your own spending. Months already billed stay owed in your group with ${name}, and ${name} is told.`,
+      message: `${
+        plan.status === 'active'
+          ? 'Months the card has not billed yet go back to being your own spending.'
+          : `${name} no longer pays the months still to come.`
+      } Months already billed stay owed in your group with ${name}, and ${name} is told.`,
       confirmLabel: 'Remove',
       destructive: true,
     });
@@ -248,7 +268,7 @@ export function EMIPayerSection({
               style={{ fontFamily: Fonts.body, color: theme.text }}>
               {reachLine}, so Finnri’s reminders don’t reach them.{' '}
               {canInvite
-                ? 'Send the invite link; the request is waiting when they join.'
+                ? `Send the invite link; it works for ${INVITE_LINK_LIFETIME}, and the request is waiting when they join.`
                 : 'You can nudge them on WhatsApp from a month that is due.'}
             </TText>
           </View>
@@ -272,6 +292,7 @@ export function EMIPayerSection({
                     friendName: payer.friend_name,
                     title: plan.title,
                     monthlyAmount: payer.monthly_amount,
+                    rest: rest && { amount: dueOpenAmount(rest), payBy: rest.pay_by },
                     link: payer.invite_url ?? '',
                   })
                 }

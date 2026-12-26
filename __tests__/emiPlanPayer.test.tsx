@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 import EMIPlanDetailScreen from '@/app/emi-plans/[id]';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
+import * as askSent from '@/lib/ask-sent';
 import * as emiPayer from '@/lib/emi-payer';
 import type { EMIPayerDue, EMIPlanPayer } from '@/lib/emi-payer';
 import * as emiPlans from '@/lib/emi-plans';
@@ -200,6 +201,19 @@ describe('EMI plan screen with a friend paying it back', () => {
     );
   });
 
+  it('asks on Android whether the share sheet sent it, and records only a Yes', async () => {
+    jest.spyOn(splitRemind, 'nudgeFriendAboutEMI').mockResolvedValue('unsure');
+    const nudged = jest.spyOn(emiPayer, 'markEMIDueNudged').mockResolvedValue(planWith());
+    const ask = jest.spyOn(askSent, 'askWhetherSent').mockImplementation(() => {});
+    await renderScreen();
+    await fireEvent.press(await screen.findByLabelText('Nudge Rahul on WhatsApp about EMI 1 of 6'));
+
+    await waitFor(() => expect(ask).toHaveBeenCalledWith('test-token', expect.any(Function)));
+    expect(nudged).not.toHaveBeenCalled();
+    await act(async () => ask.mock.calls[0][1]());
+    expect(nudged).toHaveBeenCalledWith('test-token', 101);
+  });
+
   it('records no nudge when nothing was sent', async () => {
     const send = jest.spyOn(splitRemind, 'nudgeFriendAboutEMI').mockResolvedValue('none');
     const nudged = jest.spyOn(emiPayer, 'markEMIDueNudged').mockResolvedValue(planWith());
@@ -227,6 +241,7 @@ describe('EMI plan screen with a friend paying it back', () => {
       friendName: 'Rahul Sharma',
       title: 'Phone for mom',
       monthlyAmount: 5000,
+      rest: null,
       link: 'https://finnri.app/invite/split/abc',
     });
   });
@@ -264,5 +279,45 @@ describe('EMI plan screen with a friend paying it back', () => {
 
     expect(await screen.findByLabelText('Change who pays Phone for mom')).toBeTruthy();
     expect(screen.queryByLabelText('Add a payer to Phone for mom')).toBeNull();
+  });
+});
+
+describe('foreclosing a plan a friend pays back', () => {
+  const planPaidByRahul = { ...basePlan, payer: payer({ counterparty_user_id: 5 }) } as EMIPlan;
+  const openDialog = async () => {
+    await render(
+      <AppDialogProvider>
+        <EMIPlanDetailScreen />
+      </AppDialogProvider>
+    );
+    await fireEvent.press(await screen.findByText('Foreclose plan'));
+    await screen.findByText('Foreclose this plan?');
+  };
+
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    mockParams.current = { id: '7' };
+    jest.spyOn(emiPlans, 'fetchEMIPlan').mockResolvedValue(planPaidByRahul);
+  });
+
+  it('starts on keeping their monthly schedule', async () => {
+    const foreclose = jest.spyOn(emiPlans, 'forecloseEMIPlan').mockResolvedValue(planPaidByRahul);
+    await openDialog();
+    expect(screen.getByTestId('foreclose-friend-keep').props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByText('Foreclose'));
+    await waitFor(() => expect(foreclose).toHaveBeenCalledWith('test-token', 7, 'keep'));
+  });
+
+  it('asks for the rest when that is chosen, and forgets it when cancelled', async () => {
+    const foreclose = jest.spyOn(emiPlans, 'forecloseEMIPlan').mockResolvedValue(planPaidByRahul);
+    await openDialog();
+    await fireEvent.press(screen.getByTestId('foreclose-friend-ask_now'));
+    await fireEvent.press(screen.getByText('Cancel'));
+    await fireEvent.press(screen.getByText('Foreclose plan'));
+    expect(screen.getByTestId('foreclose-friend-keep').props.accessibilityState.selected).toBe(true);
+
+    await fireEvent.press(screen.getByTestId('foreclose-friend-ask_now'));
+    await fireEvent.press(screen.getByText('Foreclose'));
+    await waitFor(() => expect(foreclose).toHaveBeenCalledWith('test-token', 7, 'ask_now'));
   });
 });

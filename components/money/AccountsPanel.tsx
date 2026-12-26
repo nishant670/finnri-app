@@ -3,10 +3,10 @@ import { useFocusEffect, useRouter, useScrollToTop } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { PanelActionRow } from '@/components/money/PanelActionRow';
 import { ThemedText } from '@/components/themed-text';
 import { AccountListSkeleton } from '@/components/accounts/AccountSkeletons';
 import { AccountThumb } from '@/components/accounts/AccountSketch';
+import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { ListRow } from '@/components/ui/ListRow';
 import { PressableView } from '@/components/ui/PressableView';
@@ -27,23 +27,13 @@ import {
   hasOpeningBalance,
 } from '@/lib/account-display';
 import { formatMoney } from '@/lib/money';
-import { cardTotalSummary } from '@/lib/money-overview';
 import {
   Account,
   type AccountType,
   fetchAccounts,
   normalizeAccountType,
-  toAccountPayload,
-  updateAccount,
 } from '@/lib/accounts';
-import {
-  accountLinkSuggestions,
-  dismissLinkPrompt,
-  loadDismissedLinkPrompts,
-  paysFromLabel,
-} from '@/lib/account-links';
-import { haptics } from '@/lib/haptics';
-import { AccountLinkPrompt } from '@/components/accounts/AccountLinkPrompt';
+import { paysFromLabel } from '@/lib/account-links';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { isDrawnCard } from '@/lib/card-list';
 import { accountArtFrom } from '@/lib/card-art';
@@ -127,7 +117,14 @@ type SuggestedAccountSetup = {
   color?: string;
 };
 
-export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: SuggestedAccountSetup }) {
+export function AccountsPanel({
+  suggestedAccount,
+  requestedFilter,
+}: {
+  suggestedAccount?: SuggestedAccountSetup;
+  /** The group a link opens on (`&filter=credit_cards`); cleared from the URL once used. */
+  requestedFilter?: string;
+}) {
   const router = useRouter();
   const scrollRef = useRef<ScrollView>(null);
   useScrollToTop(scrollRef);
@@ -138,7 +135,7 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
   const [activeFilter, setActiveFilter] = useState<AccountFilter>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Whether the API has transfers; the Move money row stays away until it does.
+  // Whether the API has transfers; the Move money button stays away until it does.
   const [transfersSupported, setTransfersSupported] = useState(false);
 
   const loadAccounts = useCallback(async () => {
@@ -167,55 +164,6 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
       void loadAccounts();
     }, [loadAccounts])
   );
-
-  // A debit card or UPI account saved before linking existed is asked about
-  // once: which bank account does it pay from? "Not now" is remembered.
-  const [dismissedLinks, setDismissedLinks] = useState<number[] | null>(null);
-  const [isLinking, setIsLinking] = useState(false);
-  const [linkError, setLinkError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    void loadDismissedLinkPrompts().then((ids) => {
-      if (active) setDismissedLinks(ids);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const linkSuggestion = useMemo(
-    () =>
-      dismissedLinks === null
-        ? null
-        : (accountLinkSuggestions(accounts).find(({ way }) => !dismissedLinks.includes(way.id)) ?? null),
-    [accounts, dismissedLinks]
-  );
-  const acceptLink = async () => {
-    if (!token || !linkSuggestion?.bank) return;
-    setIsLinking(true);
-    setLinkError(null);
-    try {
-      await updateAccount(token, linkSuggestion.way.id, {
-        ...toAccountPayload(linkSuggestion.way),
-        // A linked account holds nothing; the server keeps the bank's figure.
-        balance: 0,
-        linked_account_id: linkSuggestion.bank.id,
-      });
-      haptics.saved();
-      await loadAccounts();
-    } catch (linkFailure) {
-      haptics.rejected();
-      setLinkError(getFriendlyErrorMessage(linkFailure, "Couldn't link it. Check your connection and try again."));
-    } finally {
-      setIsLinking(false);
-    }
-  };
-  const declineLink = () => {
-    if (!linkSuggestion) return;
-    const accountId = linkSuggestion.way.id;
-    setLinkError(null);
-    setDismissedLinks((ids) => [...(ids ?? []), accountId]);
-    void dismissLinkPrompt(accountId);
-  };
 
   // Every group the user actually has, with its accounts already in it. The
   // filter offers exactly these, so an option that returns nothing cannot be
@@ -246,49 +194,31 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
   // a single chip is a control that cannot do anything.
   const showFilterChips = populatedGroups.length > 1;
 
+  useEffect(() => {
+    if (!requestedFilter) return;
+    setActiveFilter(requestedFilter);
+    router.setParams({ filter: undefined });
+    // Once per link; the router is the same one every time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedFilter]);
+
   // A filter can go stale — delete the last credit card while "Cards" is
   // selected and the screen would render empty with no way back.
   useEffect(() => {
+    // Nothing loaded yet says nothing about the filter a link asked for.
+    if (populatedGroups.length === 0) return;
     if (activeFilter !== 'all' && !populatedGroups.some((group) => group.key === activeFilter)) {
       setActiveFilter('all');
     }
   }, [activeFilter, populatedGroups]);
 
-  // Both tiles are figures the ledger can back. The pair they replaced —
-  // "Manual balance" (a number typed once and never revisited) and
-  // "Credit limit" (money the user does not have, formatted like money they
-  // do) — were the summary-level version of the same lie as the rows.
-  const accountSummary = useMemo(() => {
-    return accounts.reduce(
-      (summary, account) => {
-        const accountType = normalizeAccountType(account.type);
-        const spentThisMonth = account.summary?.spent_this_month ?? 0;
-
-        if (accountType === 'credit_card') {
-          return {
-            ...summary,
-            spentThisMonth: summary.spentThisMonth + spentThisMonth,
-            creditCards: summary.creditCards + 1,
-            outstanding: summary.outstanding + (account.summary?.outstanding ?? 0),
-            cardsMissingDueDate:
-              !account.due_day || account.due_day < 1 || account.due_day > 31
-                ? summary.cardsMissingDueDate + 1
-                : summary.cardsMissingDueDate,
-          };
-        }
-
-        return { ...summary, spentThisMonth: summary.spentThisMonth + spentThisMonth };
-      },
-      {
-        spentThisMonth: 0,
-        outstanding: 0,
-        creditCards: 0,
-        cardsMissingDueDate: 0,
-      }
-    );
-  }, [accounts]);
-
-  const cardTotals = useMemo(() => cardTotalSummary(accounts), [accounts]);
+  const cardsOutstanding = useMemo(
+    () =>
+      accounts
+        .filter((account) => normalizeAccountType(account.type) === 'credit_card')
+        .reduce((sum, card) => sum + (card.summary?.outstanding ?? 0), 0),
+    [accounts]
+  );
   const hasDrawnCards = useMemo(() => accounts.some(isDrawnCard), [accounts]);
 
   const handleAddAccount = (type?: AccountType) => {
@@ -389,12 +319,28 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      <PanelActionRow
-        subtitle="Payment sources, so every transaction knows where it came from."
-        actionLabel="Add"
-        onAction={() => handleAddAccount()}
-        colors={theme}
-      />
+      <View style={styles.actions}>
+        {transfersSupported && canMakeTransfer(accounts) ? (
+          <Button
+            testID="accounts-transfer"
+            variant="outline"
+            height={36}
+            icon="swap-horizontal"
+            label="Move money"
+            accessibilityLabel="Move money between your accounts"
+            hitSlop={6}
+            onPress={() => router.push('/transfers/manage')}
+          />
+        ) : null}
+        <Button
+          variant="outline"
+          height={36}
+          icon="plus"
+          label="Add"
+          hitSlop={6}
+          onPress={() => handleAddAccount()}
+        />
+      </View>
 
       <ScrollView
         ref={scrollRef}
@@ -441,89 +387,6 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
           </View>
         ) : (
           <>
-            <View style={styles.tiles}>
-              <View style={[styles.tile, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                <ThemedText tone="muted" style={styles.tileLabel}>
-                  Spent this month
-                </ThemedText>
-                <ThemedText
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={[styles.tileValue, { color: theme.text }]}>
-                  {formatMoney(accountSummary.spentThisMonth)}
-                </ThemedText>
-              </View>
-              {accountSummary.creditCards > 0 && (
-                <View style={[styles.tile, { backgroundColor: theme.card, borderColor: theme.border }]}>
-                  <ThemedText tone="muted" style={styles.tileLabel}>
-                    Owed on cards
-                  </ThemedText>
-                  <ThemedText
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    style={[styles.tileValue, { color: theme.text }]}>
-                    {formatMoney(accountSummary.outstanding)}
-                  </ThemedText>
-                  {/* P19: a limit only when every card has one. */}
-                  <ThemedText tone="muted" numberOfLines={2} style={styles.tileCaption}>
-                    {cardTotals.caption}
-                  </ThemedText>
-                </View>
-              )}
-            </View>
-
-            {transfersSupported && canMakeTransfer(accounts) ? (
-              <View style={[cardStyle, styles.transferRow]}>
-                <ListRow
-                  testID="accounts-transfer"
-                  icon="swap-horizontal"
-                  hue={theme.muted}
-                  title="Move money"
-                  meta="Between your own accounts. Not counted as spending."
-                  metaLines={2}
-                  chevron
-                  accessibilityLabel="Move money between your accounts"
-                  onPress={() => router.push('/transfers/manage')}
-                />
-              </View>
-            ) : null}
-
-            {accountSummary.cardsMissingDueDate > 0 && (
-              <PressableView
-                accessibilityRole="button"
-                onPress={() => setActiveFilter('credit_cards')}
-                style={[
-                  styles.notice,
-                  { backgroundColor: theme.warningSurface, borderColor: theme.warningBorder },
-                ]}
-                pressedStyle={styles.pressed}>
-                <MaterialCommunityIcons name="calendar-alert-outline" size={20} color={theme.warning} />
-                <ThemedText style={[styles.noticeText, { color: theme.text }]}>
-                  Add due dates to {accountSummary.cardsMissingDueDate} credit card
-                  {accountSummary.cardsMissingDueDate > 1 ? 's' : ''} for better reminders.
-                </ThemedText>
-                <MaterialCommunityIcons name="chevron-right" size={18} color={theme.text} />
-              </PressableView>
-            )}
-
-            {linkSuggestion ? (
-              <View style={styles.linkPrompt}>
-                <AccountLinkPrompt
-                  suggestion={linkSuggestion}
-                  busy={isLinking}
-                  error={linkError}
-                  onLink={() => void acceptLink()}
-                  onChoose={() =>
-                    router.push({
-                      pathname: '/accounts/manage',
-                      params: { id: String(linkSuggestion.way.id) },
-                    })
-                  }
-                  onDismiss={declineLink}
-                />
-              </View>
-            ) : null}
-
             {showFilterChips && (
               <ScrollView
                 horizontal
@@ -553,12 +416,12 @@ export function AccountsPanel({ suggestedAccount }: { suggestedAccount?: Suggest
                 <GroupHeader
                   label={`${group.label} · ${group.accounts.length}`}
                   total={
-                    group.key === 'credit_cards' && !hasDrawnCards && accountSummary.outstanding > 0
-                      ? `${formatMoney(accountSummary.outstanding)} owed`
+                    group.key === 'credit_cards' && !hasDrawnCards && cardsOutstanding > 0
+                      ? `${formatMoney(cardsOutstanding)} owed`
                       : undefined
                   }
                   accessory={
-                    // The owed total is in the tile above; this heading opens
+                    // The owed total is on the overview; this heading opens
                     // the cards drawn in full (board R18-AllCards).
                     group.key === 'credit_cards' && hasDrawnCards ? (
                       <PressableView
@@ -630,6 +493,13 @@ function FilterChip({ label, count, active, onPress }: FilterChipProps) {
 }
 
 const styles = StyleSheet.create({
+  actions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+    marginTop: 10,
+    marginHorizontal: SCREEN_GUTTER,
+  },
   content: {
     paddingTop: 10,
     paddingBottom: 40,
@@ -643,62 +513,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
   },
-  tiles: {
-    flexDirection: 'row',
-    gap: 10,
-    marginHorizontal: SCREEN_GUTTER,
-  },
-  tile: {
-    flex: 1,
-    gap: 2,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderRadius: 16,
-  },
-  tileLabel: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '600',
-  },
-  tileValue: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  tileCaption: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  transferRow: {
-    marginTop: 10,
-  },
-  linkPrompt: {
-    marginTop: 10,
-    marginHorizontal: SCREEN_GUTTER,
-  },
-  notice: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 10,
-    marginHorizontal: SCREEN_GUTTER,
-    paddingVertical: 8,
-    paddingLeft: 14,
-    paddingRight: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-  },
-  noticeText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-  },
   chipScroll: {
     flexGrow: 0,
-    marginTop: 12,
   },
   chips: {
     gap: 8,

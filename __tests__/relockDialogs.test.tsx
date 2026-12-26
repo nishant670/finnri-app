@@ -16,6 +16,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { LockSurfaceContext } from '@/hooks/use-relock-gate';
 import { RELOCK_AFTER_MS, unlockApp, useAppRelock } from '@/lib/app-relock';
 import { settleLaunch } from '@/lib/launch-handoff';
+import { resetSessionPopups } from '@/lib/session-popups';
 import { resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
 import { fetchPendingSplitGroupInvites } from '@/lib/splits';
 
@@ -45,9 +46,10 @@ const unlock = async () => {
   });
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
-  resetDeferredSplitInvites();
+  await resetDeferredSplitInvites();
+  resetSessionPopups();
   useAppRelock.setState({ locked: false, backgroundedAt: null });
   useAuthStore.setState({
     token: 'auth-token',

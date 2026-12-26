@@ -3,6 +3,7 @@ import React from 'react';
 
 import SplitInviteScreen from '@/app/invite/split/[token]';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { ApiError } from '@/lib/api-error';
 import {
   acceptSplitGroupInvite,
   fetchSplitGroupInvite,
@@ -113,6 +114,51 @@ describe('split invite screen', () => {
     expect(await screen.findByText('Join Goa')).toBeTruthy();
     expect(screen.queryByText('offline')).toBeNull();
     expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  describe('when the link has run out', () => {
+    const gone = () =>
+      new ApiError(
+        'This invite link has expired. Ask your friend for a new one.',
+        410,
+        'split_group_invite_expired',
+      );
+
+    it('says so and offers no Join button', async () => {
+      fetchInvite.mockRejectedValue(gone());
+      fetchGroups.mockResolvedValue([]);
+
+      const screen = await render(<SplitInviteScreen />);
+
+      expect(await screen.findByText('This invite link has expired')).toBeTruthy();
+      expect(screen.getByText(/works for 3 days\. Ask your friend to share a new one/)).toBeTruthy();
+      expect(screen.queryByText('Join group')).toBeNull();
+
+      await fireEvent.press(screen.getByText('Go to Splits'));
+      expect(accept).not.toHaveBeenCalled();
+      expect(mockRouter.replace).toHaveBeenCalledWith('/(tabs)/split');
+    });
+
+    it('says so when it runs out on the open Join card', async () => {
+      fetchGroups.mockResolvedValue([]);
+      accept.mockRejectedValue(gone());
+
+      const screen = await render(<SplitInviteScreen />);
+      await fireEvent.press(await screen.findByText('Join group'));
+
+      expect(await screen.findByText('This invite link has expired')).toBeTruthy();
+      expect(screen.queryByText('Join group')).toBeNull();
+    });
+
+    it('keeps the ordinary error for an invite that is simply wrong', async () => {
+      fetchInvite.mockRejectedValue(new ApiError('Not found.', 404, 'split_group_invite_not_found'));
+      fetchGroups.mockResolvedValue([]);
+
+      const screen = await render(<SplitInviteScreen />);
+
+      expect(await screen.findByText('Not found.')).toBeTruthy();
+      expect(screen.queryByText('This invite link has expired')).toBeNull();
+    });
   });
 
   it('does not jump into the group after the screen has been left', async () => {

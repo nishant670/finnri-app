@@ -1,9 +1,12 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import React from 'react';
 
 import { UpcomingPanel } from '@/components/money/UpcomingPanel';
+import * as accountsLib from '@/lib/accounts';
 import type { Account } from '@/lib/accounts';
+import type { RecurringSummary } from '@/lib/recurring';
 import * as refundables from '@/lib/refundables';
+import * as subscriptionsLib from '@/lib/subscriptions';
 import type { Subscription } from '@/lib/subscriptions';
 
 jest.mock('expo-router', () => {
@@ -90,6 +93,9 @@ describe('Bills & dues, laid out', () => {
     // The rest is one row for its week, and opens in place.
     expect(ui.queryByText('Car loan')).toBeNull();
     const week = ui.getByTestId('due-fold-week-0');
+    // A count and a total, never the payments' names.
+    expect(ui.getByText('2 payments')).toBeTruthy();
+    expect(ui.queryByText(/Gold SIP/)).toBeNull();
     // Once over the group, once on the week's own row.
     expect(ui.getAllByText('₹11,000')).toHaveLength(2);
     await fireEvent.press(week);
@@ -129,5 +135,45 @@ describe('Bills & dues, laid out', () => {
     const ui = await render(panel([item({ id: 1, name: 'Insurance', next_due_date: inDays(20) })]));
     expect(await ui.findByTestId('bills-week-clear')).toBeTruthy();
     expect(ui.queryByText('Needs you this week')).toBeNull();
+  });
+
+  const committed = {
+    monthly_total: 11649,
+    by_kind: {},
+    active_count: 3,
+    next_due: { name: 'Netflix', kind: 'subscription', amount: 649, date: '2026-12-25' },
+    monthly_income: 50000,
+  } as unknown as RecurringSummary;
+
+  it('says the month and what is committed in one card, with the Add', async () => {
+    const onAddRecurring = jest.fn();
+    const ui = await render(
+      <UpcomingPanel
+        scroll={false}
+        prefetchedAccounts={[]}
+        prefetchedSubscriptions={[item({ next_due_date: inDays(0) })]}
+        onOpenRecurring={jest.fn()}
+        onAddRecurring={onAddRecurring}
+        committed={committed}
+      />
+    );
+    const card = within(await ui.findByTestId('bills-month'));
+    await waitFor(() => expect(card.getByTestId('bills-month-left')).toHaveTextContent(/₹649\s+left to pay/));
+    expect(card.getByText('Committed each month')).toBeTruthy();
+    expect(card.getByTestId('recurring-monthly-total')).toHaveTextContent('₹11,649');
+    expect(card.getByText(/3 active · next is Netflix/)).toBeTruthy();
+    expect(card.getByTestId('recurring-monthly-income')).toHaveTextContent('+₹50,000 a month coming in');
+    await fireEvent.press(card.getByText('Add'));
+    expect(onAddRecurring).toHaveBeenCalled();
+  });
+
+  it('does not claim ₹0 left when the month did not load', async () => {
+    jest.spyOn(subscriptionsLib, 'fetchSubscriptions').mockRejectedValue(new Error('offline'));
+    jest.spyOn(accountsLib, 'fetchAccounts').mockRejectedValue(new Error('offline'));
+    const ui = await render(
+      <UpcomingPanel scroll={false} onOpenRecurring={jest.fn()} onAddRecurring={jest.fn()} committed={committed} />
+    );
+    await waitFor(() => expect(ui.getByTestId('bills-month-left')).toHaveTextContent(/^—/));
+    expect(ui.getByText('₹11,649')).toBeTruthy();
   });
 });

@@ -1,3 +1,5 @@
+import { noteSessionTrouble } from './session-popups';
+
 export type ApiFieldErrors = Record<string, string>;
 
 type ApiErrorPayload = {
@@ -203,6 +205,9 @@ export const getFriendlyErrorMessage = (
       : typeof error === 'string'
         ? error
         : '';
+  // Every failure put into words for the person passes here, so this is where
+  // the rating card learns that today is not the day (`lib/rating-prompt`).
+  noteSessionTrouble();
   const message = rawMessage.trim();
   if (!message) {
     return fallback;

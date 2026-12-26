@@ -60,6 +60,14 @@ describe('SIP in today’s money (P54)', () => {
 describe('Calculators (boards R11-SIP-Proposals, R11-EMI-Proposals)', () => {
   beforeEach(() => mockPush.mockReset());
 
+  it('is Tools, with Plan a purchase and the calculators named', async () => {
+    const screen = await render(<ToolsScreen />);
+    expect(screen.getByText('Tools')).toBeTruthy();
+    expect(screen.getByText('Calculators')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('tools-plan-purchase'));
+    expect(mockPush).toHaveBeenCalledWith('/plan-purchase');
+  });
+
   it('shows the SIP answer on top with no Calculate button, and the chart first', async () => {
     const screen = await render(<ToolsScreen />);
     expect(screen.queryByText('Calculate')).toBeNull();

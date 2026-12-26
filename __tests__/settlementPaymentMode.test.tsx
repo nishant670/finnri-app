@@ -1,6 +1,6 @@
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 
-import { SettlementRequests } from '@/components/split/SettlementRequests';
+import { ToConfirmRequests } from '@/components/split/ToConfirmRequests';
 import {
   SETTLEMENT_PAYMENT_MODES,
   settlementPaymentCaption,
@@ -22,27 +22,35 @@ const fromWife: SplitSettlement = {
   group_name: 'Home',
 };
 
+const renderRequest = (settlement: SplitSettlement) =>
+  render(
+    <ToConfirmRequests
+      claims={[]}
+      decidingClaimId={null}
+      onDecideClaim={jest.fn()}
+      settlements={[settlement]}
+      decidingSettlementId={null}
+      onDecideSettlement={jest.fn()}
+    />
+  );
+
 describe('settlement payment mode', () => {
   it('tells the person asked to confirm how the money was sent', async () => {
     // The report: the receiver saw who and how much, but not how it was paid,
     // so there was nothing to check it against.
-    const screen = await render(
-      <SettlementRequests settlements={[fromWife]} decidingId={null} onDecide={jest.fn()} />
-    );
+    const screen = await renderRequest(fromWife);
 
+    expect(screen.getByText('UPI · Home')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText(/^About this settlement/));
     expect(screen.getByText(/^Priya says they paid you .*500.* by UPI\.$/)).toBeTruthy();
     expect(screen.getByText('“Groceries”')).toBeTruthy();
   });
 
   it('reads an older settlement without inventing a method', async () => {
-    const screen = await render(
-      <SettlementRequests
-        settlements={[{ ...fromWife, payment_mode: '' }]}
-        decidingId={null}
-        onDecide={jest.fn()}
-      />
-    );
+    const screen = await renderRequest({ ...fromWife, payment_mode: '' });
 
+    expect(screen.getByText('Home')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText(/^About this settlement/));
     expect(screen.getByText(/^Priya says they paid you .*500\.$/)).toBeTruthy();
   });
 

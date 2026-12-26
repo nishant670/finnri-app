@@ -1,4 +1,4 @@
-import { Linking, Share } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
 
 import {
   emiInviteMessage,
@@ -112,6 +112,16 @@ describe('nudgeFriendAboutEMI', () => {
     expect(share).toHaveBeenCalledTimes(1);
   });
 
+  it('is unsure on Android, whose share sheet always says shared', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      expect(await nudgeFriendAboutEMI(nudge(), '')).toBe('unsure');
+      expect(await nudgeFriendAboutEMI(nudge(), '98765 43210')).toBe('whatsapp');
+    } finally {
+      os.restore();
+    }
+  });
+
   it('says nothing was sent when the share sheet is closed or fails', async () => {
     share.mockResolvedValue({ action: Share.dismissedAction });
     expect(await nudgeFriendAboutEMI(nudge(), null)).toBe('none');
@@ -130,7 +140,19 @@ describe('emiInviteMessage', () => {
         link: 'https://finnri.app/invite/split/abc',
       })
     ).toBe(
-      "Hi Rahul, I've added the EMI for Phone for mom (₹5,000 a month) to Finnri so we can both see the schedule and what's paid. Join here: https://finnri.app/invite/split/abc"
+      "Hi Rahul, I've added the EMI for Phone for mom (₹5,000 a month) to Finnri so we can both see the schedule and what's paid. Join here, the link works for 3 days: https://finnri.app/invite/split/abc"
     );
+  });
+
+  it('says the amount asked for, not a month, once the rest was asked for', () => {
+    expect(
+      emiInviteMessage({
+        friendName: 'Rahul Sharma',
+        title: 'Phone for mom',
+        monthlyAmount: 5000,
+        rest: { amount: 20000, payBy: '2026-12-30' },
+        link: 'https://finnri.app/invite/split/abc',
+      })
+    ).toContain('(₹20,000 by 30 Dec) to Finnri');
   });
 });

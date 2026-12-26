@@ -5,6 +5,7 @@ import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { PressableView } from '@/components/ui/PressableView';
+import { useScrollReveal } from '@/components/ui/RevealScrollView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import type { Account } from '@/lib/accounts';
 import {
@@ -39,6 +40,7 @@ export function PaymentRulesSection({
 }) {
   const { colors: theme } = useThemeTokens();
   const dialog = useAppDialog();
+  const reveal = useScrollReveal();
   const [rules, setRules] = useState<PaymentRule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -164,7 +166,10 @@ export function PaymentRulesSection({
               testID="payment-rule-add"
               accessibilityRole="button"
               disabled={busy}
-              onPress={() => setAdding(true)}
+              onPress={() => {
+                reveal?.expect('payment-rule-own', { align: 'end' });
+                setAdding(true);
+              }}
               style={[styles.chip, styles.dashed, { borderColor: theme.border }]}
               pressedStyle={styles.pressed}>
               <MaterialCommunityIcons name="plus" size={14} color={theme.muted} />
@@ -177,7 +182,7 @@ export function PaymentRulesSection({
       )}
 
       {adding ? (
-        <View style={[styles.inputRow, { borderColor: theme.border }]}>
+        <View {...reveal?.target('payment-rule-own')} style={[styles.inputRow, { borderColor: theme.border }]}>
           <TextInput
             testID="payment-rule-input"
             autoFocus

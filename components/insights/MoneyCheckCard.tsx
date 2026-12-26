@@ -1,10 +1,7 @@
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useRouter } from 'expo-router';
 
-import { useAuthStore } from '@/hooks/use-auth-store';
 import {
   amountWorthChecking,
-  fetchMoneyCheck,
   findingsLine,
   monthName,
   type MoneyCheck,
@@ -17,35 +14,13 @@ import { Reflow } from './Reflow';
 const CHECK_HUE = '#D97706';
 
 /**
- * The money check's door on Insights (B4, decision 1): "November money check ·
- * 3 things to look at", or "Nothing looks off". Always last month, whatever
- * period Insights shows, so it loads on its own. Hidden until it has an
- * answer and when the check cannot run (offline): a card that only says
- * "couldn't load" is not worth the space at the top of the tab.
+ * The money check's door on Insights (B4, decision 1) while the period is
+ * empty: "November money check · 3 things to look at". On the 1st of a month
+ * there is no "What stands out" to be a row of, and last month's check is the
+ * most useful thing on the tab. Otherwise it is a row there (`lib/stands-out`).
  */
-export function MoneyCheckCard() {
+export function MoneyCheckCard({ check }: { check: MoneyCheck }) {
   const router = useRouter();
-  const token = useAuthStore((state) => state.token);
-  const [check, setCheck] = useState<MoneyCheck | null>(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!token) return;
-      let live = true;
-      fetchMoneyCheck(token)
-        .then((next) => {
-          if (live) setCheck(next);
-        })
-        .catch(() => {
-          if (live) setCheck(null);
-        });
-      return () => {
-        live = false;
-      };
-    }, [token])
-  );
-
-  if (!check) return null;
   const count = check.findings.length;
   const atStake = amountWorthChecking(check.findings);
   const body =

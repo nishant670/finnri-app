@@ -1,10 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useCallback, useRef } from 'react';
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { askWhetherSent } from '@/lib/ask-sent';
 import { withDeadline } from '@/lib/deadline';
 import { fetchShareLink, markFriendReminded, remindMessageWithLink, settleUrl } from '@/lib/split-share';
 
@@ -91,9 +92,13 @@ export function useRemindFriend({ beforeNavigate }: RemindOptions = {}) {
           const result = await Share.share({ message: remindMessageWithLink(friend.name, amount, link) });
           // Only a reminder that went out holds back the automatic one
           // (SPL-AUTOREMIND). iOS says when the sheet was closed instead;
-          // Android always answers "shared".
+          // Android answers "shared" as the sheet opens, whatever follows.
           if (token && result?.action === Share.sharedAction) {
-            void markFriendReminded(token, friend.id);
+            if (Platform.OS === 'android') {
+              askWhetherSent(token, () => void markFriendReminded(token, friend.id));
+            } else {
+              void markFriendReminded(token, friend.id);
+            }
           }
         } catch {
           // Closing the sheet, or a share target failing, is not an app error.

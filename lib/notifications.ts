@@ -118,23 +118,46 @@ export const fetchNewUnreadBudgetNotification = async (
   previousIds: Set<number>
 ): Promise<AppNotification | null> => {
   const payload = await fetchNotifications(token, 'unread');
-  return (
-    payload.notifications.find(
-      (notification) => notification.type.startsWith('budget.') && !previousIds.has(notification.id)
-    ) ?? null
+  const fresh = payload.notifications.filter(
+    (notification) => notification.type.startsWith('budget.') && !previousIds.has(notification.id)
   );
+  // One save can move two budgets (the category's and all spending): the one
+  // that is spent is the one to hear about.
+  return fresh.find((notification) => notification.type === BUDGET_EXCEEDED_TYPE) ?? fresh[0] ?? null;
+};
+
+export const BUDGET_EXCEEDED_TYPE = 'budget.exceeded';
+
+/** "₹6,125" or "₹1,24,500.50" as a number. */
+const rupees = (text: string) => Number(text.replace(/[₹,\s]/g, ''));
+
+/**
+ * "Food & Drinks budget: 88% used", from the server's own sentence (`budgetAlertCopy`
+ * in the API): "Food & Drinks spending has reached ₹6,125 of your ₹7,000
+ * monthly budget for December 2026." A percent rather than the amounts, so
+ * stealth mode has nothing to hide. A sentence it can't read falls back to
+ * plain words.
+ */
+export const budgetNearingLine = (notification: Pick<AppNotification, 'body'>): string => {
+  const match = notification.body.match(/^(.+?) has reached (₹[\d,.]+) of your (₹[\d,.]+) monthly budget/);
+  const spent = match ? rupees(match[2]) : NaN;
+  const limit = match ? rupees(match[3]) : NaN;
+  if (!match || !(spent >= 0) || !(limit > 0)) return 'You’re close to a budget limit';
+  // Rounded down: 99.6% used is not yet all of it.
+  const percent = Math.floor((spent / limit) * 100);
+  return `${match[1].replace(/ spending$/i, '')} budget: ${percent}% used`;
 };
 
 /**
- * The prompt for a budget alert. Past the limit is a stop; nearing it is only a
- * caution, so the two must not look alike.
+ * The stop for a spent budget. Nearing one is a line on the Saved toast, not a
+ * dialog (`budgetNearingLine`).
  */
-export const budgetAlertDialog = (notification: Pick<AppNotification, 'type' | 'title' | 'body'>) => ({
+export const budgetAlertDialog = (notification: Pick<AppNotification, 'title' | 'body'>) => ({
   title: notification.title,
   message: notification.body,
   confirmLabel: 'View Budgets',
   cancelLabel: 'Later',
-  tone: notification.type === 'budget.exceeded' ? ('danger' as const) : ('warning' as const),
+  tone: 'danger' as const,
 });
 
 export const markNotificationRead = async (token: string, id: number) => {

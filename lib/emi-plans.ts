@@ -165,11 +165,30 @@ export const fetchEMIPlan = async (token: string, planId: number): Promise<EMIPl
     return response.json();
 };
 
-/** Pays a plan off early, releasing all remaining principal at once. */
-export const forecloseEMIPlan = async (token: string, planId: number): Promise<EMIPlan> => {
+/**
+ * What a friend paying the plan back does about the months still to come:
+ * `keep` paying month by month, or be asked for the rest now.
+ */
+export type FriendDuesChoice = 'keep' | 'ask_now';
+
+/**
+ * Pays a plan off early, releasing all remaining principal at once.
+ *
+ * `friendDues` is for a plan a friend is paying back. Without it the server
+ * drops their months still to come, as it did before there was a choice.
+ */
+export const forecloseEMIPlan = async (
+    token: string,
+    planId: number,
+    friendDues?: FriendDuesChoice,
+): Promise<EMIPlan> => {
     const response = await fetch(`${API_BASE_URL}/v1/emi-plans/${planId}/foreclose`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+            Authorization: `Bearer ${token}`,
+            ...(friendDues ? { 'Content-Type': 'application/json' } : null),
+        },
+        ...(friendDues ? { body: JSON.stringify({ friend_dues: friendDues }) } : null),
     });
     if (!response.ok) {
         throw await readEMIError(response, 'Unable to foreclose this plan right now.');

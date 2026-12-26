@@ -65,6 +65,40 @@ const renderScreen = () =>
     </AppDialogProvider>
   );
 
+describe('the friend’s EMI screen when the plan changed', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    mockParams.current = { id: '9' };
+  });
+
+  it('shows the rest as one amount, not a monthly one', async () => {
+    jest.spyOn(emiPayer, 'fetchEMIRequest').mockResolvedValue(
+      request({
+        dues: [due({ seq: 3, last_seq: 6, label: 'EMI 3 to 6 of 6', amount: 20000, pay_by: '2026-12-30' })],
+      })
+    );
+    await renderScreen();
+    expect(await screen.findByText('for EMI 3 to 6 of 6, by 30 Dec')).toBeTruthy();
+    expect(screen.queryByText(/a month/)).toBeNull();
+  });
+
+  it('lets somebody who was removed still say they paid what they owe', async () => {
+    jest.spyOn(emiPayer, 'fetchEMIRequest').mockResolvedValue(
+      request({ status: 'ended', responded_at: '2026-12-01T10:00:00Z', dues: [due({ seq: 1 })] })
+    );
+    await renderScreen();
+    expect(await screen.findByLabelText('I\'ve paid EMI 1 of 6')).toBeTruthy();
+    expect(screen.getByText(/You still owe ₹5,000 for what was already billed/)).toBeTruthy();
+  });
+
+  it('tells somebody who left that the owner marks it received', async () => {
+    jest.spyOn(emiPayer, 'fetchEMIRequest').mockResolvedValue(request({ status: 'stopped', dues: [due({ seq: 1 })] }));
+    await renderScreen();
+    expect(await screen.findByText(/Once you pay, Nishant can mark it received/)).toBeTruthy();
+    expect(screen.queryByLabelText('I\'ve paid EMI 1 of 6')).toBeNull();
+  });
+});
+
 describe('the friend’s EMI screen', () => {
   let fetchRequest: jest.SpyInstance;
 
@@ -211,6 +245,7 @@ describe('the Splits tab’s EMIs strip', () => {
     groupId: 31,
     friendId: 4,
     owedAmount: 5000,
+    payableHere: true,
     planId: 7,
     ...over,
   });
@@ -220,7 +255,7 @@ describe('the Splits tab’s EMIs strip', () => {
     expect(screen.queryByTestId('split-emi-strip')).toBeNull();
   });
 
-  it('lists both sides and opens the one tapped', async () => {
+  it('is one line that opens both sides, then the one tapped', async () => {
     const onOpen = jest.fn();
     const mine = item({
       key: 'request-3',
@@ -233,8 +268,38 @@ describe('the Splits tab’s EMIs strip', () => {
     await render(<SplitEMIStrip items={[mine, item()]} onOpen={onOpen} />);
 
     expect(screen.getByText('EMIs · 2')).toBeTruthy();
+    expect(screen.getByText('1 needs you')).toBeTruthy();
+    expect(screen.queryByTestId('split-emi-plan-7')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('EMIs · 2, 1 needs you'));
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByText('Nishant added you to an EMI')).toBeTruthy();
     expect(screen.getByText('Needs you')).toBeTruthy();
+    expect(screen.getAllByText('Phone for mom · EMI 1 of 6 · ₹5,000 · Due 5 Feb')).toHaveLength(2);
     await fireEvent.press(screen.getByTestId('split-emi-plan-7'));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ planId: 7 }));
+
+    await fireEvent.press(screen.getByTestId('split-emi-line'));
+    expect(screen.queryByTestId('split-emi-plan-7')).toBeNull();
+  });
+
+  it('opens a lone EMI straight away, and names it aloud', async () => {
+    const onOpen = jest.fn();
+    await render(<SplitEMIStrip items={[item()]} onOpen={onOpen} />);
+    expect(screen.queryByText(/needs? you/)).toBeNull();
+    await fireEvent.press(
+      screen.getByLabelText('EMIs · 1, Rahul pays you, Phone for mom, EMI 1 of 6 · ₹5,000 · Due 5 Feb')
+    );
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ planId: 7 }));
+  });
+
+  it('counts how many need the reader', async () => {
+    await render(
+      <SplitEMIStrip
+        items={[item({ needsYou: true }), item({ key: 'plan-8', planId: 8, needsYou: true })]}
+        onOpen={jest.fn()}
+      />
+    );
+    expect(screen.getByText('2 need you')).toBeTruthy();
   });
 });

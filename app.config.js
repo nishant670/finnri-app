@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { readReleaseNotesIndex } = require('./scripts/release-notes-index');
+const { readReleaseNotesIndex, updateRuntimeVersion } = require('./scripts/release-notes-index');
 
 /**
  * Android packaging, which depends on what the build is *for*.
@@ -34,6 +34,26 @@ const isPlayStoreBundle = process.env.EAS_BUILD_PROFILE === 'production';
  * environment the config is evaluated in, not the one at require time.
  */
 const crashReportingEnabled = () => Boolean(process.env.EXPO_PUBLIC_SENTRY_DSN);
+
+/**
+ * Where the build uploads its source maps, so a crash names our file and line
+ * instead of a position in the bundle. The organization and project names are
+ * not secret (`SENTRY_ORG` / `SENTRY_PROJECT` in `eas.json`). The upload token
+ * is: it lives only on EAS as `SENTRY_AUTH_TOKEN` and is never read here, since
+ * anything in this file is written into the app.
+ *
+ * A missing or expired token, or Sentry being down, must not fail a release:
+ * `SENTRY_ALLOW_FAILURE` in `eas.json` lets the upload step fail and the build
+ * carry on. That build's crashes still arrive, only harder to read.
+ */
+const sentryPlugin = () => [
+  '@sentry/react-native',
+  {
+    url: 'https://sentry.io/',
+    ...(process.env.SENTRY_ORG ? { organization: process.env.SENTRY_ORG } : {}),
+    ...(process.env.SENTRY_PROJECT ? { project: process.env.SENTRY_PROJECT } : {}),
+  },
+];
 
 /**
  * The preview variant: a second copy of the app, installed beside the Play
@@ -117,11 +137,36 @@ const withReleaseVersion = (config) => {
   };
 };
 
+/**
+ * Updates without a Play review (MOB-1, `expo-updates`).
+ *
+ * The app starts from the copy it already has and never waits for the network:
+ * with `fallbackToCacheTimeout: 0` a slow or failed check changes nothing. A
+ * new update downloads in the background and runs from the next cold start.
+ *
+ * Who gets an update is decided twice. The channel (`eas.json`) keeps staging
+ * and production apart. The runtime version keeps JavaScript off a build whose
+ * native code it wasn't written for (a number in `native-runtime.json` that a
+ * test makes someone raise whenever the native side changes) and off an older
+ * release (the version name of the newest notes).
+ */
+const withAppUpdates = (config) => ({
+  ...config,
+  runtimeVersion: updateRuntimeVersion(),
+  updates: {
+    url: `https://u.expo.dev/${config.extra.eas.projectId}`,
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
+});
+
 module.exports = ({ config }) => ({
-  ...withVariant(withPushConfig(withReleaseVersion(config))),
+  ...withVariant(withPushConfig(withAppUpdates(withReleaseVersion(config)))),
+  // Which users a crash came from: Finnri Preview's testers or the Play app's.
+  extra: { ...config.extra, releaseEnv: isPreviewVariant() ? 'staging' : 'production' },
   plugins: [
     ...config.plugins,
-    ...(crashReportingEnabled() ? ['@sentry/react-native'] : []),
+    ...(crashReportingEnabled() ? [sentryPlugin()] : []),
     [
       'expo-build-properties',
       {

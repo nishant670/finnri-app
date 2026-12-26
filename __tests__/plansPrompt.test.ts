@@ -1,10 +1,16 @@
-import { planOffer, type BillingPlan, type BillingStatus } from '@/lib/billing';
-import { plansPromptCooldown, shouldShowPlansPrompt } from '@/lib/plans-prompt';
+import { planOffer, type AIUsageEvent, type BillingPlan, type BillingStatus } from '@/lib/billing';
+import { plansPromptCooldown, shouldShowPlansPrompt, summarizeAIUse } from '@/lib/plans-prompt';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = Date.UTC(2026, 9, 6, 10);
 
-const status = (overrides: Partial<BillingStatus> = {}, credits = 300): BillingStatus => ({
+const iso = (at: number) => new Date(at).toISOString();
+
+/** An account `age` days into its free month, with `credits` of its 1,000 left. */
+const status = (
+  overrides: Partial<BillingStatus> = {},
+  { credits = 900, age = 10 }: { credits?: number; age?: number } = {}
+): BillingStatus => ({
   subscription_status: 'free',
   credits: {
     total_credits_remaining: credits,
@@ -12,54 +18,108 @@ const status = (overrides: Partial<BillingStatus> = {}, credits = 300): BillingS
     daily_credits_used: 0,
     daily_credits_remaining: 50,
     reset_at: '',
+    grants:
+      age < 30
+        ? [
+            {
+              id: 1,
+              source: 'free_trial',
+              credits_granted: 1000,
+              credits_remaining: credits,
+              valid_from: iso(now - age * DAY),
+              expires_at: iso(now + (30 - age) * DAY),
+            },
+          ]
+        : [],
   },
   lifetime_eligibility: { eligible: false, paid_months_completed: 0, required_paid_months: 3 },
   ...overrides,
 });
 
+const habit = { days: 3, creditsThisWeek: 38 };
+
 const decide = (input: Partial<Parameters<typeof shouldShowPlansPrompt>[0]> = {}) =>
   shouldShowPlansPrompt({
     status: status(),
     isGuest: false,
-    shownThisSession: false,
-    entriesSaved: 3,
+    interrupted: false,
+    use: habit,
     memory: { dismissals: 0 },
     now,
     ...input,
   });
 
 describe('shouldShowPlansPrompt', () => {
-  it('offers plans to a signed-in user with no plan', () => {
-    expect(decide()).toBe('no_plan');
+  it('has nothing to say just because there is no plan', () => {
+    expect(decide()).toBeNull();
   });
 
-  it('holds the first plans offer until three entries have been saved', () => {
-    expect(decide({ entriesSaved: 1 })).toBeNull();
-    expect(decide({ entriesSaved: 2 })).toBeNull();
-    expect(decide({ entriesSaved: 3 })).toBe('no_plan');
-    expect(decide({ entriesSaved: 1, status: status({}, 10) })).toBe('low_credits');
+  it('speaks once half the free credits are gone, to someone who uses AI', () => {
+    expect(decide({ status: status({}, { credits: 499 }) })).toBe('half_used');
+    expect(decide({ status: status({}, { credits: 500 }) })).toBeNull();
+    expect(decide({ status: status({}, { credits: 499 }), use: { days: 2, creditsThisWeek: 38 } })).toBeNull();
+    // Usage that could not be read is not a habit.
+    expect(decide({ status: status({}, { credits: 499 }), use: null })).toBeNull();
+  });
+
+  it('speaks in the last seven days of the free month', () => {
+    expect(decide({ status: status({}, { age: 23 }) })).toBe('free_ending');
+    expect(decide({ status: status({}, { age: 22 }) })).toBeNull();
+    expect(decide({ status: status({}, { age: 25 }), use: { days: 1, creditsThisWeek: 5 } })).toBeNull();
   });
 
   it('leads with low credits when they are nearly gone, even on a paid plan', () => {
-    expect(decide({ status: status({ subscription_status: 'active' }, 10) })).toBe('low_credits');
+    const low = status({ subscription_status: 'active' }, { credits: 24, age: 60 });
+    expect(decide({ status: low })).toBe('low_credits');
+    expect(decide({ status: low, use: null })).toBe('low_credits');
+    expect(decide({ status: status({}, { credits: 25, age: 60 }) })).toBeNull();
+  });
+
+  it('does not count a used-up day as running low', () => {
+    const base = status();
+    const spentToday = { ...base, credits: { ...base.credits, daily_credits_remaining: 0 } };
+    expect(decide({ status: spentToday })).toBeNull();
   });
 
   it('leaves a paying user with credits alone, and never shows to guests', () => {
-    expect(decide({ status: status({ subscription_status: 'active' }) })).toBeNull();
-    expect(decide({ isGuest: true })).toBeNull();
+    expect(decide({ status: status({ subscription_status: 'active' }, { credits: 300, age: 25 }) })).toBeNull();
+    expect(decide({ status: status({}, { credits: 10 }), isGuest: true })).toBeNull();
     expect(decide({ status: null })).toBeNull();
   });
 
-  it('shows at most once a session', () => {
-    expect(decide({ shownThisSession: true })).toBeNull();
+  it('never shows in the first three days, however low the credits', () => {
+    expect(decide({ status: status({}, { credits: 10, age: 2 }) })).toBeNull();
+    expect(decide({ status: status({}, { credits: 10, age: 3 }) })).toBe('low_credits');
   });
 
-  it('waits longer after each dismissal, and less when credits are low', () => {
-    const memory = { lastShownAt: now - 4 * DAY, dismissals: 1 };
-    expect(decide({ memory })).toBeNull(); // 6-day wait after one dismissal
-    expect(decide({ memory: { ...memory, lastShownAt: now - 7 * DAY } })).toBe('no_plan');
-    expect(decide({ memory, status: status({}, 10) })).toBe('low_credits'); // halved to 3 days
-    expect(plansPromptCooldown(10, 'no_plan')).toBe(21 * DAY);
+  it('never follows another pop-up in the same session', () => {
+    expect(decide({ status: status({}, { credits: 10 }), interrupted: true })).toBeNull();
+  });
+
+  it('waits 3 days after the first dismissal, then 6, 12 and at most 21', () => {
+    expect([1, 2, 3, 4, 10].map((times) => plansPromptCooldown(times) / DAY)).toEqual([3, 6, 12, 21, 21]);
+    const low = status({}, { credits: 10 });
+    const memory = { lastShownAt: now - 4 * DAY, dismissals: 2 };
+    expect(decide({ status: low, memory })).toBeNull();
+    expect(decide({ status: low, memory: { ...memory, dismissals: 1 } })).toBe('low_credits');
+  });
+});
+
+describe('summarizeAIUse', () => {
+  const event = (daysAgo: number, credits = 5) =>
+    ({ started_at: iso(now - daysAgo * DAY), final_credits: credits }) as AIUsageEvent;
+  const page = (events: AIUsageEvent[], total = events.length) => ({ events, total, page: 1, page_size: 100 });
+
+  it('counts different days and the last week, leaving refunded reads out', () => {
+    expect(summarizeAIUse(page([event(0), event(0), event(1), event(2, 0), event(9)]), now)).toEqual({
+      days: 3,
+      creditsThisWeek: 15,
+    });
+  });
+
+  it('gives no weekly number when the page does not reach back a week', () => {
+    expect(summarizeAIUse(page([event(0), event(1)], 300), now).creditsThisWeek).toBeNull();
+    expect(summarizeAIUse(page([event(0), event(8)], 300), now).creditsThisWeek).toBe(5);
   });
 });
 

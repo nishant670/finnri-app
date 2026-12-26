@@ -1,10 +1,11 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { persist } from 'zustand/middleware';
 import { resetAffordCheck } from '@/hooks/use-afford-store';
 import { resetDismissedPaywalls } from '@/hooks/use-entitlement-gate';
+import { createAuthStorage } from '@/lib/auth-storage';
 import { dropLaunchHandoff } from '@/lib/launch-handoff';
 import { dropSharedText } from '@/lib/shared-text';
+import { resetSessionPopups } from '@/lib/session-popups';
 import { resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
 
 export type User = {
@@ -52,7 +53,8 @@ export const useAuthStore = create<AuthState>()(
         // widget recording still waiting to be read (a paid read), or a bank
         // text shared to Finnri and not yet in an inbox.
         resetDismissedPaywalls();
-        resetDeferredSplitInvites();
+        void resetDeferredSplitInvites();
+        resetSessionPopups();
         dropLaunchHandoff();
         dropSharedText();
         resetAffordCheck();
@@ -61,7 +63,8 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'auth-storage',
-      storage: createJSONStorage(() => AsyncStorage),
+      // The session token in the phone's encrypted storage, the profile beside it.
+      storage: createAuthStorage<AuthState>(),
     }
   )
 );

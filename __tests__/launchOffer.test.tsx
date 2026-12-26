@@ -118,7 +118,7 @@ describe('PlansOfferSheet', () => {
         visible
         plans={plans}
         status={status(false)}
-        reason="no_plan"
+        reason="half_used"
         onChoose={jest.fn()}
         onClose={jest.fn()}
       />

@@ -2,6 +2,11 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import SplitScreen from '@/components/split/SplitScreen';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
+import { considerRatingPrompt } from '@/lib/rating-prompt';
+
+jest.mock('@/lib/rating-prompt', () => ({ considerRatingPrompt: jest.fn(() => jest.fn()) }));
+
+beforeEach(() => (considerRatingPrompt as jest.Mock).mockClear());
 
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
@@ -14,12 +19,16 @@ jest.mock('expo-router', () => {
   };
 });
 
-jest.mock('@/hooks/use-auth-store', () => ({
-  useAuthStore: Object.assign(
-    () => ({ token: 'session', user: { uuid: 'u', username: 'Me', is_guest: false } }),
-    { getState: () => ({ token: 'session' }) }
-  ),
-}));
+// Reads through the selector, as the store does: the friend's page asks for its token alone.
+jest.mock('@/hooks/use-auth-store', () => {
+  const state = { token: 'session', user: { uuid: 'u', username: 'Me', is_guest: false } };
+  return {
+    useAuthStore: Object.assign(
+      (selector?: (current: typeof state) => unknown) => (selector ? selector(state) : state),
+      { getState: () => state }
+    ),
+  };
+});
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 const biwi = { id: 7, name: 'Biwi', created_at: '2026-07-01T00:00:00Z' };
@@ -57,11 +66,17 @@ const renderSplits = () =>
     </AppDialogProvider>
   );
 
+/** They owe the user, so the row's one button is Remind and Settle up is on their page. */
+const settleFromPage = async (screen: Awaited<ReturnType<typeof renderSplits>>) => {
+  await fireEvent.press(await screen.findByLabelText(/^Open Biwi, owes you/));
+  await fireEvent.press(await screen.findByText('Settle up'));
+};
+
 describe('Settle up from a person (P24)', () => {
   it('starts on what they owe you, as Friend paid', async () => {
     serve(600);
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await settleFromPage(screen);
 
     expect(await screen.findByDisplayValue(/^600(\.00)?$/)).toBeTruthy();
     expect(screen.getByText('Friend paid')).toBeTruthy();
@@ -70,7 +85,7 @@ describe('Settle up from a person (P24)', () => {
   it('starts on what you owe them, as You paid', async () => {
     serve(-250);
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi, you owe ₹250'));
 
     expect(await screen.findByDisplayValue(/^250(\.00)?$/)).toBeTruthy();
   });
@@ -81,7 +96,7 @@ describe('Settle up from a person (P24)', () => {
   it('asks the receiver to check before saving money they got, and saves nothing on Check again', async () => {
     serve(600);
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await settleFromPage(screen);
     await screen.findByDisplayValue(/^600(\.00)?$/);
     await fireEvent.press(screen.getByText('UPI'));
     await fireEvent.press(screen.getByText('Save settlement'));
@@ -104,7 +119,7 @@ describe('Settle up from a person (P24)', () => {
       return base(input, init);
     }) as unknown as typeof fetch;
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await settleFromPage(screen);
     await screen.findByDisplayValue(/^600(\.00)?$/);
     await fireEvent.press(screen.getByText('UPI'));
     await fireEvent.press(screen.getByText('Save settlement'));
@@ -116,12 +131,14 @@ describe('Settle up from a person (P24)', () => {
     const posts = settlementPosts();
     expect(JSON.parse(String(posts[0][1]?.body)).direction).toBe('friend_paid_user');
     expect(screen.queryByText('Waiting on confirmation')).toBeNull();
+    // Settled with nothing left to agree: a moment Play may ask about.
+    await waitFor(() => expect(considerRatingPrompt).toHaveBeenCalledTimes(1));
   });
 
   it('asks nothing twice when Save settlement is tapped twice', async () => {
     serve(600);
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await settleFromPage(screen);
     await screen.findByDisplayValue(/^600(\.00)?$/);
     await fireEvent.press(screen.getByText('UPI'));
     const save = screen.getByText('Save settlement');
@@ -147,7 +164,7 @@ describe('Settle up from a person (P24)', () => {
       return base(input, init);
     }) as unknown as typeof fetch;
     const screen = await renderSplits();
-    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi'));
+    await fireEvent.press(await screen.findByLabelText('Settle up with Biwi, you owe ₹250'));
     await screen.findByDisplayValue(/^250(\.00)?$/);
     await fireEvent.press(screen.getByText('UPI'));
     await fireEvent.press(screen.getByText('Save settlement'));
@@ -156,5 +173,6 @@ describe('Settle up from a person (P24)', () => {
     expect(JSON.parse(String(settlementPosts()[0][1]?.body)).direction).toBe('user_paid_friend');
     expect(screen.queryByText(/from Biwi\?$/)).toBeNull();
     expect(await screen.findByText('Waiting on confirmation')).toBeTruthy();
+    expect(considerRatingPrompt).not.toHaveBeenCalled();
   });
 });

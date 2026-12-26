@@ -3,7 +3,7 @@ import { cssInterop } from 'nativewind';
 import { Pressable, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { PressableView } from '@/components/ui/PressableView';
+import { Button } from '@/components/ui/Button';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { formatMoney } from '@/lib/money';
@@ -26,7 +26,8 @@ const formatDay = (value?: string) => {
  * The number this section exists to explain is the purple arc on the limit
  * ring. A user who cannot spend up to their limit is owed a straight answer
  * about what is in the way, and "₹55,000 is held for 11 remaining instalments"
- * is that answer.
+ * is that answer. It sits behind the card page's "EMIs" line, which only shows
+ * while there is an active plan.
  */
 export function EMIPlansSection({
   plans,
@@ -46,57 +47,28 @@ export function EMIPlansSection({
 
   return (
     <View>
-      {/* Board R5-AcctCard: the section title with an outlined Add. */}
-      <View className="mb-2 mt-6 min-h-8 flex-row items-center justify-between">
-        <TText accessibilityRole="header" style={{ fontSize: 15, lineHeight: 20, fontWeight: '700', color: theme.text }}>
-          EMI plans
-        </TText>
-        <PressableView
-          accessibilityRole="button"
-          accessibilityLabel="Add EMI plan"
-          onPress={onAdd}
-          style={{
-            height: 32,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            paddingLeft: 8,
-            paddingRight: 12,
-            borderWidth: 1,
-            borderRadius: 16,
-            backgroundColor: theme.card,
-            borderColor: theme.borderStrong,
-          }}
-          pressedStyle={{ opacity: 0.7 }}>
-          <MaterialCommunityIcons name="plus" size={16} color={theme.text} />
-          <TText style={{ fontSize: 13, lineHeight: 18, fontWeight: '600', color: theme.text }}>Add</TText>
-        </PressableView>
-      </View>
-
-      {active.length === 0 ? (
-        <TText style={{ fontSize: 13, lineHeight: 18, color: theme.muted }}>
-          None yet. Split a big purchase into instalments and Finnri shows how much of your limit
-          it holds.
-        </TText>
-      ) : (
-        <>
-          {blockedPrincipal > 0 && (
-            <View className="flex-row items-center gap-2">
-              <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#8B5CF6' }} />
-              <TText className="text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
-                {formatMoney(blockedPrincipal)} of your limit is held for instalments still to be
-                billed
-              </TText>
-            </View>
-          )}
-
-          <View className="mt-3 gap-2">
-            {active.map((plan) => (
-              <EMIPlanRow key={plan.id} plan={plan} onPress={() => onOpenPlan(plan)} />
-            ))}
-          </View>
-        </>
+      {blockedPrincipal > 0 && (
+        <View className="flex-row items-center gap-2">
+          <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#8B5CF6' }} />
+          <TText className="flex-1 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
+            {formatMoney(blockedPrincipal)} of your limit is held for instalments still to be billed
+          </TText>
+        </View>
       )}
+      <View className="mt-3 gap-2">
+        {active.map((plan) => (
+          <EMIPlanRow key={plan.id} plan={plan} onPress={() => onOpenPlan(plan)} />
+        ))}
+      </View>
+      <Button
+        label="Add an EMI"
+        icon="plus"
+        variant="outline"
+        height={44}
+        accessibilityLabel="Add EMI plan"
+        onPress={onAdd}
+        style={{ marginTop: 12 }}
+      />
     </View>
   );
 }

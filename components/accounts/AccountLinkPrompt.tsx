@@ -45,7 +45,7 @@ type AccountLinkPromptProps = {
 };
 
 /**
- * Asked once per account on Money: a debit card or UPI account saved before
+ * Asked once per account, under Needs you in Notifications: a debit card or UPI account saved before
  * linking existed still keeps its own balance beside its bank account's, which
  * is the same money counted twice (audit A1, 2 Dec).
  */

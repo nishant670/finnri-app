@@ -55,10 +55,39 @@ export const recurringKindTotal = (summary: RecurringSummary | null, kind: Recur
       ? (summary?.monthly_income ?? 0)
       : (summary?.by_kind[kind] ?? 0);
 
+/** What is active and what comes next, under the monthly total. */
+export function RecurringSummaryLines({ summary }: { summary: RecurringSummary }) {
+  const { colors } = useThemeTokens();
+  const next = summary.next_due;
+  return (
+    <>
+      <ThemedText tone="muted" style={[styles.body, styles.summaryLine]}>
+        {summary.active_count > 0
+          ? `${summary.active_count} active`
+          : 'Nothing going out on a schedule yet'}
+        {next ? ` · next is ${next.name}, ${formatMoney(next.amount)} on ${formatRecurringDay(next.date)}` : ''}
+      </ThemedText>
+      {/* Recurring income is never part of what is committed; it gets its own
+          line, in the colour money coming in uses everywhere else. */}
+      {(summary.monthly_income ?? 0) > 0 ? (
+        <ThemedText testID="recurring-monthly-income" tone="muted" style={[styles.body, styles.summaryLine]}>
+          <ThemedText style={[styles.body, { color: colors.positive, fontWeight: '600' }]}>
+            {formatMoney(summary.monthly_income ?? 0, { sign: 'always' })}
+          </ThemedText>
+          {' a month coming in'}
+          {summary.next_income
+            ? ` · ${summary.next_income.name} expected ${formatRecurringDay(summary.next_income.date)}`
+            : ''}
+        </ThemedText>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * What every recurring payment commits a month to (board R5-RecurringList),
- * with the one Add on the screen and what comes next. It was said twice — a
- * line above this card and the card itself — and is said once now.
+ * with the one Add on the screen and what comes next. The standalone list
+ * leads with it; Bills & dues says the same in its month card.
  */
 export function RecurringSummaryCard({
   summary,
@@ -68,7 +97,6 @@ export function RecurringSummaryCard({
   onAdd: () => void;
 }) {
   const { colors } = useThemeTokens();
-  const next = summary.next_due;
   return (
     <View testID="recurring-overview" style={[styles.summary, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <View style={styles.summaryHead}>
@@ -94,25 +122,7 @@ export function RecurringSummaryCard({
           <ThemedText style={[styles.addLabel, { color: colors.text }]}>Add</ThemedText>
         </PressableView>
       </View>
-      <ThemedText tone="muted" style={[styles.body, styles.summaryLine]}>
-        {summary.active_count > 0
-          ? `${summary.active_count} active`
-          : 'Nothing going out on a schedule yet'}
-        {next ? ` · next is ${next.name}, ${formatMoney(next.amount)} on ${formatRecurringDay(next.date)}` : ''}
-      </ThemedText>
-      {/* Recurring income is never part of what is committed; it gets its own
-          line, in the colour money coming in uses everywhere else. */}
-      {(summary.monthly_income ?? 0) > 0 ? (
-        <ThemedText testID="recurring-monthly-income" tone="muted" style={[styles.body, styles.summaryLine]}>
-          <ThemedText style={[styles.body, { color: colors.positive, fontWeight: '600' }]}>
-            {formatMoney(summary.monthly_income ?? 0, { sign: 'always' })}
-          </ThemedText>
-          {' a month coming in'}
-          {summary.next_income
-            ? ` · ${summary.next_income.name} expected ${formatRecurringDay(summary.next_income.date)}`
-            : ''}
-        </ThemedText>
-      ) : null}
+      <RecurringSummaryLines summary={summary} />
     </View>
   );
 }

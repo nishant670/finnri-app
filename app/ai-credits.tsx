@@ -14,7 +14,7 @@ import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { aiPriceRows } from '@/lib/ai-prices';
 import { fetchBillingStatus, type BillingStatus } from '@/lib/billing';
 
-/** What uses AI credits, and how many — reached from Profile. */
+/** What uses AI credits, and how many — reached from Plans & credits. */
 export default function AICreditsScreen() {
   const { colors } = useThemeTokens();
   const router = useRouter();
@@ -92,7 +92,7 @@ export default function AICreditsScreen() {
         ) : null}
 
         <View style={styles.actions}>
-          <Button variant="outline" height={44} label="Plans & credits" onPress={() => router.push('/billing')} />
+          <Button variant="outline" height={44} label="Plans & credits" onPress={() => router.dismissTo('/billing')} />
           <Button variant="outline" height={44} label="AI usage history" onPress={() => router.push('/ai-usage')} />
         </View>
       </ScrollView>

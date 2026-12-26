@@ -3,7 +3,8 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import { SplitInvitePrompt } from '@/components/split/SplitInvitePrompt';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
-import { resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
+import { resetSessionPopups } from '@/lib/session-popups';
+import { deferredSplitInvites, resetDeferredSplitInvites } from '@/lib/split-invite-deferrals';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { acceptSplitGroupInvite, fetchPendingSplitGroupInvites } from '@/lib/splits';
 
@@ -39,9 +40,10 @@ const invite = (id: number, groupName: string) => ({
 });
 
 describe('split invite prompt', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
-    resetDeferredSplitInvites();
+    await resetDeferredSplitInvites();
+    resetSessionPopups();
     useAuthStore.setState({ token: 'auth-token', user: null });
   });
 
@@ -83,30 +85,34 @@ describe('split invite prompt', () => {
     await waitFor(() => expect(screen.queryByText('Join Flat?')).toBeNull());
   });
 
-  it('does not ask about the same invite twice in one session', async () => {
+  it('asks about an invite once: "check later" holds on the next launch too', async () => {
     fetchPending.mockResolvedValue([invite(4, 'Trip')]);
 
-
     const first = await renderPrompt();
-    const laterButton = await first.findByText('Check later');
-    await fireEvent.press(laterButton);
+    await fireEvent.press(await first.findByText('Check later'));
     await first.unmount();
+    // Kept on the phone, not only for this launch.
+    await waitFor(async () => expect([...(await deferredSplitInvites())]).toEqual([4]));
 
-    // A second open in the same session — the invite is still pending server
-    // side, but the user has already said "later".
+    resetSessionPopups();
     const second = await renderPrompt();
     await waitFor(() => expect(fetchPending).toHaveBeenCalledTimes(2));
     expect(second.queryByText('Join Trip?')).toBeNull();
     await second.unmount();
   });
 
-  it('asks about one group at a time', async () => {
+  it('asks about one group a session, and the next one after that', async () => {
     fetchPending.mockResolvedValue([invite(5, 'Couple'), invite(6, 'Office')]);
 
     const screen = await renderPrompt();
-
-    expect(await screen.findByText('Join Couple?')).toBeTruthy();
+    await fireEvent.press(await screen.findByText('Check later'));
+    await waitFor(() => expect(screen.queryByText('Join Couple?')).toBeNull());
     expect(screen.queryByText('Join Office?')).toBeNull();
+    await screen.unmount();
+
+    resetSessionPopups();
+    const next = await renderPrompt();
+    expect(await next.findByText('Join Office?')).toBeTruthy();
   });
 
   it('stays out of the way when nobody is signed in', async () => {
