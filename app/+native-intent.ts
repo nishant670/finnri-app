@@ -39,10 +39,10 @@ import { holdDestination, holdLaunchLink } from '@/lib/push-tap';
  * screen then threw it away: a group invite tapped with the app closed opened
  * Home and nothing else, and only a second tap, with the app running, reached
  * the invite. Home mounts instead, and the held link opens once the splash (and
- * any PIN screen) is passed. Anything else that starts the app is routed as
- * before: widget links are Home's and Home takes them (`lib/launch-handoff`),
- * and an unknown path is replaced away by the launch rather than opened as an
- * "Unmatched Route" screen. A launch Android replays from Recents or after
+ * any PIN screen) is passed. Widget links are Home's and Home takes them
+ * (`lib/launch-handoff`). Any other link that starts the app opens Home too: the
+ * launch replaced those screens anyway, except an address that doesn't exist,
+ * whose "Unmatched Route" page stayed on top of the PIN screen. A launch Android replays from Recents or after
  * killing the process carries no link at all
  * (`plugins/withStaleLaunchLinkGuard.js`).
  */
@@ -68,7 +68,7 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     const inApp = inAppPath(target);
     const held = isHeldLaunchLink(inApp);
     holdLaunchLink(held ? (inApp as Href) : null);
-    return held ? '/' : target;
+    return /^\/(?:[?#]|$)/.test(inApp) ? target : '/';
   }
   // Away long enough for the app lock to come back (SEC-9): the link waits
   // behind it like any other that arrives while the PIN is up.
