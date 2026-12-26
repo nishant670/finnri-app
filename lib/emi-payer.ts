@@ -815,7 +815,12 @@ const dueSummary = (dues: EMIPayerDue[]) => {
   const state = emiDueStateLine(due);
   const needsYou = Boolean(due.pending_settlement?.viewer_can_respond);
   return {
-    line: [due.label, formatMoney(due.amount), needsYou ? 'Confirm the payment' : state.text].join(' · '),
+    // What is left of a part-paid month, not all of it.
+    line: [
+      due.label,
+      formatMoney(isOpen(due) ? dueOpenAmount(due) : due.amount),
+      needsYou ? 'Confirm the payment' : state.text,
+    ].join(' · '),
     tone: needsYou ? ('warning' as EMIDueTone) : state.tone,
     needsYou,
   };
