@@ -405,6 +405,11 @@ describe('the Splits tab’s EMIs strip', () => {
     ]);
   });
 
+  it('names what is left of a part-paid month, not all of it', () => {
+    const [item] = buildEMIStrip([request({ dues: [due({ state: 'due', paid_amount: 1500 })] })], []);
+    expect(item.line).toBe('EMI 1 of 6 · ₹3,500 · Due 5 Feb');
+  });
+
   it('puts a request waiting on the reader first', () => {
     const items = buildEMIStrip([request({ id: 3, status: 'pending', dues: [] })], [planWith()]);
     expect(items[0]).toEqual(
