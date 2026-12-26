@@ -6,7 +6,7 @@ import { ThemedConfirmDialog } from '@/components/ui/ThemedConfirmDialog';
 import { ThemedText } from '@/components/themed-text';
 import { Fonts } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { forecloseFriendChoices, type EMIPlanPayer } from '@/lib/emi-payer';
+import { forecloseFriendChoices, forecloseFriendDefault, type EMIPlanPayer } from '@/lib/emi-payer';
 import type { FriendDuesChoice } from '@/lib/emi-plans';
 import { haptics } from '@/lib/haptics';
 
@@ -50,7 +50,7 @@ export function ForecloseEMIDialog({
       confirmLabel="Foreclose"
       loading={loading}
       onCancel={onCancel}
-      onConfirm={() => onConfirm(friend ? choice : undefined)}>
+      onConfirm={() => onConfirm(friend ? choice : payer ? forecloseFriendDefault(payer) : undefined)}>
       {friend ? (
         <View accessibilityRole="radiogroup" style={styles.choices}>
           {friend.choices.map((option) => {

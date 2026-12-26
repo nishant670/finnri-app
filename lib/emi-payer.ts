@@ -512,20 +512,36 @@ export type ForecloseFriendChoices = {
   choices: { value: FriendDuesChoice; title: string; detail: string }[];
 };
 
+type ForeclosingPayer = Pick<EMIPlanPayer, 'friend_name' | 'status' | 'dues' | 'counterparty_user_id'>;
+
+/** Months the card has not billed yet, for a friend who is paying or being asked. */
+const monthsToCome = (payer: ForeclosingPayer) =>
+  payer.status === 'pending' || payer.status === 'accepted'
+    ? payer.dues.filter((due) => !due.billed).sort((a, b) => a.seq - b.seq)
+    : [];
+
+/**
+ * What to do with a friend's months when the owner was not asked: keep them.
+ * They are all paid ahead, and dropping them would leave that money covering
+ * nothing. Undefined when there are none.
+ */
+export const forecloseFriendDefault = (payer: ForeclosingPayer): 'keep' | undefined =>
+  monthsToCome(payer).length > 0 ? 'keep' : undefined;
+
 /**
  * What the owner is asked about a friend's months when they foreclose the card
- * plan. Null when the friend has no month still to come, or is not paying.
+ * plan. Null when the friend has nothing still to pay for the months to come,
+ * or is not paying. Amounts leave out what they already paid ahead.
  */
 export const forecloseFriendChoices = (
-  payer: Pick<EMIPlanPayer, 'friend_name' | 'status' | 'dues' | 'counterparty_user_id'>,
+  payer: ForeclosingPayer,
   now = new Date(),
 ): ForecloseFriendChoices | null => {
-  if (payer.status !== 'pending' && payer.status !== 'accepted') return null;
-  const toCome = payer.dues.filter((due) => !due.billed).sort((a, b) => a.seq - b.seq);
+  const toCome = monthsToCome(payer).filter((due) => dueOpenAmount(due) > 0);
   if (toCome.length === 0) return null;
 
   const name = firstName(payer.friend_name);
-  const total = toCome.reduce((sum, due) => sum + due.amount, 0);
+  const total = toCome.reduce((sum, due) => sum + dueOpenAmount(due), 0);
   const lastDay = emiDayLabel(toCome[toCome.length - 1].pay_by);
   const payBy = emiDayLabel(
     toISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + REST_PAY_BY_DAYS)),
@@ -693,7 +709,8 @@ export const ownerDueRow = (
     tone,
     detail: details.length > 0 ? details.join(' · ') : null,
     canRespond: Boolean(pending?.viewer_can_respond),
-    canMarkReceived: live && payable?.id === due.id,
+    // Money for a billed month can still come in after they were removed.
+    canMarkReceived: (live || due.billed) && payable?.id === due.id,
     canNudge: live && needsPaying,
     nudgeProminent: live && (due.state === 'overdue' || (needsPaying && (payer.reach !== 'ok' || unseen))),
   };

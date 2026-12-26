@@ -241,6 +241,7 @@ describe('EMI plan screen with a friend paying it back', () => {
       friendName: 'Rahul Sharma',
       title: 'Phone for mom',
       monthlyAmount: 5000,
+      rest: null,
       link: 'https://finnri.app/invite/split/abc',
     });
   });

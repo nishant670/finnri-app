@@ -143,4 +143,16 @@ describe('emiInviteMessage', () => {
       "Hi Rahul, I've added the EMI for Phone for mom (₹5,000 a month) to Finnri so we can both see the schedule and what's paid. Join here, the link works for 3 days: https://finnri.app/invite/split/abc"
     );
   });
+
+  it('says the amount asked for, not a month, once the rest was asked for', () => {
+    expect(
+      emiInviteMessage({
+        friendName: 'Rahul Sharma',
+        title: 'Phone for mom',
+        monthlyAmount: 5000,
+        rest: { amount: 20000, payBy: '2026-12-30' },
+        link: 'https://finnri.app/invite/split/abc',
+      })
+    ).toContain('(₹20,000 by 30 Dec) to Finnri');
+  });
 });

@@ -27,6 +27,7 @@ import {
 import {
   EMIInstallment,
   EMIPlan,
+  EMIPlanApiError,
   deleteEMIPlan,
   emiInstallmentStatusLabels,
   fetchEMIPlan,
@@ -141,6 +142,12 @@ export default function EMIPlanDetailScreen() {
         : forecloseEMIPlan(token, plan.id))));
       setIsForecloseVisible(false);
     } catch (forecloseError) {
+      if (forecloseError instanceof EMIPlanApiError && forecloseError.code === 'emi_plan_not_active') {
+        // Closed already: the first try went through and its answer was lost.
+        setIsForecloseVisible(false);
+        await load();
+        return;
+      }
       setError(getFriendlyErrorMessage(forecloseError, 'Unable to foreclose this plan.'));
     } finally {
       setIsPending(false);
