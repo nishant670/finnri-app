@@ -1,6 +1,7 @@
 import { cssInterop } from 'nativewind';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EMIPayerFields } from '@/components/statements/EMIPayerFields';
 import { ThemedText } from '@/components/themed-text';
@@ -49,6 +50,7 @@ export function EMIPayerSheet({
 }) {
   const theme = useThemeTokens().colors;
   const sheetBottom = useBottomInset(24);
+  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<EMIPayerDraft>(emptyPayerDraft);
 
   // A payer who was removed is history: adding one again starts from blank.
@@ -85,7 +87,12 @@ export function EMIPayerSheet({
   };
 
   return (
-    <AnimatedBottomSheet visible={visible} onClose={onClose} avoidKeyboard>
+    <AnimatedBottomSheet
+      visible={visible}
+      onClose={onClose}
+      avoidKeyboard
+      // Below the clock when the keyboard makes it as tall as the screen.
+      containerStyle={{ paddingTop: insets.top }}>
       <View
         testID="emi-payer-sheet"
         className="rounded-t-[28px] border px-6 pt-5"

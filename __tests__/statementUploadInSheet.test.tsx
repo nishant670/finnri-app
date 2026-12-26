@@ -34,6 +34,20 @@ const renderSheet = (props: Partial<React.ComponentProps<typeof StatementFormShe
 describe('Uploading a statement from the Add statement sheet', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it('keeps the title and the button in place while the fields scroll', async () => {
+    const { findByTestId, getAllByText, getByLabelText, getByText } = await renderSheet();
+    const inFields = (node: { parent: unknown } | null) => {
+      for (let at = node; at; at = at.parent as typeof node) {
+        if ((at as { props?: { testID?: string } }).props?.testID === 'statement-fields') return true;
+      }
+      return false;
+    };
+    await findByTestId('statement-fields');
+    expect(inFields(getByText('Total due'))).toBe(true);
+    expect(inFields(getByLabelText('Close'))).toBe(false);
+    expect(getAllByText('Add statement').map(inFields)).toEqual([false, false]);
+  });
+
   it('reads the picked PDF, fills the bill in, and sends the read along', async () => {
     picker.getDocumentAsync.mockResolvedValue({
       canceled: false,

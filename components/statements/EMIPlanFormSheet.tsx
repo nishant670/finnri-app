@@ -2,6 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { cssInterop } from 'nativewind';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EMIPayerFields } from '@/components/statements/EMIPayerFields';
 import { DateField, SheetInput, SheetLabel } from '@/components/statements/StatementFormSheet';
@@ -63,6 +64,7 @@ export function EMIPlanFormSheet({
 }) {
   const theme = useThemeTokens().colors;
   const sheetBottom = useBottomInset(32);
+  const insets = useSafeAreaInsets();
   const reveal = useScrollRevealController();
 
   const [title, setTitle] = useState('');
@@ -101,7 +103,12 @@ export function EMIPlanFormSheet({
   const canSubmit = title.trim().length > 0 && principalValue > 0 && payerReady && !submitting;
 
   return (
-    <AnimatedBottomSheet visible={visible} onClose={onClose} avoidKeyboard>
+    <AnimatedBottomSheet
+      visible={visible}
+      onClose={onClose}
+      avoidKeyboard
+      // Below the clock when the keyboard makes it as tall as the screen.
+      containerStyle={{ paddingTop: insets.top }}>
       <View
         /*
          * The sheet paints its own surface. Without it the form floated on the
