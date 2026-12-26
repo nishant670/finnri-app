@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 import EMIPlanDetailScreen from '@/app/emi-plans/[id]';
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
+import * as askSent from '@/lib/ask-sent';
 import * as emiPayer from '@/lib/emi-payer';
 import type { EMIPayerDue, EMIPlanPayer } from '@/lib/emi-payer';
 import * as emiPlans from '@/lib/emi-plans';
@@ -198,6 +199,19 @@ describe('EMI plan screen with a friend paying it back', () => {
       }),
       '98765 43210'
     );
+  });
+
+  it('asks on Android whether the share sheet sent it, and records only a Yes', async () => {
+    jest.spyOn(splitRemind, 'nudgeFriendAboutEMI').mockResolvedValue('unsure');
+    const nudged = jest.spyOn(emiPayer, 'markEMIDueNudged').mockResolvedValue(planWith());
+    const ask = jest.spyOn(askSent, 'askWhetherSent').mockImplementation(() => {});
+    await renderScreen();
+    await fireEvent.press(await screen.findByLabelText('Nudge Rahul on WhatsApp about EMI 1 of 6'));
+
+    await waitFor(() => expect(ask).toHaveBeenCalledWith('test-token', expect.any(Function)));
+    expect(nudged).not.toHaveBeenCalled();
+    await act(async () => ask.mock.calls[0][1]());
+    expect(nudged).toHaveBeenCalledWith('test-token', 101);
   });
 
   it('records no nudge when nothing was sent', async () => {
