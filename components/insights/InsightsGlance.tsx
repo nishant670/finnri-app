@@ -218,11 +218,14 @@ const CHECK_HUE = '#D97706';
 export function StandsOut({
   dashboard,
   rangeLabel,
+  thisMonth,
   check = null,
   withPatterns = true,
 }: {
   dashboard: DashboardResponse;
   rangeLabel: string;
+  /** The period picked is the month under way, the one Bills & dues reviews. */
+  thisMonth: boolean;
   /** Last month's money check; null until it has an answer. */
   check?: MoneyCheck | null;
   withPatterns?: boolean;
@@ -273,7 +276,7 @@ export function StandsOut({
             title={row.title}
             body={row.body}
             divider={index > 0}
-            onPress={() => openStandsOutRow(row, dashboard, rangeLabel)}
+            onPress={() => openStandsOutRow(row, dashboard, rangeLabel, thisMonth)}
           />
         ))}
       </InsightCard>
@@ -281,7 +284,12 @@ export function StandsOut({
   );
 }
 
-const openStandsOutRow = (row: StandsOutRow, dashboard: DashboardResponse, rangeLabel: string) => {
+const openStandsOutRow = (
+  row: StandsOutRow,
+  dashboard: DashboardResponse,
+  rangeLabel: string,
+  thisMonth: boolean
+) => {
   const { start, end } = dashboard.period;
   switch (row.kind) {
     case 'money_check':
@@ -319,7 +327,13 @@ const openStandsOutRow = (row: StandsOutRow, dashboard: DashboardResponse, range
       });
       return;
     case 'recurring':
-      // Track it and Not recurring live on Bills & dues.
+      // Track it and Not recurring live on Bills & dues, which only looks at
+      // this month. Any other period opens the review for its own dates, or
+      // the payments counted here might not be there.
+      if (!thisMonth) {
+        router.push({ pathname: '/recurring-review', params: { start, end } });
+        return;
+      }
       router.push('/(tabs)/money?segment=upcoming&review=recurring');
       return;
     default:

@@ -48,6 +48,8 @@ const SENSITIVE_KEYS = [
  */
 export const scrubText = (text: string): string =>
   text
+    // One token in 200 has no digit, so the rule for ids below would miss it.
+    .replace(/(\/(?:invite\/split|settle)\/)[^\s/?#"']+/g, '$1[id]')
     // Everything after ? or # in an address: searches, filters, tokens.
     .replace(/((?:https?:\/\/|\/)[^\s?#"']*)[?#][^\s"']*/g, '$1')
     // A long path segment with a digit in it is a token or an id, not a route.
@@ -110,6 +112,9 @@ export const initCrashReporting = () => {
     replaysOnErrorSampleRate: 0,
     // Do not attach the device's IP or any auto-detected identity.
     sendDefaultPii: false,
+    // Otherwise every launch contacts Sentry; the privacy page promises a
+    // report only when something fails.
+    enableAutoSessionTracking: false,
     // A picture or a layout dump of a money screen is the user's data.
     attachScreenshot: false,
     attachViewHierarchy: false,

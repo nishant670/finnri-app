@@ -127,7 +127,8 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "Allow Finnri to use Face ID to unlock the app."
+          "faceIDPermission": "Allow Finnri to use Face ID to unlock the app.",
+          "configureAndroidBackup": false
         }
       ],
       "expo-asset",

@@ -22,7 +22,7 @@ import { HomeRecentActivity } from '@/components/home/HomeRecentActivity';
 import { OfflineQueueCard } from '@/components/home/OfflineQueueCard';
 import { useOfflineQueue } from '@/hooks/use-offline-queue';
 import { canQueueOffline, saveOrKeepOnPhone } from '@/lib/offline-queue';
-import { clearAppToast } from '@/lib/app-toast';
+import { clearAppToast, showAppToast } from '@/lib/app-toast';
 import { SaveConfirmationToast } from '@/components/home/SaveConfirmationToast';
 import { CAPTURE_COLLAPSED_HEIGHT, CollapsibleCapture } from '@/components/home/CollapsibleCapture';
 import {
@@ -859,15 +859,31 @@ export default function HomeScreen() {
     };
   }, [checkForGift, token]);
 
+  const homeInFront = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      homeInFront.current = true;
+      return () => {
+        homeInFront.current = false;
+      };
+    }, [])
+  );
+
   // Close to a budget: the Saved toast says so, with View. Past it, the red stop.
   const offerBudgetAlert = useBudgetAlert(
     token,
     useCallback((line: string) => {
       const message = `Saved · ${line}`;
+      // Gone back to a statement, or to another tab, before the check answered:
+      // Home's own toast would play where nobody sees it.
+      if (!homeInFront.current) {
+        showAppToast({ message, actionLabel: 'View', onAction: () => router.push('/budgets') });
+        return;
+      }
       setSaveUndoIds([]);
       setBudgetToast(message);
       setSaveConfirmation(message);
-    }, [])
+    }, [router])
   );
   const openBudgetsFromToast = useCallback(() => {
     setSaveConfirmation(null);

@@ -37,7 +37,7 @@ export const release1_11: WhatsNewRelease = {
     {
       kind: 'improved',
       title: 'Splits: payments to confirm, together',
-      body: 'They sit in one card at the top, and each person has one button: Remind or Settle up. When a friend pays your card EMI and you close it early, you choose: they keep paying monthly, or pay the rest now.',
+      body: 'They sit in one card at the top, and each person has one button: Remind or Settle up. When a friend pays your card EMI and you close it early, you choose: they keep paying monthly, or pay the rest now. Invite links now work for 3 days; share again for a new one.',
     },
     {
       kind: 'improved',

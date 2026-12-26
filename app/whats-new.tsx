@@ -44,9 +44,12 @@ function resolveRelease(version: number | null, pending: WhatsNewRelease[], offe
 function AllUpdates() {
   const router = useRouter();
   const { colors } = useThemeTokens();
+  // An update sent without Play can carry notes for a build not installed yet.
+  const build = currentBuild();
+  const releases = BUNDLED_RELEASES.filter((release) => release.versionCode <= build);
   return (
     <View style={[styles.list, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      {BUNDLED_RELEASES.map((release, index) => (
+      {releases.map((release, index) => (
         <ListRow
           key={release.versionCode}
           icon="creation"

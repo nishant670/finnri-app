@@ -217,7 +217,7 @@ describe('What stands out (P30, C7)', () => {
 
   it('shows three, then all of them, and folds back', async () => {
     const screen = await render(
-      <StandsOut dashboard={busy} rangeLabel="October 2026" check={check(2)} />
+      <StandsOut dashboard={busy} rangeLabel="October 2026" thisMonth check={check(2)} />
     );
     expect(screen.queryByText('2 entries need a category')).toBeNull();
     await fireEvent.press(screen.getByText('All 6'));
@@ -228,7 +228,7 @@ describe('What stands out (P30, C7)', () => {
 
   it('opens each row where the thing is done', async () => {
     const screen = await render(
-      <StandsOut dashboard={busy} rangeLabel="October 2026" check={check(2)} />
+      <StandsOut dashboard={busy} rangeLabel="October 2026" thisMonth check={check(2)} />
     );
     await fireEvent.press(screen.getByText('All 6'));
     await fireEvent.press(screen.getByText('September money check'));
@@ -245,6 +245,19 @@ describe('What stands out (P30, C7)', () => {
     });
     await fireEvent.press(screen.getByText('Wooden street looks like a monthly payment'));
     expect(mockPush).toHaveBeenLastCalledWith('/(tabs)/money?segment=upcoming&review=recurring');
+  });
+
+  it('reviews another period by its own dates, since Bills & dues only knows this month', async () => {
+    const screen = await render(
+      <StandsOut dashboard={busy} rangeLabel="Last 3 months" thisMonth={false} check={null} />
+    );
+    const more = screen.queryByText(/^All \d/);
+    if (more) await fireEvent.press(more);
+    await fireEvent.press(screen.getByText('Wooden street looks like a monthly payment'));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: '/recurring-review',
+      params: { start: '2026-10-01', end: '2026-10-12' },
+    });
   });
 });
 
