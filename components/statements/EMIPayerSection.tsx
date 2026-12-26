@@ -13,6 +13,7 @@ import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import {
+  dueOpenAmount,
   emiPayerStatusLine,
   emiReachLine,
   emiTermsLine,
@@ -23,6 +24,7 @@ import {
   ownerDueRow,
   payableDue,
   removeEMIPlanPayer,
+  restDue,
   type EMIDuePaymentInput,
   type EMIPayerDue,
   type EMIPlanPayer,
@@ -83,6 +85,7 @@ export function EMIPayerSection({
   const name = firstName(payer.friend_name);
   const live = payer.status !== 'ended';
   const payable = payableDue(payer.dues);
+  const rest = restDue(payer.dues.filter((due) => dueOpenAmount(due) > 0));
   const reachLine = payer.reach === 'ok' ? null : emiReachLine(payer.reach, payer.friend_name);
   const canInvite = live && payer.reach === 'not_on_finnri' && Boolean(payer.invite_url);
   const paidOrPending = payer.paid_amount + payer.pending_amount;
@@ -152,7 +155,7 @@ export function EMIPayerSection({
           friendName: payer.friend_name,
           label: due.label,
           title: plan.title,
-          amount: due.amount,
+          amount: dueOpenAmount(due),
           payBy: due.pay_by,
           overdue: due.state === 'overdue',
           link: payer.invite_url,
@@ -277,6 +280,7 @@ export function EMIPayerSection({
                     friendName: payer.friend_name,
                     title: plan.title,
                     monthlyAmount: payer.monthly_amount,
+                    rest: rest && { amount: dueOpenAmount(rest), payBy: rest.pay_by },
                     link: payer.invite_url ?? '',
                   })
                 }

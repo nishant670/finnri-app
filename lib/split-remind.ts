@@ -128,11 +128,16 @@ export const emiInviteMessage = (invite: {
   friendName: string;
   title: string;
   monthlyAmount: number;
+  /** Set once the owner asked for the rest at once: there are no months then. */
+  rest?: { amount: number; payBy: string } | null;
   link: string;
 }) => {
   const firstName = invite.friendName.trim().split(/\s+/)[0] || 'there';
   const what = invite.title.trim() ? ` for ${invite.title.trim()}` : '';
-  return `Hi ${firstName}, I've added the EMI${what} (${formatMoney(invite.monthlyAmount)} a month) to Finnri so we can both see the schedule and what's paid. Join here, the link works for ${INVITE_LINK_LIFETIME}: ${invite.link}`;
+  const terms = invite.rest
+    ? `${formatMoney(invite.rest.amount)} by ${formatDayMonth(fromISODate(invite.rest.payBy))}`
+    : `${formatMoney(invite.monthlyAmount)} a month`;
+  return `Hi ${firstName}, I've added the EMI${what} (${terms}) to Finnri so we can both see the schedule and what's paid. Join here, the link works for ${INVITE_LINK_LIFETIME}: ${invite.link}`;
 };
 
 /** Opens the share sheet with the EMI's invite link. */

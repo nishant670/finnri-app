@@ -19,6 +19,7 @@ import {
   fetchEMIRequests,
   firstName,
   forecloseFriendChoices,
+  forecloseFriendDefault,
   headlineDue,
   markEMIDueNudged,
   markEMIDuePaid,
@@ -318,10 +319,12 @@ describe('a month on the owner’s plan screen', () => {
     expect(row.nudgeProminent).toBe(false);
   });
 
-  it('offers nothing once the friend was removed', () => {
+  it('still takes money for a billed month once the friend was removed', () => {
     const month = due({ state: 'overdue', days_overdue: 9 });
-    const row = ownerDueRow(month, { ...rahul, status: 'ended', reach: 'ended' }, month);
-    expect(row.canMarkReceived).toBe(false);
+    const removed = { ...rahul, status: 'ended' as const, reach: 'ended' as const };
+    const row = ownerDueRow(month, removed, month);
+    expect(row.canMarkReceived).toBe(true);
+    expect(ownerDueRow({ ...month, billed: false }, removed, { ...month, billed: false }).canMarkReceived).toBe(false);
     expect(row.canNudge).toBe(false);
     expect(row.nudgeProminent).toBe(false);
   });
@@ -676,6 +679,21 @@ describe('foreclosing while a friend still pays', () => {
     expect(asked?.choices[1].detail).toBe(
       '₹10,000 by 30 Dec. Rahul is not on Finnri yet, so let them know yourself.'
     );
+  });
+
+  it('leaves out what was already paid ahead', () => {
+    const [first, second, third] = months;
+    const partly = { ...payer, dues: [first, { ...second, paid_amount: 5000 }, { ...third, paid_amount: 1000 }] };
+    const asked = forecloseFriendChoices(partly, now);
+    expect(asked?.question).toBe('What about Rahul’s month still to come (₹4,000)?');
+    expect(asked?.choices[1].detail).toBe('₹4,000 by 30 Dec. Finnri tells Rahul.');
+  });
+
+  it('keeps the months without asking when they are all paid ahead', () => {
+    const paid = { ...payer, dues: months.map((month) => ({ ...month, paid_amount: month.amount })) };
+    expect(forecloseFriendChoices(paid, now)).toBeNull();
+    expect(forecloseFriendDefault(paid)).toBe('keep');
+    expect(forecloseFriendDefault({ ...paid, status: 'ended' })).toBeUndefined();
   });
 
   it('asks nothing when no month is left, or they are not paying', () => {
