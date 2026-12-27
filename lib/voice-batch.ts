@@ -337,6 +337,25 @@ export const dayChipLabel = (items: DayItem[], now = new Date()) => {
   return shortDayLabel(first.form.date);
 };
 
+/**
+ * A row's own day, when it is not the day the header chip names: "Yesterday",
+ * "Today", else "Sat 26 Dec". Null on the tray's day, which is nearly every
+ * row, so the list stays as plain as it was.
+ *
+ * A row shows a time and nothing else about when, and the chip reads only the
+ * first row. "Chai 20, auto 60, groceries 820 yesterday" listed three rows
+ * under Today and then saved the third on the day before (27 Dec walk).
+ */
+export const rowDayLabel = (item: DayItem, items: DayItem[], now = new Date()) => {
+  const first = items.find((each) => each.status !== 'saved') ?? items[0];
+  const trayDay = first ? parseDateLabel(first.form.date) : null;
+  const day = parseDateLabel(item.form.date);
+  if (!day || !trayDay || sameDay(day, trayDay)) return null;
+  if (sameDay(day, now)) return 'Today';
+  if (sameDay(day, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Yesterday';
+  return shortDayLabel(item.form.date);
+};
+
 const largestBy = (items: DayItem[], keyOf: (item: DayItem) => string) => {
   const totals = new Map<string, { total: number; item: DayItem }>();
   for (const item of items) {

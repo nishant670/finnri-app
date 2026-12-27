@@ -72,6 +72,7 @@ import {
   mergeDayIntoOne,
   paymentWays,
   phraseRanges,
+  rowDayLabel,
   savedToastMessage,
   tileTimeLabel,
   withChecksCleared,
@@ -1060,6 +1061,7 @@ export default function DayBatchScreen() {
                 key={item.key}
                 item={item}
                 index={index}
+                dayLabel={rowDayLabel(item, items)}
                 onToggle={toggle}
                 onOpen={setOpenKey}
                 onRemove={dropFromTray}
