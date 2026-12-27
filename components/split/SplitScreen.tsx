@@ -958,20 +958,44 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
     [billGroupId, groups]
   );
 
-  const reportMemberInvites = useCallback(
-    (invites: SplitGroupMemberInvite[]) => {
-      const message = describeMemberInvites(invites);
-      if (message) {
-        void dialog.alert({
-          title: 'Added to the group',
-          message,
-          tone: 'success',
-          iconName: 'account-multiple-plus-outline',
-        });
-      }
-    },
+  const showMemberInviteNews = useCallback(
+    (message: string) =>
+      void dialog.alert({
+        title: 'Added to the group',
+        message,
+        tone: 'success',
+        iconName: 'account-multiple-plus-outline',
+      }),
     [dialog]
   );
+
+  /**
+   * "Added to the group", held until that group's screen is up. On Android
+   * every Modal is a window of its own and the one opened last sits on top:
+   * raised before the group screen opened, this sat behind it and only showed
+   * once the person had left the group (27 Dec walk). Opening another group
+   * first drops it.
+   */
+  const memberInviteNews = useRef<{ groupId: number; message: string } | null>(null);
+
+  /** `opensGroupId`: the group whose screen opens next, when one does. */
+  const reportMemberInvites = useCallback(
+    (invites: SplitGroupMemberInvite[], opensGroupId: number | null = null) => {
+      const message = describeMemberInvites(invites);
+      if (!message) return;
+      if (opensGroupId === null) showMemberInviteNews(message);
+      else memberInviteNews.current = { groupId: opensGroupId, message };
+    },
+    [showMemberInviteNews]
+  );
+
+  const shownGroupId = selectedGroupSummary?.group.id ?? null;
+  useEffect(() => {
+    const news = memberInviteNews.current;
+    if (!news || shownGroupId === null) return;
+    memberInviteNews.current = null;
+    if (news.groupId === shownGroupId) showMemberInviteNews(news.message);
+  }, [shownGroupId, showMemberInviteNews]);
 
   const resolveFriendName = useCallback(
     (friendId: number) => friendById.get(friendId)?.name ?? 'Friend',
@@ -1397,7 +1421,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       const savedGroup = editingGroupId
         ? await updateSplitGroup(token, editingGroupId, payload)
         : await createSplitGroup(token, payload);
-      reportMemberInvites(savedGroup.member_invites ?? []);
+      // A new group's screen opens below, once the list is read again.
+      reportMemberInvites(savedGroup.member_invites ?? [], isEditingGroup ? null : savedGroup.id);
       haptics.saved();
       closeModal();
       setActiveSection('balances');
@@ -2216,8 +2241,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           ...createdFriends.map((friend) => friend.id),
         ]),
       });
-      reportMemberInvites(savedGroup.member_invites ?? []);
       const groupId = memberPickerSummary.group.id;
+      reportMemberInvites(savedGroup.member_invites ?? [], groupId);
       closeMemberPicker(false);
       setSelectedGroupDetailId(groupId);
       await loadSplitData();
