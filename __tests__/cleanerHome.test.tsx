@@ -147,25 +147,39 @@ describe('Needs you: what waits, in order', () => {
     getStarted: { done: 2, total: 4 },
   };
 
-  it('puts money already written first and set-up last', () => {
+  it('puts the update first, then money already written, and set-up last', () => {
     expect(buildNeedsYouItems(everything).map((item) => item.kind)).toEqual([
+      'update',
       'autopay',
       'autopay',
       'sms',
       'first_week',
       'guest',
-      'update',
       'account',
       'push',
       'get_started',
     ]);
   });
 
+  it('keeps a ready or downloaded update ahead of a friend’s EMI, and a downloading one last', () => {
+    const emiDue = [{ dueId: 1, label: 'EMI 2 of 6', owner: 'Nishant', amount: '₹5,000', detail: 'Due today' }];
+    const kinds = (phase: 'ready' | 'downloading' | 'downloaded') =>
+      buildNeedsYouItems({ ...everything, emiDue, update: { title: 'Finnri 1.9', phase } }).map(
+        (item) => item.kind
+      );
+    expect(kinds('ready').slice(0, 3)).toEqual(['update', 'emi_due', 'autopay']);
+    expect(kinds('downloaded')[0]).toBe('update');
+    // Nothing to tap yet, so it lets the others by.
+    expect(kinds('downloading')[0]).toBe('emi_due');
+    expect(kinds('downloading').at(-1)).toBe('update');
+    expect(kinds('downloading').filter((kind) => kind === 'update')).toHaveLength(1);
+  });
+
   it('names the top item with its one action and counts the rest', () => {
-    const line = needsYouLine(buildNeedsYouItems(everything));
+    const line = needsYouLine(buildNeedsYouItems({ ...everything, update: null }));
     expect(line?.top).toMatchObject({ title: 'Netflix ₹649', action: 'Confirm', key: 'autopay:16' });
-    expect(line?.detail).toBe('Added by autopay · 8 more need you');
-    expect(line?.spoken).toBe('Netflix ₹649. Added by autopay. 8 more need you');
+    expect(line?.detail).toBe('Added by autopay · 7 more need you');
+    expect(line?.spoken).toBe('Netflix ₹649. Added by autopay. 7 more need you');
   });
 
   it('says "1 more needs you", and nothing when it is alone', () => {
@@ -279,7 +293,13 @@ describe('Needs you: review fixes (23 Dec)', () => {
     expect(needsYouLine(shown)?.spoken).toBe('Netflix ₹649. Added by autopay');
   });
 
-  it('offers "Later" on the account set-up item only, and only with a handler', async () => {
+  it('offers "Later" on an update that is ready, not once it is downloading or downloaded', () => {
+    const later = (phase: 'ready' | 'downloading' | 'downloaded') =>
+      buildNeedsYouItems({ update: { title: 'Finnri 1.9', phase } })[0].later ?? null;
+    expect([later('ready'), later('downloading'), later('downloaded')]).toEqual(['Later', null, null]);
+  });
+
+  it('offers "Later" on account set-up but not on notifications, and only with a handler', async () => {
     const items = buildNeedsYouItems({ accountTitle: 'Finish HDFC', pushOff: true });
     expect(items.map((item) => item.later ?? null)).toEqual(['Later', null]);
     const onLater = jest.fn();

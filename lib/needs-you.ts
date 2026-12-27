@@ -69,14 +69,38 @@ export type NeedsYouInput = {
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
+const updateItem = ({ phase, title }: NonNullable<NeedsYouInput['update']>): NeedsYouItem => ({
+  key: 'update',
+  kind: 'update',
+  icon: 'download-outline',
+  title,
+  detail:
+    phase === 'downloaded'
+      ? 'Restart to finish'
+      : phase === 'downloading'
+        ? 'Downloading in the background'
+        : 'New features and fixes',
+  action: phase === 'downloaded' ? 'Restart' : phase === 'downloading' ? '' : 'Update',
+  // First in line, so it must be possible to put away. Once downloaded there
+  // is nothing left to put off but a restart, as on its card.
+  ...(phase === 'ready' ? { later: 'Later' } : null),
+});
+
 /**
- * Everything waiting, most pressing first: money owed to a friend today or
- * already late (it has a date), money already written (autopay),
- * then drafts waiting to be kept, the first week (it is dated), the guest's
- * data, and set-up last.
+ * Everything waiting, most pressing first: a newer Finnri, then money owed to
+ * a friend today or already late (it has a date), money already written
+ * (autopay), then drafts waiting to be kept, the first week (it is dated), the
+ * guest's data, and set-up last.
+ *
+ * The update leads because the rest can wait for weeks: behind autopay, a
+ * person who never confirms a charge never saw it (27 Dec 2026). While it
+ * downloads there is nothing to tap, so it goes last and lets the others by.
  */
 export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
   const items: NeedsYouItem[] = [];
+  const update = input.update ? updateItem(input.update) : null;
+  const updateWaits = input.update?.phase === 'downloading';
+  if (update && !updateWaits) items.push(update);
   (input.emiDue ?? []).forEach((due) =>
     items.push({
       key: `emi_due:${due.dueId}`,
@@ -144,22 +168,6 @@ export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
       action: 'Sign in',
     });
   }
-  if (input.update) {
-    const { phase, title } = input.update;
-    items.push({
-      key: 'update',
-      kind: 'update',
-      icon: 'download-outline',
-      title,
-      detail:
-        phase === 'downloaded'
-          ? 'Restart to finish'
-          : phase === 'downloading'
-            ? 'Downloading in the background'
-            : 'New features and fixes',
-      action: phase === 'downloaded' ? 'Restart' : phase === 'downloading' ? '' : 'Update',
-    });
-  }
   if (input.accountTitle) {
     items.push({
       key: 'account',
@@ -191,6 +199,7 @@ export const buildNeedsYouItems = (input: NeedsYouInput): NeedsYouItem[] => {
       action: 'Next step',
     });
   }
+  if (update && updateWaits) items.push(update);
   return items;
 };
 
