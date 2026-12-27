@@ -658,6 +658,10 @@ export default function TransactionDetailsScreen() {
       account: accounts.find((account) => account.id === formData.accountId) ?? null,
       idempotencyKey: repeatIdempotencyKey.current,
       progress: repeatSaveProgress.current,
+      // The question every other new entry gets. A repeat of something from
+      // today, or a second repeat of the same spend, is a likely duplicate
+      // like any other; "Go back" leaves the sheet open.
+      confirmDuplicate: (match) => dialog.confirm(describeLikelyDuplicate(match)),
     });
     repeatIdempotencyKey.current = null;
     repeatSaveProgress.current = {};
