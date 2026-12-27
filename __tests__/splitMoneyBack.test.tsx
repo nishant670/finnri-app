@@ -20,8 +20,9 @@ import type { SplitBalance, SplitFriend } from '@/lib/splits';
 /** B5, splits as "get your money back": ../docs/splits-money-back/PLAN_2026-12-09.md. */
 
 const mockConfirm = jest.fn();
+const mockChoose = jest.fn();
 jest.mock('@/components/ui/AppDialogProvider', () => ({
-  useAppDialog: () => ({ confirm: mockConfirm, alert: jest.fn() }),
+  useAppDialog: () => ({ confirm: mockConfirm, choose: mockChoose, alert: jest.fn() }),
 }));
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -119,6 +120,7 @@ describe('Remind with a link (S1, S2)', () => {
   beforeEach(async () => {
     share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as never);
     mockConfirm.mockReset();
+    mockChoose.mockReset();
     mockPush.mockReset();
     await AsyncStorage.clear();
     global.fetch = jest.fn().mockResolvedValue({
@@ -136,7 +138,7 @@ describe('Remind with a link (S1, S2)', () => {
     });
     const { result } = await renderHook(() => useRemindFriend());
     await act(() => result.current(friend, 1500));
-    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(mockChoose).not.toHaveBeenCalled();
     expect(share).toHaveBeenCalledWith({
       message: expect.stringContaining('https://finnri.app/settle/tok123'),
     });
@@ -144,23 +146,55 @@ describe('Remind with a link (S1, S2)', () => {
 
   it('asks once for a UPI ID, and Add opens the profile instead of sending', async () => {
     useAuthStore.setState({ token: 't', user: { uuid: 'u', is_guest: true, username: 'N' } });
-    mockConfirm.mockResolvedValue(true);
+    mockChoose.mockResolvedValue('primary');
     const { result } = await renderHook(() => useRemindFriend());
     await act(() => result.current(friend, 1500));
-    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    expect(mockChoose).toHaveBeenCalledTimes(1);
+    expect(mockChoose.mock.calls[0][0]).toMatchObject({
+      title: 'Add your UPI ID?',
+      primaryLabel: 'Add UPI ID',
+      secondaryLabel: 'Send without it',
+    });
     expect(mockPush).toHaveBeenCalledWith('/edit-profile');
     expect(share).not.toHaveBeenCalled();
 
     // Asked once: the next reminder just goes, with the link.
     await act(() => result.current(friend, 1500));
-    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    expect(mockChoose).toHaveBeenCalledTimes(1);
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Send without it" sends the reminder', async () => {
+    useAuthStore.setState({ token: 't', user: { uuid: 'u', is_guest: true, username: 'N' } });
+    mockChoose.mockResolvedValue('secondary');
+    const { result } = await renderHook(() => useRemindFriend());
+    await act(() => result.current(friend, 1500));
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('Back or a tap outside only closes the question: nothing is sent', async () => {
+    // It was a yes/no question, so Android's Back counted as "Send without
+    // it" and opened the share sheet (27 Dec 2026 walk).
+    useAuthStore.setState({ token: 't', user: { uuid: 'u', is_guest: true, username: 'N' } });
+    mockChoose.mockResolvedValue(null);
+    const { result } = await renderHook(() => useRemindFriend());
+    await act(() => result.current(friend, 1500));
+    expect(mockChoose).toHaveBeenCalledTimes(1);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(share).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+
+    // Still asked once per phone: the next Remind sends, without asking again.
+    await act(() => result.current(friend, 1500));
+    expect(mockChoose).toHaveBeenCalledTimes(1);
     expect(share).toHaveBeenCalledTimes(1);
   });
 
   it('lets a sheet close itself before Add opens the profile', async () => {
     // FriendDetailModal is a modal: a screen pushed while it is up opens underneath.
     useAuthStore.setState({ token: 't', user: { uuid: 'u', is_guest: true, username: 'N' } });
-    mockConfirm.mockResolvedValue(true);
+    mockChoose.mockResolvedValue('primary');
     const order: string[] = [];
     mockPush.mockImplementation(() => order.push('push'));
     const beforeNavigate = jest.fn(() => order.push('close'));
