@@ -404,6 +404,7 @@ export default function RootLayout() {
         <Stack.Screen name="statements/[id]" />
         <Stack.Screen name="emi-plans/[id]" />
         <Stack.Screen name="split/emi-requests/[id]" />
+        <Stack.Screen name="split/emi-adjustments/[id]" />
         <Stack.Screen name="auth" options={{ gestureEnabled: false, animation: 'fade' }} />
         <Stack.Screen name="transactions/index" />
         <Stack.Screen name="events/index" />

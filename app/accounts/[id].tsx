@@ -17,7 +17,7 @@ import { AccountSketch } from '@/components/accounts/AccountSketch';
 import { SketchCard } from '@/components/cards/SketchCard';
 import { CreditUsageBar } from '@/components/accounts/CreditUsageBar';
 import { AnnualFeeCard } from '@/components/accounts/AnnualFeeCard';
-import { EMIPlanFormSheet } from '@/components/statements/EMIPlanFormSheet';
+import { EMIPlanFormSheet, type EMIPlanLetterChoice } from '@/components/statements/EMIPlanFormSheet';
 import { EMIPlansSection } from '@/components/statements/EMIPlansSection';
 import { PaymentFormSheet } from '@/components/statements/PaymentFormSheet';
 import { StatementDayDriftDialog } from '@/components/statements/StatementDayDriftDialog';
@@ -85,6 +85,12 @@ import { refreshAfterMoneyWriteConflict } from '@/lib/idempotency-key';
 import { fetchBillingStatus } from '@/lib/billing';
 import { isStatementDaySuggestion } from '@/lib/statement-day-drift';
 import { intakeFromRead, putStatementIntake } from '@/lib/statement-intake';
+import {
+  addEMIPlanLetter,
+  letterIsComplete,
+  uploadEMILetter,
+  type EMILetterRead,
+} from '@/lib/emi-letter';
 import { firstName, saveEMIPlanPayer, type EMIPlanPayerInput } from '@/lib/emi-payer';
 import { billedInstallmentCount, includeBilledQuestion } from '@/lib/emi-payer-form';
 import { EMIPlan, EMIPlanPayload, createCardEMIPlan, fetchCardEMIPlans } from '@/lib/emi-plans';
@@ -94,6 +100,7 @@ import {
   StatementDaySuggestion,
   StatementPaymentPayload,
   StatementRead,
+  type StatementUploadSource,
   fetchStatement,
   readStatementFile,
   recordStatementPayment,
@@ -255,7 +262,7 @@ export default function AccountDetailsScreen() {
    * server is the real gate, and a wrong lock is worse than a late message.
    */
   const [hasPaidPlan, setHasPaidPlan] = useState<boolean | null>(null);
-  const [readPrices, setReadPrices] = useState<{ pdf?: number; screenshots?: number }>();
+  const [readPrices, setReadPrices] = useState<{ pdf?: number; screenshots?: number; emiLetter?: number }>();
   useEffect(() => {
     if (!token) return;
     let active = true;
@@ -268,6 +275,7 @@ export default function AccountDetailsScreen() {
           setReadPrices({
             pdf: status.credits.capture_credits?.statement_pdf,
             screenshots: status.credits.capture_credits?.statement_screenshots,
+            emiLetter: status.credits.capture_credits?.emi_letter,
           });
         }
       })
@@ -591,14 +599,20 @@ export default function AccountDetailsScreen() {
   const handleCreateEMIPlan = async (
     payload: EMIPlanPayload,
     payer?: EMIPlanPayerInput,
-    payerName?: string
+    payerName?: string,
+    letter?: EMIPlanLetterChoice
   ) => {
     if (!token || !account) return;
     setIsSubmittingStatement(true);
     setStatementError(null);
     let created: EMIPlan;
     try {
-      created = await createCardEMIPlan(token, account.id, payload);
+      // The letter first: an EMI is never saved without the record it came from.
+      const files = letter ? await uploadEMILetter(token, letter.source) : null;
+      created = await createCardEMIPlan(token, letter?.accountId ?? account.id, {
+        ...payload,
+        ...(files ? { letter_files: files } : null),
+      });
     } catch (createError) {
       setStatementError(getFriendlyErrorMessage(createError, 'Unable to create this EMI plan.'));
       setIsSubmittingStatement(false);
@@ -638,7 +652,30 @@ export default function AccountDetailsScreen() {
     }
     // The plan's screen is where the friend's request, invite link and months
     // live, so a plan made for a friend opens there.
-    if (payer) router.push({ pathname: '/emi-plans/[id]', params: { id: String(created.id) } });
+    // One made from a letter opens there too, to show what was made of it.
+    if (payer || letter) router.push({ pathname: '/emi-plans/[id]', params: { id: String(created.id) } });
+  };
+
+  /** The letter was for an EMI already here: it goes on that one. */
+  const handleAddLetterToPlan = async (
+    planId: number,
+    source: StatementUploadSource,
+    read: EMILetterRead
+  ) => {
+    if (!token) return;
+    setIsSubmittingStatement(true);
+    setStatementError(null);
+    try {
+      const files = await uploadEMILetter(token, source);
+      await addEMIPlanLetter(token, planId, files, letterIsComplete(read) ? read : undefined);
+      setIsEmiSheetVisible(false);
+      void loadDetails();
+      router.push({ pathname: '/emi-plans/[id]', params: { id: String(planId) } });
+    } catch (letterError) {
+      setStatementError(getFriendlyErrorMessage(letterError, 'Unable to save that letter right now.'));
+    } finally {
+      setIsSubmittingStatement(false);
+    }
   };
 
   const openStatementHistory = () => {
@@ -1118,7 +1155,7 @@ export default function AccountDetailsScreen() {
             testID="account-add-emi"
             icon="calendar-month-outline"
             title="Add an EMI"
-            subtitle="Split a big purchase into instalments"
+            subtitle="Upload the bank’s letter, or fill it in"
             divider
             onPress={openAddEMI}
           />
@@ -1313,6 +1350,10 @@ export default function AccountDetailsScreen() {
             <EMIPlanFormSheet
               visible={isEmiSheetVisible}
               cardName={account.name}
+              card={account}
+              accounts={accounts}
+              letterCredits={readPrices?.emiLetter}
+              onAddToPlan={(planId, source, read) => void handleAddLetterToPlan(planId, source, read)}
               submitting={isSubmittingStatement}
               error={statementError}
               onClose={() => setIsEmiSheetVisible(false)}

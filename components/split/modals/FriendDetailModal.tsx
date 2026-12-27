@@ -4,6 +4,7 @@ import { cssInterop } from 'nativewind';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
+import { FriendEMIAdjustCard } from '@/components/emi/EMIAdjustCard';
 import { FriendRemindersRow } from '@/components/split/FriendRemindersRow';
 import { FriendSettlementsModal } from '@/components/split/modals/FriendSettlementsModal';
 import { SplitExpenseRow } from '@/components/split/rows/SplitExpenseRow';
@@ -221,6 +222,12 @@ export function FriendDetailModal({
               />
             ) : null}
           </ScrollView>
+
+          {/* Two EMIs, one on each other's card: only the difference need be paid. */}
+          <FriendEMIAdjustCard
+            friendId={liveSummary ? friend.id : null}
+            onChanged={onSettlementsChanged}
+          />
 
           <FriendRemindersRow friendId={friend.id} friendName={friend.name} netBalance={netBalance} />
 

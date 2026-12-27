@@ -29,6 +29,7 @@ export function EMIPlanActionsSheet({
   onForeclose,
   onDelete,
   onEditPayer,
+  onLetter,
 }: {
   plan: EMIPlan;
   visible: boolean;
@@ -37,6 +38,8 @@ export function EMIPlanActionsSheet({
   onDelete: () => void;
   /** Friend's EMI: add the friend paying this back, or change their terms. */
   onEditPayer?: () => void;
+  /** Keep the bank's letter with this plan, or replace the one there. */
+  onLetter?: () => void;
 }) {
   const theme = useThemeTokens();
   const { colors } = theme;
@@ -95,13 +98,22 @@ export function EMIPlanActionsSheet({
             onPress={run(onEditPayer)}
           />
         ) : null}
+        {onLetter ? (
+          <SettingsRow
+            icon="file-document-outline"
+            title={plan.letter_files?.length ? 'Replace the bank’s letter' : 'Add the bank’s letter'}
+            subtitle="Keep it as a record, or match the months to it"
+            divider={showPayerRow}
+            onPress={run(onLetter)}
+          />
+        ) : null}
         {active ? (
           <SettingsRow
             icon="calendar-remove-outline"
             title="Foreclose plan"
             subtitle="Cancels the instalments still to come and frees the limit"
             accessibilityLabel={`Foreclose ${plan.title}`}
-            divider={showPayerRow}
+            divider={showPayerRow || Boolean(onLetter)}
             onPress={run(onForeclose)}
           />
         ) : null}
@@ -111,7 +123,7 @@ export function EMIPlanActionsSheet({
           title="Delete"
           subtitle="Removes the plan and the instalments it created"
           accessibilityLabel={`Delete ${plan.title}`}
-          divider={active || showPayerRow}
+          divider={active || showPayerRow || Boolean(onLetter)}
           onPress={run(onDelete)}
         />
       </View>

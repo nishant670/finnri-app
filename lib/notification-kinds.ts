@@ -91,6 +91,12 @@ const KINDS: Record<string, NotificationKind> = {
   'split.emi.overdue': { icon: 'calendar-alert', ...HUES.late, action: 'Open the EMI' },
   'split.emi.nudge_suggested': { icon: 'whatsapp', ...HUES.split, action: 'Nudge on WhatsApp' },
   'split.emi.stopped': { icon: 'bell-off-outline', ...HUES.neutral, action: 'Open' },
+  'split.emi.offset_request': { icon: 'swap-horizontal', ...HUES.split, action: 'Answer' },
+  'split.emi.offset_accepted': { icon: 'check', ...HUES.done, action: 'Open' },
+  'split.emi.offset_declined': { icon: 'close-circle-outline', ...HUES.neutral, action: 'Open' },
+  'split.emi.offset_applied': { icon: 'swap-horizontal', ...HUES.done, action: 'Open the EMI' },
+  'split.emi.offset_undone': { icon: 'undo-variant', ...HUES.split, action: 'Open the EMI' },
+  'split.emi.offset_ended': { icon: 'swap-horizontal', ...HUES.neutral, action: 'Open' },
   'split.emi.changed': { icon: 'calendar-edit', ...HUES.split, action: 'See what changed' },
   'billing.pass.gifted': { icon: 'gift-outline', ...HUES.done, action: 'See your pass' },
   'billing.credits.gifted': { icon: 'gift-outline', ...HUES.done, action: 'See your credits' },
@@ -131,9 +137,10 @@ const RECURRING: Href = { pathname: '/(tabs)/money', params: { segment: 'subscri
 /**
  * Friend's EMI links. The friend's side is `/split/emi-requests/:id`, the
  * owner's `/emi-plans/:id`; a reminder about one month adds `/dues/:dueId`,
- * which opens the same screen with that month picked out.
+ * which opens the same screen with that month picked out. Adjusting two EMIs
+ * against each other has its own screen, `/split/emi-adjustments/:id`.
  */
-export type EMIActionTarget = { side: 'payer' | 'owner'; id: string; dueId?: string };
+export type EMIActionTarget = { side: 'payer' | 'owner' | 'adjustment'; id: string; dueId?: string };
 
 export const emiActionTarget = (actionURL?: string | null): EMIActionTarget | null => {
   const path = (actionURL ?? '').trim().replace(/^(?:finnri|ezmoney):\/\//, '/').replace(/[?#].*$/, '');
@@ -141,11 +148,16 @@ export const emiActionTarget = (actionURL?: string | null): EMIActionTarget | nu
   if (payer) return { side: 'payer', id: payer[1], ...(payer[2] ? { dueId: payer[2] } : {}) };
   const owner = path.match(/^\/emi-plans\/(\d+)(?:\/dues\/(\d+))?\/?$/);
   if (owner) return { side: 'owner', id: owner[1], ...(owner[2] ? { dueId: owner[2] } : {}) };
+  const adjustment = path.match(/^\/split\/emi-adjustments\/(\d+)\/?$/);
+  if (adjustment) return { side: 'adjustment', id: adjustment[1] };
   return null;
 };
 
 /** The screen an EMI link opens, with the month it is about as `due`. */
 export const emiDestination = (target: EMIActionTarget): Href => {
+  if (target.side === 'adjustment') {
+    return { pathname: '/split/emi-adjustments/[id]', params: { id: target.id } };
+  }
   const params = { id: target.id, ...(target.dueId ? { due: target.dueId } : {}) };
   return target.side === 'payer'
     ? { pathname: '/split/emi-requests/[id]', params }

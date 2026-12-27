@@ -32,7 +32,8 @@ export const emptyPayerDraft = (): EMIPayerDraft => ({
 export const payerDraftFrom = (payer: EMIPlanPayer): EMIPayerDraft => ({
   friendId: payer.friend_id,
   friendName: payer.friend_name,
-  monthlyAmount: toKeypadValue(payer.monthly_amount),
+  // Following the card is what blank means.
+  monthlyAmount: payer.follow_card ? '' : toKeypadValue(payer.monthly_amount),
   firstMonthExtra: payer.first_month_extra > 0 ? toKeypadValue(payer.first_month_extra) : '',
   payByDay: payer.pay_by_day ? String(payer.pay_by_day) : '',
   includeBilled: false,
@@ -62,10 +63,13 @@ export const payerDraftProblem = (draft: EMIPayerDraft): string | null => {
  * card's own figure. `cardMonthlyAmount` is what the card bills, when known:
  * an amount equal to it is left out rather than sent, so a figure shown
  * rounded in the form never overrides the exact one the server holds.
+ *
+ * `monthsVary`: the card bills a different amount each month (GST, a fee), so
+ * blank has to say "whatever each month bills" rather than one figure.
  */
 export const payerInputFromDraft = (
   draft: EMIPayerDraft,
-  options: { cardMonthlyAmount?: number; canIncludeBilled?: boolean } = {}
+  options: { cardMonthlyAmount?: number; canIncludeBilled?: boolean; monthsVary?: boolean } = {}
 ): EMIPlanPayerInput | null => {
   if (!draft.friendId || payerDraftProblem(draft)) return null;
   const input: EMIPlanPayerInput = { friend_id: draft.friendId };
@@ -73,7 +77,12 @@ export const payerInputFromDraft = (
   const monthly = parseAmountInput(draft.monthlyAmount);
   const followsCard =
     options.cardMonthlyAmount != null && Math.abs(monthly - options.cardMonthlyAmount) < 0.005;
-  if (monthly > 0 && !followsCard) input.monthly_amount = monthly;
+  if (options.monthsVary) {
+    input.follow_card = !(monthly > 0);
+    if (monthly > 0) input.monthly_amount = monthly;
+  } else if (monthly > 0 && !followsCard) {
+    input.monthly_amount = monthly;
+  }
 
   const extra = parseAmountInput(draft.firstMonthExtra);
   if (extra > 0) input.first_month_extra = extra;

@@ -1,5 +1,6 @@
 import { API_BASE_URL } from './transactions';
 import { ApiFieldErrors, readApiError } from './api-error';
+import type { EMILetterTerms } from './emi-letter';
 import type { EMIPlanPayer } from './emi-payer';
 
 /**
@@ -37,6 +38,8 @@ export type EMIInstallment = {
     /** The only part that releases limit. */
     principal_part: number;
     interest_part: number;
+    /** GST on the interest, and any fee: on the bill, but neither repaid nor interest. */
+    charges_part?: number;
     status: EMIInstallmentStatus;
     statement_id?: number | null;
     entry_id?: number | null;
@@ -75,6 +78,8 @@ export type EMIPlan = {
     status: EMIPlanStatus;
     source_entry_id?: number | null;
     notes?: string;
+    /** The bank's own letter, page by page. */
+    letter_files?: string[];
     installments?: EMIInstallment[];
     progress: EMIPlanProgress;
     /**
@@ -98,7 +103,7 @@ export type EMIPlanPayload = {
     /** An already-logged purchase to convert. That entry is removed. */
     source_entry_id?: number | null;
     notes?: string;
-};
+} & EMILetterTerms;
 
 export class EMIPlanApiError extends Error {
     status: number;

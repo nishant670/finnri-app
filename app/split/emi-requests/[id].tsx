@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { FriendEMIAdjustCard } from '@/components/emi/EMIAdjustCard';
 import { EMIActionButton, EMIDueRow } from '@/components/emi/EMIDueRow';
 import { EMIPaymentSheet } from '@/components/emi/EMIPaymentSheet';
 import { ScreenHeader } from '@/components/navigation/ScreenHeader';
@@ -18,6 +19,7 @@ import { StateView } from '@/components/ui/StateView';
 import { Fonts } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
+import { useUndoEMIMonth } from '@/hooks/use-undo-emi-month';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import {
@@ -101,6 +103,8 @@ export default function EMIRequestScreen() {
       void load();
     }, [load])
   );
+
+  const adjusted = useUndoEMIMonth(request?.owner_name, load);
 
   const hasHighlightedDue = Boolean(
     highlightDueId && request?.dues.some((each) => each.id === highlightDueId)
@@ -292,7 +296,7 @@ export default function EMIRequestScreen() {
           <TText className="text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
             {rest
               ? `for ${rest.label}, by ${emiDayLabel(rest.pay_by)}`
-              : `a month for ${request.tenure_months} months${firstDue ? `, from ${emiDayLabel(firstDue.pay_by)}` : ''}`}
+              : `${request.amount_varies ? 'about this ' : ''}a month for ${request.tenure_months} months${firstDue ? `, from ${emiDayLabel(firstDue.pay_by)}` : ''}`}
           </TText>
 
           <View className="mt-5 flex-row flex-wrap gap-x-6 gap-y-3">
@@ -325,6 +329,14 @@ export default function EMIRequestScreen() {
           </TText>
         ) : null}
 
+        {accepted ? (
+          <FriendEMIAdjustCard
+            friendId={request.owner_friend_id}
+            reloadKey={request}
+            onChanged={() => void load()}
+          />
+        ) : null}
+
         {request.dues.length > 0 ? (
           <>
             <TText className="mt-8 text-lg" style={{ fontFamily: Fonts.title, color: theme.text }}>
@@ -342,6 +354,7 @@ export default function EMIRequestScreen() {
                       line={row.line}
                       tone={row.tone}
                       detail={row.detail}
+                      {...adjusted.rowProps(each)}
                       highlighted={highlightDueId === each.id}>
                       {row.canRespond ? (
                         <>

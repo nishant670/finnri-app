@@ -249,6 +249,7 @@ export const activityYourSide = (
     if (net < 0) return { amount: net, label: `you owe ${formatMoney(-net)}`, tone: 'negative' };
     return null;
   }
+  if (item.emi_offset_id) return null; // no money moved
   if (item.type === 'settlement' && item.amount) {
     return item.direction === 'friend_paid_user'
       ? { amount: item.amount, label: `you got ${formatMoney(item.amount)}`, tone: 'positive' }

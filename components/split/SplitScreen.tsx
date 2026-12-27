@@ -220,6 +220,7 @@ import {
   emiGroupIds,
   emiSettleUpPrompt,
   emiSignedOwed,
+  emiToSettle,
   emisOwedWithFriend,
   fetchEMIPlansWithPayer,
   fetchEMIRequests,
@@ -2481,7 +2482,7 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       const rest = Math.round((net - emiSignedOwed(owedEMIs)) * 100) / 100;
       const openTheEMI = await dialog.confirm(emiSettleUpPrompt(owedEMIs, friend.name, rest));
       if (openTheEMI) {
-        openEMI(owedEMIs[0]);
+        openEMI(emiToSettle(owedEMIs));
         return;
       }
       if (Math.abs(rest) < 0.005) return;

@@ -72,6 +72,16 @@ export type EMIPayerDue = {
   reminders_sent?: number;
   nudge_suggested_at?: string | null;
   nudged_at?: string | null;
+  /** What a friend's EMI the other way took off this month. No money moved. */
+  adjustments?: EMIDueAdjustment[];
+};
+
+export type EMIDueAdjustment = {
+  offset_id: number;
+  amount: number;
+  /** The other EMI: "Watch". */
+  title: string;
+  can_undo: boolean;
 };
 
 type EMIPayerTotals = {
@@ -95,6 +105,8 @@ export type EMIPlanPayer = EMIPayerTotals & {
   status: EMIPayerStatus;
   monthly_amount: number;
   first_month_extra: number;
+  /** They pay what the card bills each month, so months can differ. */
+  follow_card?: boolean;
   pay_by_day: number;
   requested_at?: string;
   responded_at?: string;
@@ -120,6 +132,8 @@ export type EMIRequest = EMIPayerTotals & {
   currency?: string;
   monthly_amount: number;
   first_month_extra: number;
+  /** Months differ by a little, so the monthly amount is "about". */
+  amount_varies?: boolean;
   pay_by_day: number;
   tenure_months: number;
   reminders_muted: boolean;
@@ -132,6 +146,8 @@ export type EMIPlanPayerInput = {
   friend_id: number;
   /** Omit to follow what the card bills. */
   monthly_amount?: number;
+  /** Each month is whatever the card bills, GST and all. */
+  follow_card?: boolean;
   first_month_extra?: number;
   /** Omit to follow the instalment's own day. */
   pay_by_day?: number;
@@ -205,6 +221,7 @@ const normalizeDue = (due: EMIPayerDue): EMIPayerDue => ({
   paid_amount: toAmount(due.paid_amount),
   pending_amount: toAmount(due.pending_amount),
   billed: Boolean(due.billed),
+  adjustments: (due.adjustments ?? []).map((each) => ({ ...each, amount: toAmount(each.amount) })),
   pending_settlement: due.pending_settlement
     ? { ...due.pending_settlement, amount: toAmount(due.pending_settlement.amount) }
     : null,
@@ -572,6 +589,14 @@ export const forecloseFriendChoices = (
   };
 };
 
+/** What an EMI the other way took off this month. */
+const adjustedOff = (due: EMIPayerDue) =>
+  (due.adjustments ?? []).reduce((sum, each) => sum + each.amount, 0);
+
+/** What was really paid on a month, leaving out what was adjusted. */
+const paidInMoney = (due: EMIPayerDue) =>
+  Math.max(0, Math.round((due.paid_amount - adjustedOff(due)) * 100) / 100);
+
 export type EMIDueTone = 'muted' | 'positive' | 'warning' | 'negative';
 
 const overdueLine = (due: EMIPayerDue) => {
@@ -584,6 +609,8 @@ const overdueLine = (due: EMIPayerDue) => {
 export const emiDueStateLine = (due: EMIPayerDue): { text: string; tone: EMIDueTone } => {
   switch (due.state) {
     case 'paid':
+      // Covered by the EMI the other way: nobody paid anything.
+      if (paidInMoney(due) <= 0 && adjustedOff(due) > 0) return { text: 'Adjusted, nothing to pay', tone: 'positive' };
       return { text: due.paid_on ? `Paid ${emiDayLabel(due.paid_on)}` : 'Paid', tone: 'positive' };
     case 'overdue':
       return { text: overdueLine(due), tone: 'negative' };
@@ -699,8 +726,8 @@ export const ownerDueRow = (
     }
     if (due.nudged_at) details.push(`You nudged on ${emiDayLabel(due.nudged_at)}`);
   }
-  if (due.state !== 'paid' && due.paid_amount > 0) {
-    details.push(`${formatMoney(due.paid_amount)} paid so far`);
+  if (due.state !== 'paid' && paidInMoney(due) > 0) {
+    details.push(`${formatMoney(paidInMoney(due))} paid so far`);
   }
 
   const unseen = Boolean(due.last_reminder && !due.last_reminder.seen);
@@ -754,7 +781,7 @@ export const payerDueRow = (
     line,
     tone: state.tone,
     detail:
-      due.state !== 'paid' && due.paid_amount > 0 ? `${formatMoney(due.paid_amount)} paid so far` : null,
+      due.state !== 'paid' && paidInMoney(due) > 0 ? `${formatMoney(paidInMoney(due))} paid so far` : null,
     canRespond: Boolean(pending?.viewer_can_respond),
     canPay: canPayOnEMI(request) && payable?.id === due.id,
   };
@@ -769,11 +796,14 @@ export const emiTermsLine = (terms: {
   monthly_amount: number;
   pay_by_day: number;
   first_month_extra?: number;
+  follow_card?: boolean;
+  amount_varies?: boolean;
   dues?: EMIPayerDue[];
 }) => {
   const rest = restDue(terms.dues ?? []);
   if (rest) return `${formatMoney(rest.amount)} for ${rest.label} · by ${emiDayLabel(rest.pay_by)}`;
-  const parts = [`${formatMoney(terms.monthly_amount)} a month`];
+  const about = terms.follow_card || terms.amount_varies ? 'about ' : '';
+  const parts = [`${about}${formatMoney(terms.monthly_amount)} a month`];
   if (terms.pay_by_day >= 1 && terms.pay_by_day <= 31) parts.push(`by the ${ordinalDay(terms.pay_by_day)}`);
   if ((terms.first_month_extra ?? 0) > 0) {
     parts.push(`${formatMoney(terms.first_month_extra)} extra on the first month`);
@@ -852,7 +882,7 @@ export const buildEMIStrip = (requests: EMIRequest[], plans: EMIPlanWithPayer[])
         line: `${
           rest
             ? `${rest.label} · ${formatMoney(rest.amount)}`
-            : `${formatMoney(request.monthly_amount)} a month for ${request.tenure_months} months`
+            : `${request.amount_varies ? 'about ' : ''}${formatMoney(request.monthly_amount)} a month for ${request.tenure_months} months`
         } · Accept if this is right`,
         tone: 'warning' as EMIDueTone,
         needsYou: true,
@@ -951,6 +981,14 @@ export const emiSignedOwed = (items: EMIStripItem[]) =>
     items.reduce((sum, item) => sum + (item.side === 'owner' ? item.owedAmount : -item.owedAmount), 0) * 100
   ) / 100;
 
+/** The EMI a settle-up opens: the biggest one on the side that owes more. */
+export const emiToSettle = (items: EMIStripItem[]): EMIStripItem => {
+  const side = emiSignedOwed(items) >= 0 ? 'owner' : 'payer';
+  return [...items].sort(
+    (a, b) => Number(b.side === side) - Number(a.side === side) || b.owedAmount - a.owedAmount
+  )[0];
+};
+
 /**
  * The dialog that sends a settle-up to the EMI it belongs to. `otherBalance`
  * is what the two owe each other outside the EMIs; with none, there is
@@ -958,8 +996,25 @@ export const emiSignedOwed = (items: EMIStripItem[]) =>
  */
 export const emiSettleUpPrompt = (items: EMIStripItem[], friendName: string, otherBalance: number) => {
   const name = firstName(friendName);
+  const cancelLabel = Math.abs(otherBalance) >= 0.005 ? 'Settle the rest' : 'Not now';
+  const signed = emiSignedOwed(items);
+  const theirs = emiSignedOwed(items.filter((item) => item.side === 'owner'));
+  const yours = -emiSignedOwed(items.filter((item) => item.side === 'payer'));
+  if (theirs > 0 && yours > 0) {
+    // EMIs both ways, not adjusted: what matters to them is the difference.
+    const difference =
+      signed === 0
+        ? 'The two cancel out.'
+        : `The difference is ${formatMoney(Math.abs(signed))}, for ${signed > 0 ? name : 'you'} to pay.`;
+    return {
+      title: 'This money is for your EMIs',
+      message: `${name} owes you ${formatMoney(theirs)} and you owe ${name} ${formatMoney(yours)}. ${difference} Payments are recorded on each EMI, and you can ask ${name} to adjust them every month there.`,
+      confirmLabel: 'Open the EMI',
+      cancelLabel,
+    };
+  }
   const first = items[0];
-  const owed = formatMoney(Math.abs(emiSignedOwed(items)) || first.owedAmount);
+  const owed = formatMoney(Math.abs(signed) || first.owedAmount);
   const what = items.length === 1 ? `the EMI “${first.title}”` : `${items.length} EMIs`;
   const whose =
     first.side === 'owner'
@@ -969,6 +1024,6 @@ export const emiSettleUpPrompt = (items: EMIStripItem[], friendName: string, oth
     title: 'This money is for an EMI',
     message: `${whose} Record it on the EMI so the month is marked paid.`,
     confirmLabel: 'Open the EMI',
-    cancelLabel: Math.abs(otherBalance) >= 0.005 ? 'Settle the rest' : 'Not now',
+    cancelLabel,
   };
 };
