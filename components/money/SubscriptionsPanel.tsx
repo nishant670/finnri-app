@@ -61,7 +61,7 @@ import {
   SubscriptionChangedError,
 } from '@/lib/subscriptions';
 
-import { apiDateToLocalDate, dateToApiDate, defaultReminderDays, expectedSchedule, looksLikeCardBill, defaultSubscriptionCategory, formatDueDateLabel, intervalOptions, nextMonthISO, parseAmount, reminderLabel, sanitizeAmount, statusOptions, toApiDateOnly, toParam, todayISO, buildRecurringPayload, buildSummaryLine, countDueSoon, projectMonthlyTotal, suggestLoanFigures, validateRecurringForm } from '@/lib/subscription-form';
+import { apiDateToLocalDate, dateToApiDate, defaultReminderDays, expectedSchedule, looksLikeCardBill, defaultSubscriptionCategory, formatDueDateLabel, intervalOptions, nextMonthISO, parseAmount, reminderLabel, sanitizeAmount, statusOptions, toApiDateOnly, toParam, todayISO, buildRecurringPayload, buildSummaryLine, countDueSoon, describeCancelRecurring, projectMonthlyTotal, suggestLoanFigures, validateRecurringForm } from '@/lib/subscription-form';
 import { Field } from '@/components/money/subscriptions/Field';
 import { Pill } from '@/components/money/subscriptions/Pill';
 import { SubscriptionAdvancedFields } from '@/components/money/subscriptions/SubscriptionAdvancedFields';
@@ -792,6 +792,11 @@ export function SubscriptionsPanel({
 
   const cancelNow = async (subscription: Subscription) => {
     if (!token) return;
+    // Asked first, as Delete is. Cancel sits one row above it in the sheet and
+    // used to act on the tap, with only the folded "Cancelled" row to show for
+    // it (27 Dec walk).
+    const confirmed = await dialog.confirm(describeCancelRecurring(subscription.name, kindOf(subscription)));
+    if (!confirmed) return;
     try {
       await updateSubscription(token, subscription.id, {
         name: subscription.name,

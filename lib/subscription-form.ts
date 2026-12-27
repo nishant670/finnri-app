@@ -1,6 +1,6 @@
 import { CATEGORIES } from '@/lib/categories';
 import { formatMoney } from '@/lib/money';
-import { kindOf, recurringKindMeta, solveLoan, type RecurringSummary } from '@/lib/recurring';
+import { isIncomeKind, kindOf, recurringKindMeta, solveLoan, type RecurringSummary } from '@/lib/recurring';
 import type {
   BillingInterval,
   LoanType,
@@ -64,6 +64,21 @@ export const statusOptions: { value: SubscriptionStatus; label: string }[] = [
   { value: 'paused', label: 'Paused' },
   { value: 'cancelled', label: 'Cancelled' },
 ];
+
+/**
+ * The question asked before a recurring item is cancelled. Not a destructive
+ * one: the item stays, folded under "Cancelled", and Edit can set it Active
+ * again, which is why the answer says so.
+ */
+export const describeCancelRecurring = (name: string, kind: RecurringKind) => ({
+  title: `Cancel ${name.trim() || 'this'}?`,
+  message: isIncomeKind(kind)
+    ? "It won't be expected from its next date, and its reminders stop. What you already logged stays. You can turn it back on from Edit."
+    : 'It stops from the next due date, and its reminders stop. Past payments stay. You can turn it back on from Edit.',
+  confirmLabel: 'Cancel it',
+  cancelLabel: 'Keep it',
+  iconName: 'calendar-remove-outline' as const,
+});
 
 // A subscription generates transactions, and autopay copies this straight onto
 // them, so it uses the same canonical categories as everything else. The old
