@@ -191,6 +191,47 @@ export function EMIPlanFormSheet({
   const payerReady = !friendPays || (payerDraft.friendId !== null && !payerProblem);
   const canSubmit = title.trim().length > 0 && principalValue > 0 && payerReady && !submitting && !isReading;
 
+  const whoPaysFields = (
+    <>
+      <SheetLabel>Who pays this EMI?</SheetLabel>
+      <Segments
+        active={whoPays}
+        options={[
+          { key: 'me', label: 'Me' },
+          { key: 'friend', label: 'Someone else', testID: 'emi-payer-someone-else' },
+        ]}
+        onChange={(next) => {
+          // The friend's fields open under the fold: go to them.
+          if (next === 'friend') reveal.expect('payer', { align: 'top' });
+          setWhoPays(next);
+        }}
+      />
+      {friendPays ? (
+        <View {...reveal.target('payer')}>
+          <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
+            Each month becomes money they owe you, stays out of your spending, and Finnri reminds
+            them once they accept. It’s free.
+          </TText>
+          <EMIPayerFields
+            draft={payerDraft}
+            onChange={setPayerDraft}
+            cardMonthlyAmount={preview?.monthlyAmount}
+            monthsVary={monthsVary}
+            feeIncluded={fee > 0}
+          />
+          {payerProblem ? (
+            <TText
+              className="mt-3 text-xs"
+              accessibilityLiveRegion="polite"
+              style={{ fontFamily: Fonts.body, color: theme.negative }}>
+              {payerProblem}
+            </TText>
+          ) : null}
+        </View>
+      ) : null}
+    </>
+  );
+
   return (
     <AnimatedBottomSheet
       visible={visible}
@@ -292,6 +333,9 @@ export function EMIPlanFormSheet({
           </View>
         ) : null}
 
+        {/* The letter answered everything else, so its one question comes first. */}
+        {read ? whoPaysFields : null}
+
         <SheetLabel>What did you buy?</SheetLabel>
         <SheetInput
           value={title}
@@ -387,42 +431,7 @@ export function EMIPlanFormSheet({
           />
         ) : null}
 
-        <SheetLabel>Who pays this EMI?</SheetLabel>
-        <Segments
-          active={whoPays}
-          options={[
-            { key: 'me', label: 'Me' },
-            { key: 'friend', label: 'Someone else', testID: 'emi-payer-someone-else' },
-          ]}
-          onChange={(next) => {
-            // The friend's fields open under the fold: go to them.
-            if (next === 'friend') reveal.expect('payer', { align: 'top' });
-            setWhoPays(next);
-          }}
-        />
-        {friendPays ? (
-          <View {...reveal.target('payer')}>
-            <TText className="mt-3 text-xs" style={{ fontFamily: Fonts.body, color: theme.muted }}>
-              Each month becomes money they owe you, stays out of your spending, and Finnri reminds
-              them once they accept. It’s free.
-            </TText>
-            <EMIPayerFields
-              draft={payerDraft}
-              onChange={setPayerDraft}
-              cardMonthlyAmount={preview?.monthlyAmount}
-              monthsVary={monthsVary}
-              feeIncluded={fee > 0}
-            />
-            {payerProblem ? (
-              <TText
-                className="mt-3 text-xs"
-                accessibilityLiveRegion="polite"
-                style={{ fontFamily: Fonts.body, color: theme.negative }}>
-                {payerProblem}
-              </TText>
-            ) : null}
-          </View>
-        ) : null}
+        {read ? null : whoPaysFields}
 
         {preview && (
           <View
