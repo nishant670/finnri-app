@@ -8,6 +8,7 @@ import { Text } from 'react-native';
 
 import AuthFlow from '@/app/auth';
 import SplitInviteScreen from '@/app/invite/split/[token]';
+import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { guestCheckin } from '@/lib/auth';
 import { acceptSplitGroupInvite, fetchSplitGroupInvite, fetchSplitGroups } from '@/lib/splits';
@@ -31,7 +32,11 @@ function Splits() {
 }
 
 const routes = {
-  _layout: () => <Stack screenOptions={{ headerShown: false }} />,
+  _layout: () => (
+    <AppDialogProvider>
+      <Stack screenOptions={{ headerShown: false }} />
+    </AppDialogProvider>
+  ),
   '(tabs)/_layout': () => <Tabs />,
   '(tabs)/index': () => <Text>home</Text>,
   '(tabs)/split': Splits,

@@ -17,6 +17,9 @@ export const AuthPinLoginScreen = ({
   onForgotPin,
   errorMessage,
   isLoading,
+  title = 'Welcome back!',
+  subtitle = 'Enter your PIN to access finnri',
+  secondaryLabel = 'Switch account',
 }: ScreenProps) => {
   const { user } = useAuthStore();
   const colorScheme = useColorScheme() ?? 'light';
@@ -94,10 +97,10 @@ export const AuthPinLoginScreen = ({
     >
       <View style={styles.textSection}>
         <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
-          Welcome back!
+          {title}
         </Text>
         <Text style={[styles.subtitle, { color: theme.text, opacity: 0.6 }]}>
-          Enter your PIN to access finnri
+          {subtitle}
         </Text>
       </View>
 
@@ -189,10 +192,16 @@ export const AuthPinLoginScreen = ({
           style={styles.keypadButton}
           onPress={() => onSecondary?.()}
           disabled={isLoading}
-          {...keyA11y('Switch account')}
+          {...keyA11y(secondaryLabel)}
         >
-          <Text style={[styles.keypadHelper, { color: theme.text, opacity: 0.5 }]}>
-            Switch{'\n'}Account
+          <Text
+            style={[
+              styles.keypadHelper,
+              { color: theme.text, opacity: 0.5 },
+              secondaryLabel !== 'Switch account' && { fontSize: 15, opacity: 0.8 },
+            ]}
+          >
+            {secondaryLabel === 'Switch account' ? 'Switch\nAccount' : secondaryLabel}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity

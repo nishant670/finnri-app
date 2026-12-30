@@ -12,16 +12,20 @@ import { checkLocalSecurityPin, saveLocalSecurityPin } from '@/lib/security';
  * (`components/security/RelockOverlay.tsx`) use the same check.
  *
  * A PIN saved on this phone is checked here; without one, the PIN is checked
- * by signing in again, and saved on success.
+ * by signing in again, and saved on success. Changing the PIN and turning the
+ * lock off ask with it too (`app/change-pin.tsx`).
  */
 export function usePinUnlock({
   onUnlocked,
   onNoUser,
+  unreadableMessage = "This phone couldn't read your saved PIN. Try again, or tap Switch account and start again. Your entries are safe.",
 }: {
   /** The PIN (or fingerprint) was right. */
   onUnlocked: () => void;
   /** Nobody is signed in any more: send them to sign in. */
   onNoUser: () => void;
+  /** What to say when the phone can't give the saved PIN back. */
+  unreadableMessage?: string;
 }) {
   const { user, setAuth } = useAuthStore();
   const [isLoading, setIsLoading] = useState(false);
@@ -55,9 +59,7 @@ export function usePinUnlock({
       // Asked of the server, a right PIN can come back wrong (one set in the
       // app lives only on this phone) and count towards a login lock.
       if (check === 'unreadable') {
-        setError(
-          "This phone couldn't read your saved PIN. Try again, or tap Switch account and start again. Your entries are safe."
-        );
+        setError(unreadableMessage);
         return;
       }
 

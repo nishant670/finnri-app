@@ -127,7 +127,7 @@ export default function AskFinnriScreen() {
         title: 'Sign in for more AI credits',
         tone: 'warning',
         message:
-          'Your guest credits are used up. Sign in to keep asking Finnri — everything you have added so far comes with you.',
+          'Your guest credits are used up. Sign in to keep asking Finnri. With a new account, everything you have added so far comes with you.',
         confirmLabel: 'Sign in',
         cancelLabel: 'Not now',
       });

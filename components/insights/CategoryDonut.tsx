@@ -120,9 +120,22 @@ export function CategoryDonut({
             <ThemedText tone="muted" style={insightText.caption}>
               Total
             </ThemedText>
+            {/* As wide as the hole, not as its own digits: sized to them, the
+                last one was cut ("₹66,20" for ₹66,207) once the phone's display
+                size changed with the app open. A long total shrinks to fit. */}
             <CountUpMoney
               amount={totalSpent}
-              style={{ fontSize: 19, lineHeight: 24, fontWeight: '700', color: theme.text }}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+              style={{
+                width: inner * 2 - 8,
+                textAlign: 'center',
+                fontSize: 19,
+                lineHeight: 24,
+                fontWeight: '700',
+                color: theme.text,
+              }}
             />
           </View>
         </View>

@@ -81,7 +81,7 @@ export const creditShortfall = ({
         ? `You have used all ${dailyLimit} AI credits for today.`
         : "You have used all of today's AI credits.";
     const way = isGuest
-      ? 'Sign in to buy a pass with more credits a day — everything you have added so far comes with you.'
+      ? 'Sign in to buy a pass with more credits a day. With a new account, everything you have added so far comes with you.'
       : 'Get a pass for more credits a day, add it by hand for free, or come back tomorrow.';
     return {
       title: spent ? 'No AI credits left today' : 'Not enough AI credits left today',
@@ -96,7 +96,7 @@ export const creditShortfall = ({
   return isGuest
     ? {
         title: spent ? 'You have used up your guest AI credits' : 'Not enough guest AI credits',
-        message: `${lead}Sign in for more credits — everything you have added so far comes with you.`,
+        message: `${lead}Sign in for more credits. With a new account, everything you have added so far comes with you.`,
         actionLabel,
         action,
         reason: 'out_of_credits',

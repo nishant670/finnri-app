@@ -1,5 +1,6 @@
 import { OnboardingScreenWrapper } from '@/components/onboarding/OnboardingScreenWrapper';
 import { Colors, Fonts } from '@/constants/theme';
+import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useMotion } from '@/hooks/use-motion';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -34,6 +35,7 @@ import {
   identifyUser,
   loginWithGoogle,
   loginUser,
+  logoutSession,
   registerUser,
   resetPin,
 } from '@/lib/auth';
@@ -46,6 +48,7 @@ import {
 } from '@/lib/auth-progress';
 import { track } from '@/lib/analytics';
 import { getDeviceId, getGuestSecret } from '@/lib/device';
+import { countGuestEntries, describeGuestEntriesLeftBehind } from '@/lib/guest-upgrade';
 import { saveLocalSecurityPin } from '@/lib/security';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -98,6 +101,7 @@ export default function AuthFlow() {
   const colorScheme = useColorScheme() ?? 'light';
   const theme = Colors[colorScheme];
   const { user, token: sessionToken, setAuth } = useAuthStore();
+  const dialog = useAppDialog();
   const isGuestLinking = params.mode === 'link' && !!user?.is_guest;
   // A guest linking used to land straight on the identifier form. With email
   // sign-in off there is no form to land on, so they get Welcome in its
@@ -321,6 +325,27 @@ export default function AuthFlow() {
         biometrics_enabled: false,
       }, user?.is_guest ? sessionToken : null);
       const wasGuest = !!user?.is_guest;
+      // Only a new account takes a guest's entries with it. A different person
+      // back means this Google account was already on Finnri: the guest's
+      // entries stay with the guest, so ask before leaving them (BUG-13).
+      if (wasGuest && user && sessionToken && response.user.uuid !== user.uuid) {
+        const entryCount = await countGuestEntries(sessionToken);
+        if (entryCount !== 0) {
+          const choice = await dialog.choose({
+            title: 'You already have a Finnri account',
+            message: describeGuestEntriesLeftBehind(entryCount),
+            primaryLabel: 'Open my account',
+            secondaryLabel: 'Stay as guest',
+            tone: 'warning',
+            iconName: 'account-switch-outline',
+          });
+          if (choice !== 'primary') {
+            // The session this sign-in opened is not going to be used.
+            void logoutSession(response.token).catch(() => undefined);
+            return;
+          }
+        }
+      }
       setAuth(response.user, response.token);
       track('auth_completed', wasGuest ? 'upgrade' : 'google');
       finish();
