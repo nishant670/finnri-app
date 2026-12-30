@@ -37,8 +37,8 @@ type SetUp = { hasAccount: boolean; hasBudget: boolean };
 
 /**
  * The prompt cards that used to stack on Home, under "Needs you" in
- * Notifications (cleaner screens, C4, 17 Dec 2026): the swipe autopay card,
- * bank texts, the first week, guest save, the update and Finish setting up.
+ * Notifications (cleaner screens, C4, 17 Dec 2026): the update, the swipe
+ * autopay card, bank texts, the first week, guest save and Finish setting up.
  * Home names the top one on its Needs-you line and opens this screen. The two
  * account prompts came from Money's Accounts list and are not on Home's line.
  *
@@ -206,6 +206,8 @@ export function NeedsYouCards({
 
   return (
     <View testID="needs-you-cards">
+      {/* First, as on Home's line. It stays put while it downloads: here it has a progress bar. */}
+      <UpdateCard />
       <AutopayReviewCard
         items={autopay}
         onConfirm={confirmAutopay}
@@ -232,7 +234,6 @@ export function NeedsYouCards({
           }}
         />
       ) : null}
-      <UpdateCard />
       <AccountPromptCards prompts={accountPrompts} />
       {showGetStarted ? (
         <GetStartedCard

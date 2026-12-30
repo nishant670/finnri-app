@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { AppDialogProvider } from '@/components/ui/AppDialogProvider';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { isAccountSetupNudgeSnoozed } from '@/lib/account-setup-nudge';
+import { decideUpdate, NO_PLAY_UPDATE, useAppUpdateStore } from '@/lib/app-update';
 import { takeAskHandoff } from '@/lib/ask-handoff';
 import { dismissGetStarted } from '@/lib/get-started';
 import type { AppNotification } from '@/lib/notifications';
@@ -324,6 +325,81 @@ describe('a friend’s EMI on the Needs-you line', () => {
     await waitFor(() => expect(screen.getByText('₹•••• to Nishant')).toBeTruthy());
     expect(screen.getByLabelText('Open: Nishant’s EMI, amount hidden')).toBeTruthy();
     expect(screen.queryByText(/5,000/)).toBeNull();
+  });
+});
+
+describe('an update on the Needs-you line', () => {
+  const release = {
+    versionCode: 24,
+    versionName: '1.12',
+    month: '2027-01',
+    headline: 'New features.',
+    items: [],
+  };
+  beforeEach(async () => {
+    mockFetchNotifications.mockResolvedValue({ notifications: [nudge()], unread_count: 1 });
+    await act(() =>
+      useAppUpdateStore.setState({
+        offer: { kind: 'card', versionCode: 24, release },
+        download: { phase: 'idle' },
+      })
+    );
+  });
+  afterEach(() =>
+    act(() => useAppUpdateStore.setState({ offer: { kind: 'none' }, download: { phase: 'idle' } }))
+  );
+
+  it('comes first; "Later" hides it for three days and brings the next item forward', async () => {
+    await render(<HomeScreen />);
+    await waitFor(() => expect(screen.getByText('Finnri 1.12 is ready')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('home-needs-you-more')).toBeTruthy());
+    expect(screen.queryByText('Finish setting up SBI Account')).toBeNull();
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Later: Finnri 1.12 is ready'));
+    });
+    await waitFor(() => expect(screen.getByText('Finish setting up SBI Account')).toBeTruthy());
+
+    // What was remembered holds for this version for now, and not for a newer one.
+    const dismissed = JSON.parse((await AsyncStorage.getItem('finnri_update_card_dismissed')) ?? 'null');
+    const offered = (versionCode: number, now: number) =>
+      decideUpdate({
+        build: 23,
+        play: { ...NO_PLAY_UPDATE, available: true, availableVersionCode: versionCode },
+        pending: { releases: [], latestVersionCode: 0, minSupportedVersionCode: 0 },
+        dismissed,
+        apiOnly: false,
+        now,
+      }).kind;
+    expect(offered(24, Date.now())).toBe('none');
+    expect(offered(25, Date.now())).toBe('card');
+    expect(offered(24, Date.now() + 4 * 24 * 60 * 60 * 1000)).toBe('card');
+  });
+
+  it('makes way while it downloads, and comes back to be restarted', async () => {
+    await render(<HomeScreen />);
+    await waitFor(() => expect(screen.getByText('Finnri 1.12 is ready')).toBeTruthy());
+    await act(() => useAppUpdateStore.setState({ download: { phase: 'downloading', progress: 0.4 } }));
+    await waitFor(() => expect(screen.getByText('Finish setting up SBI Account')).toBeTruthy());
+    await act(() => useAppUpdateStore.setState({ download: { phase: 'downloaded' } }));
+    expect(screen.getByLabelText('Restart: Finnri 1.12 is downloaded')).toBeTruthy();
+  });
+
+  it('is the first card in Notifications too', async () => {
+    mockFirstWeek.mockResolvedValue({
+      active: true,
+      day: 1,
+      step: 'day1',
+      entries: 1,
+      target: 3,
+      leak: null,
+      recap: null,
+      off: false,
+    });
+    mockLoadPage.mockResolvedValue({ transactions: [], categoryCounts: {}, total: 1 });
+    await render(<Cards />);
+    await waitFor(() => expect(screen.getByTestId('get-started-toggle')).toBeTruthy());
+    const [first] = screen.getByTestId('needs-you-cards').children;
+    expect(first).toMatchObject({ props: { testID: 'update-card' } });
   });
 });
 
