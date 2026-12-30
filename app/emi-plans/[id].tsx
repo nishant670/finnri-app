@@ -6,6 +6,8 @@ import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { EMILetterSheet } from '@/components/statements/EMILetterSheet';
+import { EMIPlanLetterCard } from '@/components/statements/EMIPlanLetterCard';
 import { EMIPayerSection } from '@/components/statements/EMIPayerSection';
 import { EMIPayerSheet } from '@/components/statements/EMIPayerSheet';
 import { EMIPlanActionsSheet } from '@/components/statements/EMIPlanActionsSheet';
@@ -18,6 +20,7 @@ import { Fonts } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
+import { fetchBillingStatus } from '@/lib/billing';
 import {
   firstName,
   saveEMIPlanPayer,
@@ -75,6 +78,8 @@ export default function EMIPlanDetailScreen() {
   const [isForecloseVisible, setIsForecloseVisible] = useState(false);
   const [isDeleteVisible, setIsDeleteVisible] = useState(false);
   const [isMenuVisible, setIsMenuVisible] = useState(false);
+  const [isLetterVisible, setIsLetterVisible] = useState(false);
+  const [letterCredits, setLetterCredits] = useState<number | undefined>();
   const [isPayerSheetVisible, setIsPayerSheetVisible] = useState(false);
   const [isSavingPayer, setIsSavingPayer] = useState(false);
   const [payerError, setPayerError] = useState<string | null>(null);
@@ -101,6 +106,15 @@ export default function EMIPlanDetailScreen() {
       void load();
     }, [load])
   );
+
+  // The price of reading a letter, asked for only when one is being added.
+  useEffect(() => {
+    if (!token || !isLetterVisible || letterCredits) return;
+    fetchBillingStatus(token).then(
+      (status) => setLetterCredits(status.credits.capture_credits?.emi_letter),
+      () => undefined
+    );
+  }, [isLetterVisible, letterCredits, token]);
 
   // Opened from a reminder about one month: bring that month into view, once.
   const hasHighlightedDue = Boolean(
@@ -329,6 +343,10 @@ export default function EMIPlanDetailScreen() {
               />
             ))}
           </View>
+
+          {plan.letter_files?.length ? (
+            <EMIPlanLetterCard files={plan.letter_files} title={plan.title} />
+          ) : null}
         </RevealScrollView>
 
         <EMIPlanActionsSheet
@@ -338,6 +356,18 @@ export default function EMIPlanDetailScreen() {
           onForeclose={() => setIsForecloseVisible(true)}
           onDelete={() => setIsDeleteVisible(true)}
           onEditPayer={openPayerSheet}
+          onLetter={() => setIsLetterVisible(true)}
+        />
+
+        <EMILetterSheet
+          plan={plan}
+          visible={isLetterVisible}
+          readCredits={letterCredits}
+          onClose={() => setIsLetterVisible(false)}
+          onSaved={(next) => {
+            setIsLetterVisible(false);
+            setPlan(next);
+          }}
         />
 
         <EMIPayerSheet
@@ -411,6 +441,9 @@ function InstallmentRow({
             ? ` · ${formatMoney(installment.principal_part)} principal + ${formatMoney(
                 installment.interest_part
               )} interest`
+            : ''}
+          {(installment.charges_part ?? 0) > 0
+            ? `${showSplit ? ' +' : ' ·'} ${formatMoney(installment.charges_part)} GST and fees`
             : ''}
         </TText>
       </View>

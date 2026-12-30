@@ -631,15 +631,18 @@ export function DateField({ value, onPress }: { value: string; onPress: () => vo
   );
 }
 
-function UploadChoice({
+export function UploadChoice({
   testID,
   icon,
   label,
+  what = 'statement',
   onPress,
 }: {
   testID: string;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   label: string;
+  /** What is being uploaded, for a screen reader. */
+  what?: string;
   onPress: () => void;
 }) {
   const theme = useThemeTokens().colors;
@@ -647,7 +650,7 @@ function UploadChoice({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`Upload statement ${label}`}
+      accessibilityLabel={`Upload ${what} ${label}`}
       onPress={onPress}
       className="h-14 flex-1 flex-row items-center justify-center gap-2 rounded-[18px] border"
       style={{ backgroundColor: theme.background, borderColor: theme.border }}>

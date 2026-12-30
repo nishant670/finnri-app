@@ -32,6 +32,9 @@ export function EMIDueRow({
   line,
   tone,
   detail,
+  sum,
+  onUndo,
+  undoing = false,
   highlighted = false,
   children,
   testID,
@@ -42,6 +45,11 @@ export function EMIDueRow({
   line: string;
   tone: EMIDueTone;
   detail?: string | null;
+  /** "₹10,000 − ₹1,500 Watch = ₹8,500": a month adjusted against another EMI. */
+  sum?: string | null;
+  /** Undo that adjustment. */
+  onUndo?: () => void;
+  undoing?: boolean;
   /** The month a notification was about. */
   highlighted?: boolean;
   /** The row's buttons. */
@@ -53,7 +61,7 @@ export function EMIDueRow({
   return (
     <View
       testID={testID}
-      accessibilityLabel={`${label}, ${formatMoney(amount)}, ${line}`}
+      accessibilityLabel={[label, formatMoney(amount), sum, line].filter(Boolean).join(', ')}
       style={[
         styles.row,
         {
@@ -66,6 +74,23 @@ export function EMIDueRow({
         <ThemedText style={[styles.label, { color: colors.text }]}>{label}</ThemedText>
         <ThemedText style={[styles.label, { color: colors.text }]}>{formatMoney(amount)}</ThemedText>
       </View>
+      {sum ? (
+        <View style={styles.sum}>
+          <ThemedText style={[styles.sumText, { color: colors.text }]}>{sum}</ThemedText>
+          {onUndo ? (
+            <PressableView
+              accessibilityRole="button"
+              accessibilityLabel={`Undo this month's adjustment, ${label}`}
+              disabled={undoing}
+              hitSlop={12}
+              onPress={onUndo}
+              style={{ opacity: undoing ? 0.5 : 1 }}
+              pressedStyle={{ opacity: 0.6 }}>
+              <ThemedText style={[styles.sumText, { color: colors.accentText }]}>Undo this month</ThemedText>
+            </PressableView>
+          ) : null}
+        </View>
+      ) : null}
       <ThemedText style={[styles.line, { color: toneColor(tone) }]}>{line}</ThemedText>
       {detail ? (
         <ThemedText style={[styles.detail, { color: colors.muted }]}>{detail}</ThemedText>
@@ -155,6 +180,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  sum: { marginTop: 4, flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 6 },
+  sumText: { fontFamily: Fonts.title, fontSize: 13, lineHeight: 18 },
   detail: {
     marginTop: 2,
     fontFamily: Fonts.body,

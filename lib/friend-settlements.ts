@@ -24,6 +24,8 @@ export type FriendSettlementRow = {
   notes: string | null;
   /** Null for a payment nobody needed to agree to. */
   standing: SettlementStanding | null;
+  /** Two EMIs set against each other: it is undone on the EMI, not deleted here. */
+  adjusted: boolean;
   /** The reader wrote this record, so it is theirs to delete. */
   recordedByYou: boolean;
 };
@@ -154,7 +156,10 @@ export const buildFriendSettlementHistory = (
     const recordedByThem = Boolean(item.actor_name);
     const standing = standingOf(item, recordedByThem, friendFirstName);
 
-    if (item.status !== 'denied') {
+    const adjusted = Boolean(item.emi_offset_id);
+
+    // An adjustment is not a payment, so neither total counts it.
+    if (item.status !== 'denied' && !adjusted) {
       count += 1;
       if (incoming) received += amount;
       else paid += amount;
@@ -163,8 +168,8 @@ export const buildFriendSettlementHistory = (
 
     const details = [
       item.group_name || null,
-      settlementPaymentCaption(item.payment_mode),
-      recordedByThem ? `Recorded by ${friendFirstName}` : 'Recorded by you',
+      adjusted ? null : settlementPaymentCaption(item.payment_mode),
+      adjusted ? 'Adjusted, no money moved' : recordedByThem ? `Recorded by ${friendFirstName}` : 'Recorded by you',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -172,14 +177,15 @@ export const buildFriendSettlementHistory = (
     const row: FriendSettlementRow = {
       key: item.id,
       settlementId: item.record_id,
-      title: incoming ? `${friendFirstName} paid you` : `You paid ${friendFirstName}`,
+      title: adjusted ? 'EMI adjusted' : incoming ? `${friendFirstName} paid you` : `You paid ${friendFirstName}`,
       amount,
       incoming,
       date: item.date,
       details,
-      notes: ownNote(item),
-      standing,
-      recordedByYou: !recordedByThem,
+      notes: adjusted ? null : ownNote(item),
+      standing: adjusted ? null : standing,
+      adjusted,
+      recordedByYou: !recordedByThem && !adjusted,
     };
 
     const title = formatMonthYear(item.date);

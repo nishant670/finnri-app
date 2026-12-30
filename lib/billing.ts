@@ -34,6 +34,7 @@ export type CaptureCredits = {
   receipt: number;
   statement_pdf?: number;
   statement_screenshots?: number;
+  emi_letter?: number;
 };
 
 export type LifetimeEligibility = {

@@ -21,6 +21,8 @@ const NEEDS_YOU_TYPES = new Set([
   'split.group_invite.received',
   // Friend's EMI, the friend's side: a request to answer and a month to pay.
   'split.emi.request',
+  // Two friends' EMIs against each other: they asked, the reader answers.
+  'split.emi.offset_request',
   'split.emi.due_soon',
   'split.emi.due',
   'split.emi.overdue',

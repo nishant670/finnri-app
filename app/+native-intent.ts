@@ -102,6 +102,7 @@ const HELD_LAUNCH_LINKS = [
   /^\/invite\/split\/[^/?#]+/,
   /^\/emi-plans\/\d+/,
   /^\/split\/emi-requests\/\d+/,
+  /^\/split\/emi-adjustments\/\d+/,
   // "Share → Finnri" (`FinnriShareActivity`): the text waits on the phone, not in the link.
   /^\/sms-inbox(?:[?#]|$)/,
 ];

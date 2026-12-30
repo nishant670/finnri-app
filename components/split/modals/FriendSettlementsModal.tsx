@@ -285,7 +285,7 @@ function SettlementHistoryRow({
           <TText
             className="text-base"
             style={{
-              color: denied ? theme.muted : row.incoming ? theme.positive : theme.text,
+              color: denied || row.adjusted ? theme.muted : row.incoming ? theme.positive : theme.text,
               fontFamily: Fonts.title,
               textDecorationLine: denied ? 'line-through' : 'none',
             }}>

@@ -355,6 +355,8 @@ export type SplitSettlement = {
   status?: SplitSettlementStatus;
   counterparty_user_id?: number | null;
   responded_at?: string | null;
+  /** Half of two EMIs adjusted against each other: no money moved. */
+  emi_offset_id?: number | null;
   /** Response-only, on a settlement somebody else recorded about the reader. */
   recorded_by_name?: string;
   group_name?: string;
@@ -397,6 +399,8 @@ export type SplitActivityItem = {
   notes?: string;
   /** On settlement rows: the name of the group it settled, when it named one. */
   group_name?: string;
+  /** On settlement rows: two EMIs were adjusted, and no money moved. */
+  emi_offset_id?: number | null;
   /** On settlement rows: when the other side confirmed or denied it. */
   responded_at?: string | null;
   created_at: string;
