@@ -3,6 +3,7 @@ import { cssInterop } from 'nativewind';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { FriendEMIAdjustCard } from '@/components/emi/EMIAdjustCard';
 import { EMIActionButton, EMIDueRow } from '@/components/emi/EMIDueRow';
 import { EMIPaymentSheet } from '@/components/emi/EMIPaymentSheet';
 import { ThemedText } from '@/components/themed-text';
@@ -10,6 +11,7 @@ import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import type { ScrollReveal } from '@/components/ui/RevealScrollView';
 import { Fonts } from '@/constants/theme';
 import { useAuthStore } from '@/hooks/use-auth-store';
+import { useUndoEMIMonth } from '@/hooks/use-undo-emi-month';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { getFriendlyErrorMessage } from '@/lib/api-error';
 import {
@@ -82,6 +84,8 @@ export function EMIPayerSection({
   // answers with the payment it already wrote instead of writing a second.
   // The key is kept until a send is answered, even if the sheet is closed.
   const paymentKey = useRef<HeldEMIPaymentKey | null>(null);
+
+  const adjusted = useUndoEMIMonth(payer.friend_name, onReload);
 
   const name = firstName(payer.friend_name);
   const live = payer.status !== 'ended';
@@ -320,6 +324,14 @@ export function EMIPayerSection({
         ) : null}
       </View>
 
+      {payer.status === 'accepted' ? (
+        <FriendEMIAdjustCard
+          friendId={payer.friend_id}
+          reloadKey={payer}
+          onChanged={() => void onReload()}
+        />
+      ) : null}
+
       {payer.dues.length > 0 ? (
         <>
           <TText className="mt-8 text-lg" style={{ fontFamily: Fonts.title, color: theme.text }}>
@@ -338,6 +350,7 @@ export function EMIPayerSection({
                     line={row.line}
                     tone={row.tone}
                     detail={row.detail}
+                    {...adjusted.rowProps(due)}
                     highlighted={highlightDueId === due.id}>
                     {hasActions ? (
                       <>

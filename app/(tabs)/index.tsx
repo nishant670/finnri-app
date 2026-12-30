@@ -2115,6 +2115,7 @@ export default function HomeScreen() {
   const updateDownload = useAppUpdateStore((state) => state.download);
   const startAppUpdate = useAppUpdateStore((state) => state.startUpdate);
   const restartForUpdate = useAppUpdateStore((state) => state.restart);
+  const dismissAppUpdate = useAppUpdateStore((state) => state.dismiss);
   const firstWeekPrompt = firstWeekCard(firstWeek, isStealthMode);
   const emisToPay = useMemo(() => emisDueNow(emiRequests), [emiRequests]);
   const needsYouItems = useMemo(() => {
@@ -2270,8 +2271,13 @@ export default function HomeScreen() {
     }
   };
 
-  /** "Later" on the line: only the account set-up nudge offers it, as its card did. */
+  /** "Later" on the line: the update and the account set-up nudge offer it, as their cards do. */
   const handleNeedsYouLater = (item: NeedsYouItem) => {
+    if (item.kind === 'update') {
+      // Three days, for this version only: the card's "Hide for now".
+      void dismissAppUpdate();
+      return;
+    }
     if (item.kind !== 'account') return;
     // A focus read still in flight would bring the line back this visit.
     accountNudgeRequest.current += 1;

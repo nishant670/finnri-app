@@ -13,6 +13,7 @@ import { SheetCloseButton } from '@/components/ui/SheetCloseButton';
 import { Fonts } from '@/constants/theme';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { emiMonthsVary } from '@/lib/emi-letter';
 import type { EMIPlanPayerInput } from '@/lib/emi-payer';
 import {
   billedInstallmentCount,
@@ -55,6 +56,7 @@ export function EMIPayerSheet({
 
   // A payer who was removed is history: adding one again starts from blank.
   const current = plan.payer && plan.payer.status !== 'ended' ? plan.payer : null;
+  const monthsVary = emiMonthsVary(plan.installments);
   const billedCount = billedInstallmentCount(plan.installments);
   // Months the card billed before the friend was added, or while they were
   // away, are not on the friend's schedule yet.
@@ -81,6 +83,7 @@ export function EMIPayerSheet({
   const submit = () => {
     const input = payerInputFromDraft(draft, {
       cardMonthlyAmount: plan.monthly_amount,
+      monthsVary,
       canIncludeBilled: billedNotCharged > 0,
     });
     if (input) onSubmit(input);
@@ -131,6 +134,7 @@ export function EMIPayerSheet({
             draft={draft}
             onChange={setDraft}
             cardMonthlyAmount={plan.monthly_amount}
+            monthsVary={monthsVary}
             billedCount={billedNotCharged}
             friendLocked={friendLocked}
           />

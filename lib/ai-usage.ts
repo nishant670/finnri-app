@@ -11,6 +11,7 @@ export const AI_VISUALS = {
   receipt: { icon: 'receipt-text-outline', hue: '#6A4BBC' },
   statementPdf: { icon: 'file-pdf-box', hue: '#C2410C' },
   statementScreenshots: { icon: 'image-multiple-outline', hue: '#B45309' },
+  emiLetter: { icon: 'file-document-outline', hue: '#7C3AED' },
   ask: { icon: 'chat-question-outline', hue: '#0E7490' },
 } satisfies Record<string, AIVisual>;
 
@@ -24,6 +25,7 @@ const actionLabels: Record<string, string> = {
   transaction_parse_voice_long: 'Long voice capture',
   statement_pdf_read: 'Statement PDF read',
   future_ai_statement_import: 'Statement screenshots read',
+  emi_letter_read: 'EMI letter read',
 };
 
 export const ASK_FINNRI_USAGE_LABEL = 'Ask Finnri';

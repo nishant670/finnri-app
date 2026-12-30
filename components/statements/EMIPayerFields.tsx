@@ -35,6 +35,8 @@ export function EMIPayerFields({
   draft,
   onChange,
   cardMonthlyAmount,
+  monthsVary = false,
+  feeIncluded = false,
   billedCount = 0,
   friendLocked = false,
 }: {
@@ -42,6 +44,10 @@ export function EMIPayerFields({
   onChange: (next: EMIPayerDraft) => void;
   /** What the card bills each month, when the plan is known. */
   cardMonthlyAmount?: number;
+  /** The card bills a different amount each month, so blank follows each one. */
+  monthsVary?: boolean;
+  /** A fee is already in the card's first month, so blank passes it on. */
+  feeIncluded?: boolean;
   /** Instalments the card has already billed: asks whether the friend owes those too. */
   billedCount?: number;
   /** The friend cannot be swapped: months or payments are recorded against them. */
@@ -84,7 +90,9 @@ export function EMIPayerFields({
         value={draft.monthlyAmount}
         onChangeText={(monthlyAmount) => onChange({ ...draft, monthlyAmount })}
         placeholder={
-          cardMonthlyAmount ? `Same as the card: ${formatMoney(cardMonthlyAmount)}` : 'Same as the card bills'
+          monthsVary
+            ? 'What the card bills each month'
+            : cardMonthlyAmount ? `Same as the card: ${formatMoney(cardMonthlyAmount)}` : 'Same as the card bills'
         }
         keyboardType="decimal-pad"
         icon="currency-inr"
@@ -94,7 +102,11 @@ export function EMIPayerFields({
       <SheetInput
         value={draft.firstMonthExtra}
         onChangeText={(firstMonthExtra) => onChange({ ...draft, firstMonthExtra })}
-        placeholder="A processing fee, if any"
+        placeholder={
+          feeIncluded && !draft.monthlyAmount.trim()
+            ? 'The card’s fee is already included'
+            : 'A processing fee, if any'
+        }
         keyboardType="decimal-pad"
         icon="currency-inr"
       />

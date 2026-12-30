@@ -73,5 +73,15 @@ export const aiPriceRows = (status: Pick<BillingStatus, 'credits'> | null): Pric
       price: credits(prices.statement_screenshots),
     });
   }
+  if (prices?.emi_letter) {
+    rows.push({
+      key: 'emi_letter',
+      icon: 'file-document-outline',
+      hue: '#7C3AED',
+      title: 'Bank’s EMI letter',
+      meta: 'PDF or screenshots, any bank. Free if it can’t be read',
+      price: credits(prices.emi_letter),
+    });
+  }
   return rows;
 };

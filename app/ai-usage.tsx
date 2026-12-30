@@ -33,6 +33,7 @@ const actionVisual = (event: AIUsageEvent) => {
   if (event.action_code.includes('receipt')) return AI_VISUALS.receipt;
   if (event.action_code === 'statement_pdf_read') return AI_VISUALS.statementPdf;
   if (event.action_code === 'future_ai_statement_import') return AI_VISUALS.statementScreenshots;
+  if (event.action_code === 'emi_letter_read') return AI_VISUALS.emiLetter;
   if (event.input_kind === 'voice' || event.action_code.includes('voice')) return AI_VISUALS.voice;
   return AI_VISUALS.text;
 };
