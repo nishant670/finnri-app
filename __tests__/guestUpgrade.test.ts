@@ -4,6 +4,8 @@ import {
   GUEST_UPGRADE_MIN_ENTRIES,
   GUEST_UPGRADE_SNOOZE_MS,
   clearGuestUpgradeSnooze,
+  countGuestEntries,
+  describeGuestEntriesLeftBehind,
   isGuestUpgradePromptSnoozed,
   shouldShowGuestUpgradePrompt,
   snoozeGuestUpgradePrompt,
@@ -60,5 +62,23 @@ describe('guest upgrade prompt', () => {
     await snoozeGuestUpgradePrompt(NOW);
     await clearGuestUpgradeSnooze();
     expect(await isGuestUpgradePromptSnoozed(NOW)).toBe(false);
+  });
+});
+
+// BUG-13: signing in to an account that already exists leaves the guest's
+// entries with the guest, and nothing said so.
+describe('a guest whose Google account is already on Finnri', () => {
+  it('is told how many entries stay, and how to get back to them', () => {
+    expect(describeGuestEntriesLeftBehind(12)).toBe(
+      "The 12 entries you added as a guest won't move to it. They stay on this phone: log out and tap Start for free to go back."
+    );
+    expect(describeGuestEntriesLeftBehind(1)).toMatch(/^The 1 entry .* It stays on this phone/);
+    expect(describeGuestEntriesLeftBehind(null)).toMatch(/^What you added as a guest won't move/);
+  });
+
+  it('is still asked when the entries could not be counted', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+    expect(await countGuestEntries('token')).toBeNull();
+    fetchSpy.mockRestore();
   });
 });

@@ -53,8 +53,8 @@ export default function SecurityScreen() {
         return;
       }
 
-      await deleteLocalSecurityPin(user.uuid);
-      updateUser({ has_pin: false });
+      // Asks for the PIN (or fingerprint) before it goes.
+      router.push({ pathname: '/change-pin', params: { turnOff: 'pin' } });
     } catch {
       showSecurityAlert('Unable to update your app lock right now.');
     } finally {
@@ -66,7 +66,9 @@ export default function SecurityScreen() {
     if (!user?.uuid || isCheckingBiometrics) return;
 
     if (!enabled) {
-      updateUser({ biometrics_enabled: false });
+      // With no PIN set, the fingerprint is the whole lock.
+      if (user.has_pin) updateUser({ biometrics_enabled: false });
+      else router.push({ pathname: '/change-pin', params: { turnOff: 'biometrics' } });
       return;
     }
 

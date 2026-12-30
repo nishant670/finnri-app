@@ -490,7 +490,7 @@ const parseFailureCopy: Record<string, ParseFailureCopy> = {
   },
   guest_not_allowed: {
     title: 'Create an account to use this',
-    message: 'AI capture needs an account. Everything you have added so far comes with you.',
+    message: 'AI capture needs an account. With a new one, everything you have added so far comes with you.',
     examples: [],
     canRetry: false,
   },
