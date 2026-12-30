@@ -60,6 +60,8 @@ export function TimeTile({ slot, label, dimmed }: { slot: TimeSlot | null; label
 type Props = {
   item: DayItem;
   index: number;
+  /** The row's day, when it is not the day the tray's header names. */
+  dayLabel?: string | null;
   onToggle: (key: string) => void;
   onOpen: (key: string) => void;
   onRemove: (key: string) => void;
@@ -69,7 +71,7 @@ type Props = {
  * One spoken expense in the day tray (canvas Round 21, P110): the bill row's
  * shell with a time tile instead of the photo. Income reads in green with +.
  */
-export function DayTrayRow({ item, index, onToggle, onOpen, onRemove }: Props) {
+export function DayTrayRow({ item, index, dayLabel, onToggle, onOpen, onRemove }: Props) {
   const { colors } = useThemeTokens();
   const motion = useMotion();
 
@@ -106,7 +108,7 @@ export function DayTrayRow({ item, index, onToggle, onOpen, onRemove }: Props) {
         )}
         <PressableView
           accessibilityRole="button"
-          accessibilityLabel={`${title}, ${amountLabel}. Open to check or change.`}
+          accessibilityLabel={`${title}, ${amountLabel}${dayLabel ? `, ${dayLabel}` : ''}. Open to check or change.`}
           onPress={() => onOpen(item.key)}
           disabled={item.status === 'saving'}
           style={trayStyles.openArea}
@@ -127,6 +129,12 @@ export function DayTrayRow({ item, index, onToggle, onOpen, onRemove }: Props) {
                 {subtitle}
               </ThemedText>
             )}
+            {dayLabel ? (
+              <View testID="day-row-day" style={[trayStyles.chip, { backgroundColor: colors.secondary }]}>
+                <MaterialCommunityIcons name="calendar-blank-outline" size={12} color={colors.text} />
+                <ThemedText variant="micro">{dayLabel}</ThemedText>
+              </View>
+            ) : null}
             {attention ? null : item.saveError ? (
               <ThemedText variant="captionStrong" tone="negative" numberOfLines={2}>
                 {item.saveError}

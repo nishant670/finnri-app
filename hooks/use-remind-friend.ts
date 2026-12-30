@@ -53,7 +53,7 @@ type RemindOptions = {
 export function useRemindFriend({ beforeNavigate }: RemindOptions = {}) {
   const token = useAuthStore((state) => state.token);
   const upiId = useAuthStore((state) => state.user?.upi_id ?? '');
-  const { confirm } = useAppDialog();
+  const { choose } = useAppDialog();
   // One reminder at a time: a second tap while the link is being made would
   // ask for a second link, and the server turns the first one off.
   const busy = useRef(false);
@@ -66,14 +66,18 @@ export function useRemindFriend({ beforeNavigate }: RemindOptions = {}) {
         if (!upiId && !(await upiPromptShown())) {
           await markUpiPromptShown();
           const firstName = friend.name.trim().split(/\s+/)[0] || 'your friend';
-          const add = await confirm({
+          // Two answers and a way out. As a yes/no question, Back and a tap
+          // outside counted as "Send without it" and opened the share sheet
+          // (27 Dec walk); now they only close the pop-up.
+          const answer = await choose({
             title: 'Add your UPI ID?',
             message: `Then ${firstName} can pay you in one tap from the reminder's link. You can also add it later in your profile.`,
-            confirmLabel: 'Add UPI ID',
-            cancelLabel: 'Send without it',
+            primaryLabel: 'Add UPI ID',
+            secondaryLabel: 'Send without it',
             iconName: 'qrcode',
           });
-          if (add) {
+          if (answer === null) return;
+          if (answer === 'primary') {
             beforeNavigate?.();
             router.push('/edit-profile');
             return;
@@ -107,6 +111,6 @@ export function useRemindFriend({ beforeNavigate }: RemindOptions = {}) {
         busy.current = false;
       }
     },
-    [beforeNavigate, confirm, token, upiId]
+    [beforeNavigate, choose, token, upiId]
   );
 }

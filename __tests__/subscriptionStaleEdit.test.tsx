@@ -25,8 +25,9 @@ jest.mock('expo-router', () => {
 });
 jest.mock('@/hooks/use-auth-store', () => ({ useAuthStore: () => ({ token: 'test-token' }) }));
 const mockAlert = jest.fn().mockResolvedValue(undefined);
+const mockConfirm = jest.fn().mockResolvedValue(false);
 jest.mock('@/components/ui/AppDialogProvider', () => ({
-  useAppDialog: () => ({ confirm: jest.fn().mockResolvedValue(false), alert: mockAlert }),
+  useAppDialog: () => ({ confirm: mockConfirm, alert: mockAlert }),
 }));
 
 const loan = {
@@ -113,6 +114,7 @@ describe('stale recurring edit', () => {
   afterEach(() => {
     jest.restoreAllMocks();
     mockAlert.mockClear();
+    mockConfirm.mockClear();
   });
 
   it('sends the due date and status the form read, not what it now holds', () => {
@@ -181,6 +183,8 @@ describe('stale recurring edit', () => {
       .spyOn(subscriptions, 'updateSubscription')
       .mockRejectedValue(new SubscriptionChangedError(paidOff));
 
+    // Cancel asks first now; this is the "Cancel it" answer.
+    mockConfirm.mockResolvedValueOnce(true);
     const { findByTestId, findByText, findByLabelText } = await render(<SubscriptionsPanel embedded />);
     await fireEvent.press(await findByTestId('recurring-kind-loan'));
     await fireEvent.press(await findByText('Bike loan'));
