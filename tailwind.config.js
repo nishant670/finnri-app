@@ -27,9 +27,10 @@ module.exports = {
         lg: '24px',
       },
       fontFamily: {
-        sans: ['Inter', 'SF Pro Text', 'SF Pro Display', 'Manrope', 'System'],
-        title: ['Inter', 'SF Pro Display', 'Manrope', 'System'],
-        body: ['Inter', 'SF Pro Text', 'Manrope', 'System'],
+        // Bundled; see `Fonts` in constants/theme.ts.
+        sans: ['Plus Jakarta Sans', 'System'],
+        title: ['Plus Jakarta Sans', 'System'],
+        body: ['Plus Jakarta Sans', 'System'],
       },
     },
   },

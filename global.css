@@ -4,11 +4,11 @@
 
 :root,
 body {
-  background-color: #fafafa;
-  color: #1a1a1a;
-  font-family: 'Inter', 'SF Pro Text', 'Manrope', system-ui, sans-serif;
+  background-color: #f6ede8;
+  color: #2d2d2d;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
 }
 
 a {
-  color: #a3b8a2;
+  color: #b8431f;
 }

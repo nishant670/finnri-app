@@ -20,13 +20,13 @@ function styleOf(element: { props: { style?: unknown } }): TextStyle {
 
 describe('derivedLineHeight', () => {
   it('is the ratio the presets are already drawn at', () => {
-    // Every preset that pairs the two sits at or above the derived height for
-    // its size, which is what makes the rule an extension of the scale rather
-    // than a second opinion about it.
+    // Every preset that pairs the two gives its glyphs room. The floor is the
+    // visual refresh's big number, 46 on 52 (1.13): Plus Jakarta Sans draws a
+    // digit and the comma's tail inside that, which is why the drawings can.
     for (const [name, preset] of Object.entries(Typography)) {
       const { fontSize, lineHeight } = preset as TextStyle;
       if (typeof fontSize !== 'number' || typeof lineHeight !== 'number') continue;
-      expect({ name, fits: lineHeight >= fontSize * 1.15 }).toEqual({ name, fits: true });
+      expect({ name, fits: lineHeight >= fontSize * 1.13 }).toEqual({ name, fits: true });
     }
   });
 

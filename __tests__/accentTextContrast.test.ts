@@ -64,26 +64,24 @@ describe('the accent-text roles', () => {
         TEXT_MIN_CONTRAST
       );
 
-      // Never a third colour: the mood's accent, or the mood's ink.
-      expect([colors.accent, colors.text]).toContain(colors.accentText);
-      expect([colors.accent, colors.text]).toContain(colors.accentTextOnSecondary);
+      // One colour for accent words: the mood's own accent ink, as drawn.
+      expect(colors.accentText).toBe(ThemeMoods[mood][mode].accentInk);
+      expect(colors.accentTextOnSecondary).toBe(colors.accentText);
     }
   );
 
-  it('is the ink on Finnri light and stays coral on Finnri dark', () => {
+  it('is a deeper coral on Finnri light and a lighter one on Finnri dark, never the fill itself', () => {
     const { light, dark } = getMoodColors('finnri');
-    expect(light.accentText).toBe(light.text);
-    expect(dark.accentText).toBe(dark.accent);
+    expect(light.accentText).toBe('#B8431F');
+    expect(dark.accentText).toBe('#FFA98C');
+    expect(light.accentText).not.toBe(light.accent);
   });
 
-  it('keeps the accent wherever the accent already passes', () => {
+  it('keeps the words on an accent fill readable, in the lighter dark accents too', () => {
     for (const mood of moods) {
       for (const mode of modes) {
         const colors = getMoodColors(mood)[mode];
-        const passes =
-          contrastRatio(colors.accent, colors.card) >= TEXT_MIN_CONTRAST &&
-          contrastRatio(colors.accent, colors.background) >= TEXT_MIN_CONTRAST;
-        expect(colors.accentText).toBe(passes ? colors.accent : colors.text);
+        expect(contrastRatio(colors.onAccent, colors.accent)).toBeGreaterThanOrEqual(TEXT_MIN_CONTRAST);
       }
     }
   });

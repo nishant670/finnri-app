@@ -3,8 +3,9 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon, type LineIconName } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
-import { mixHex, withAlpha } from '@/constants/theme';
+import { mixHex, type CategoryTintName } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { categoryTile } from '@/lib/categories';
 
@@ -14,6 +15,10 @@ type ListRowProps = {
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   /** The tile's hue; the tile is a pale wash of it, the glyph the hue itself. */
   hue: string;
+  /** One of the refresh's drawn tiles, in place of a wash of `hue`. */
+  tint?: CategoryTintName;
+  /** One of the refresh's drawn icons, in place of `icon`. */
+  lineIcon?: LineIconName;
   title: string;
   /** The muted line under the title. */
   meta?: string;
@@ -43,8 +48,8 @@ type ListRowProps = {
   accessibilityLabel?: string;
 };
 
-/** Inset of the divider: 14 padding + 36 tile + 12 gap, as on the transaction row. */
-const DIVIDER_INSET = 62;
+/** Inset of the divider: 14 padding + 40 tile + 12 gap, as on the transaction row. */
+const DIVIDER_INSET = 66;
 
 /**
  * The redesign's 60dp row for things that are not transactions — a due date,
@@ -54,6 +59,8 @@ const DIVIDER_INSET = 62;
 export function ListRow({
   icon,
   hue,
+  tint,
+  lineIcon,
   title,
   meta,
   metaLines = 1,
@@ -74,7 +81,7 @@ export function ListRow({
 }: ListRowProps) {
   const theme = useThemeTokens();
   const { colors } = theme;
-  const tile = categoryTile({ color: hue, bgColor: mixHex('#FFFFFF', hue, 0.14) }, theme.mode);
+  const tile = categoryTile({ color: hue, bgColor: mixHex('#FFFFFF', hue, 0.14), tint }, theme.mode);
   const toneColor = (tone: ListRowTone) =>
     tone === 'muted'
       ? colors.muted
@@ -91,7 +98,11 @@ export function ListRow({
       <View style={styles.row}>
         {leading ?? (
           <View style={[styles.tile, { backgroundColor: tile.background }]}>
-            <MaterialCommunityIcons name={icon} size={18} color={tile.foreground} />
+            {lineIcon ? (
+              <LineIcon name={lineIcon} size={20} color={tile.foreground} strokeWidth={1.9} />
+            ) : (
+              <MaterialCommunityIcons name={icon} size={20} color={tile.foreground} />
+            )}
           </View>
         )}
         <View style={styles.text}>
@@ -113,7 +124,7 @@ export function ListRow({
                   numberOfLines={1}
                   style={[
                     styles.meta,
-                    { color: toneColor(statusTone), fontWeight: statusTone === 'muted' ? '400' : '600' },
+                    { color: toneColor(statusTone), fontWeight: statusTone === 'muted' ? '500' : '700' },
                   ]}>
                   {status}
                 </ThemedText>
@@ -126,7 +137,7 @@ export function ListRow({
           <MaterialCommunityIcons
             name={expanded === undefined ? 'chevron-right' : expanded ? 'chevron-up' : 'chevron-down'}
             size={18}
-            color={withAlpha(colors.text, 0.6)}
+            color={colors.muted}
           />
         ) : null}
       </View>
@@ -180,9 +191,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   tile: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -205,17 +216,18 @@ const styles = StyleSheet.create({
     minWidth: 0,
     fontSize: 15,
     lineHeight: 20,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   amount: {
     fontSize: 15,
     lineHeight: 20,
-    fontWeight: '600',
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
   meta: {
     fontSize: 12,
     lineHeight: 16,
+    fontWeight: '500',
   },
   withAccessory: {
     flexDirection: 'row',
