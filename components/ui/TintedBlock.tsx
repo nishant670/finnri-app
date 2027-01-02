@@ -11,13 +11,13 @@ import Svg, { Circle, G, Path } from 'react-native-svg';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 /**
- * How far the block reaches below the status bar, as the boards draw it on a
- * 390-wide phone with a 44 status bar: 224 behind a tab's header and hero,
- * 88 behind an inner screen's header (its 56 header and a 32 overlap for the
- * first card).
+ * How far the block reaches below the status bar. The boards draw a 390-wide
+ * phone with a 40 status bar and give the block's height from the very top,
+ * so a screen passes the drawn height less 40: Home's 268 is 228 here, an
+ * inner screen's 132 is 92 (its 56 header and 36 under it).
  */
-export const TAB_BLOCK = 224;
-export const INNER_BLOCK = 88;
+export const TAB_BLOCK = 228;
+export const INNER_BLOCK = 92;
 
 /** The width the pen line was drawn at. */
 const DRAWN_WIDTH = 390;
