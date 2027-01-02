@@ -97,6 +97,40 @@ describe('Profile', () => {
     const ui = await render(<ProfileScreen />);
     expect(await ui.findByText('Keep your data safe and unlock more AI credits')).toBeTruthy();
   });
+
+  // Visual refresh (board R35-Profile-Tab): the look moved, the actions did not.
+  it('keeps Edit, the sections and Log out for someone signed in', async () => {
+    const ui = await render(<ProfileScreen />);
+    await ui.findByText('50 AI credits left today');
+    expect(ui.getAllByRole('header').map((heading) => heading.props.children)).toEqual([
+      'Profile',
+      'Plan & AI',
+      'App',
+      'Security',
+      'Support',
+    ]);
+    await fireEvent.press(ui.getByRole('button', { name: 'Edit profile' }));
+    expect(mockPush).toHaveBeenLastCalledWith('/edit-profile');
+    await fireEvent.press(ui.getByRole('button', { name: 'App mood' }));
+    expect(mockPush).toHaveBeenLastCalledWith('/app-mood');
+    expect(ui.getByRole('button', { name: 'Log out of Finnri' })).toBeTruthy();
+    expect(ui.getByText('asha@example.com')).toBeTruthy();
+    expect(ui.queryByText('Not signed in')).toBeNull();
+    expect(ui.queryByText('Sign in / Create account')).toBeNull();
+  });
+
+  it('gives a guest the sign-in card with its button, and no Log out', async () => {
+    mockUser = { uuid: 'g1', is_guest: true };
+    const ui = await render(<ProfileScreen />);
+    await ui.findByText('Sign in / Create account');
+    expect(ui.getByText('Not signed in')).toBeTruthy();
+    await fireEvent.press(ui.getByText('Sign in'));
+    expect(mockPush).toHaveBeenLastCalledWith('/auth?mode=link');
+    await fireEvent.press(ui.getByText('Sign in / Create account'));
+    expect(mockPush).toHaveBeenCalledTimes(2);
+    expect(ui.getByText('Create an account before subscribing so your plan and credits stay with you.')).toBeTruthy();
+    expect(ui.queryByRole('button', { name: 'Log out of Finnri' })).toBeNull();
+  });
 });
 
 describe('Plans & credits', () => {

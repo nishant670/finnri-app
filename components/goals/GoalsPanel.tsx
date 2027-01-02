@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { GoalFormSheet } from '@/components/goals/GoalFormSheet';
 import { GoalRow } from '@/components/goals/GoalRow';
 import { ThemedText } from '@/components/themed-text';
@@ -30,6 +31,8 @@ import { haptics } from '@/lib/haptics';
  */
 export function GoalsPanel({ startAdding = false }: { startAdding?: boolean }) {
   const { colors } = useThemeTokens();
+  // The bottom bar floats over the page: the last row scrolls clear of it.
+  const tabBarSpace = useTabBarSpace();
   const router = useRouter();
   const token = useAuthStore((state) => state.token);
   const goals = useGoals((state) => state.goals);
@@ -80,7 +83,9 @@ export function GoalsPanel({ startAdding = false }: { startAdding?: boolean }) {
 
   return (
     <>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.content, { paddingBottom: tabBarSpace }]}>
         {isLoading && goals.length === 0 ? (
           <SkeletonFrame label="Loading goals" testID="goals-skeleton">
             <SkeletonRows count={2} showAmount lines={2} />
@@ -192,7 +197,6 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: SCREEN_GUTTER,
     paddingTop: 8,
-    paddingBottom: 40,
   },
   card: {
     borderWidth: 1,

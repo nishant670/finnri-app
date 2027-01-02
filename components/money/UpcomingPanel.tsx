@@ -3,6 +3,7 @@ import { useFocusEffect, useRouter, useScrollToTop } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { cardVisual, recurringVisuals, refundVisual } from '@/components/money/money-visuals';
 import { DueStatusLine, useDueActions } from '@/components/money/useDueActions';
 import { RecurringSummaryLines } from '@/components/money/RecurringList';
@@ -88,6 +89,8 @@ export function UpcomingPanel({
   const router = useRouter();
   const colors = useThemeTokens().colors;
   const { token } = useAuthStore();
+  // The bottom bar floats over the page: the last row scrolls clear of it.
+  const tabBarSpace = useTabBarSpace();
   const scrollRef = useRef<ScrollView>(null);
   useScrollToTop(scrollRef);
 
@@ -440,7 +443,7 @@ export function UpcomingPanel({
         reveal={ownReveal}
         showsVerticalScrollIndicator={false}
         style={{ flex: 1, backgroundColor: colors.background }}
-        contentContainerStyle={styles.content}>
+        contentContainerStyle={[styles.content, { paddingBottom: tabBarSpace }]}>
         {!loading && dues.length === 0 && monthTotal === 0 ? (
           <View style={styles.empty}>
             <StateView
@@ -463,7 +466,6 @@ export function UpcomingPanel({
 const styles = StyleSheet.create({
   content: {
     paddingTop: 12,
-    paddingBottom: 40,
   },
   empty: {
     marginTop: 24,

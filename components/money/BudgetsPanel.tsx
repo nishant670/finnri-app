@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { PanelActionRow } from '@/components/money/PanelActionRow';
 import { AppHeader } from '@/components/navigation/AppHeader';
 import { ThemedText } from '@/components/themed-text';
@@ -76,6 +77,8 @@ export function BudgetsPanel({ embedded = false, startAdding = false }: MoneyPan
   const params = useLocalSearchParams();
   const scrollRef = useRef<ScrollView>(null);
   useScrollToTop(scrollRef);
+  // The bottom bar floats over the page: the last row scrolls clear of it.
+  const tabBarSpace = useTabBarSpace();
   const { token } = useAuthStore();
   const dialog = useAppDialog();
   const theme = useThemeTokens();
@@ -317,7 +320,7 @@ export function BudgetsPanel({ embedded = false, startAdding = false }: MoneyPan
           ref={scrollRef}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: embedded ? 40 : 32 }]}>
+          contentContainerStyle={[styles.content, { paddingBottom: embedded ? tabBarSpace : 32 }]}>
           {showForm ? (
             <View
               testID="budget-form"

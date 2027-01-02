@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountsPanel } from '@/components/money/AccountsPanel';
@@ -10,7 +10,10 @@ import { MoneyOverview, type MoneyFullList } from '@/components/money/MoneyOverv
 import { isMoneySegment, type MoneySegment } from '@/components/money/MoneySegments';
 import { SubscriptionsPanel } from '@/components/money/SubscriptionsPanel';
 import { UpcomingPanel } from '@/components/money/UpcomingPanel';
+import { ThemedText } from '@/components/themed-text';
+import { RoundButton } from '@/components/ui/RoundButton';
 import { TabHeader } from '@/components/ui/TabHeader';
+import { TintedBlock, useBlockScroll } from '@/components/ui/TintedBlock';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 const toParam = (value: string | string[] | undefined) =>
@@ -26,6 +29,13 @@ const LIST_TITLES: Record<MoneyFullList, string> = {
   goals: 'Goals',
   accounts: 'Accounts',
 };
+
+/**
+ * The tinted block behind the overview's top, as board R30-Money-Tab draws
+ * it: 200 from the top of a phone with a 40 status bar, so 160 under it. It
+ * holds the title and the upper part of the two figures.
+ */
+const OVERVIEW_BLOCK = 160;
 
 /**
  * Everything that decides where money goes, in one tab.
@@ -124,24 +134,15 @@ export default function MoneyScreen() {
       className="flex-1"
       edges={['top', 'left', 'right']}
       style={{ backgroundColor: colors.background }}>
-      <TabHeader
-        title={list ? LIST_TITLES[list] : 'Money'}
-        onBack={list ? backFromList : undefined}
-        actions={
-          list
-            ? []
-            : [
-                {
-                  icon: 'view-grid-plus-outline',
-                  accessibilityLabel: 'Tools: calculators and Plan a purchase',
-                  onPress: () => router.push('/tools'),
-                },
-              ]
-        }
-      />
-
-      {list === null && (
-        <MoneyOverview onOpenList={openList} onAddTo={(next) => openList(next, true)} />
+      {list === null ? (
+        <MoneyHome
+          onOpenList={openList}
+          onAddTo={(next) => openList(next, true)}
+          onTools={() => router.push('/tools')}
+        />
+      ) : (
+        // A full list keeps the tab's plain header until its own drawing is built.
+        <TabHeader title={LIST_TITLES[list]} onBack={backFromList} />
       )}
       {list === 'bills' && (
         <SubscriptionsPanel
@@ -183,3 +184,54 @@ export default function MoneyScreen() {
     </SafeAreaView>
   );
 }
+
+/**
+ * The tab as it opens: the tinted block, the title with its one button, and
+ * the overview. The title stays put and has no background of its own; the
+ * block behind it leaves with the page. It is mounted only while no list is
+ * open, so coming back from a list starts the block and the page at the top
+ * together.
+ */
+function MoneyHome({
+  onOpenList,
+  onAddTo,
+  onTools,
+}: {
+  onOpenList: (list: MoneyFullList) => void;
+  onAddTo: (list: Exclude<MoneyFullList, 'accounts'>) => void;
+  onTools: () => void;
+}) {
+  const { scrollY, onScroll } = useBlockScroll();
+  return (
+    <>
+      <TintedBlock height={OVERVIEW_BLOCK} line scrollY={scrollY} />
+      <View style={styles.header}>
+        <ThemedText accessibilityRole="header" numberOfLines={1} variant="tabTitle" style={styles.title}>
+          Money
+        </ThemedText>
+        <RoundButton
+          icon="tools"
+          accessibilityLabel="Tools: calculators and Plan a purchase"
+          onPress={onTools}
+        />
+      </View>
+      <MoneyOverview onOpenList={onOpenList} onAddTo={onAddTo} onScroll={onScroll} />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  // As `TabHeader` lays a tab's title out: 56 tall, 16 before the title, 10
+  // after the 44 button so its 40 circle sits 12 from the edge.
+  header: {
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 16,
+    paddingRight: 10,
+  },
+  title: {
+    flex: 1,
+  },
+});
