@@ -4,10 +4,11 @@ import {
   BalanceFilterButton,
   NewGroupButton,
   SettledHint,
-  SplitEmptyCard,
-  SplitListCard,
+  SplitDayOneCard,
+  SplitRowsCard,
+  SplitNoMatch,
+  SplitSectionHead,
 } from '@/components/split/primitives/SplitChrome';
-import { GroupHeader } from '@/components/ui/theme-primitives';
 import { type SplitGroupSummary } from '@/components/split/split-types';
 
 import type { ReactNode } from 'react';
@@ -27,7 +28,11 @@ type SplitGroupsSectionProps = {
   hideFilter?: boolean;
 };
 
-/** Groups (board R6-Groups): "Groups · N" over one card of rows, or R6-Empty's card. */
+/**
+ * Groups (board R33-Splits-Tab): "Groups · N" over one card of rows, with
+ * "New group" (or the balance filter) on the heading's right. With no group
+ * yet it is the day one card; when a search finds none, two quiet lines.
+ */
 export function SplitGroupsSection({
   groups,
   hiddenSettledCount,
@@ -40,43 +45,38 @@ export function SplitGroupsSection({
   hideFilter = false,
 }: SplitGroupsSectionProps) {
   const hasRows = groups.length > 0;
+  // The heading's link, as before: shown with rows, or while a filter or the
+  // settled-up ones explain why there are none. The first group's card has
+  // its own button.
+  const showAccessory = hasRows || filterActive || hiddenSettledCount > 0;
   return (
     <View>
-      {hasRows || filterActive || hiddenSettledCount > 0 ? (
-        <GroupHeader
-          label={groups.length > 0 ? `Groups · ${groups.length}` : 'Groups'}
-          accessory={
-            hideFilter ? (
-              <NewGroupButton onPress={onNewGroup} />
-            ) : (
-              <BalanceFilterButton active={filterActive} onPress={onOpenFilter} />
-            )
-          }
-        />
-      ) : null}
+      <SplitSectionHead
+        title={hasRows ? `Groups · ${groups.length}` : normalizedSearch ? 'Groups · 0' : 'Groups'}
+        accessory={
+          !showAccessory ? undefined : hideFilter ? (
+            <NewGroupButton onPress={onNewGroup} />
+          ) : (
+            <BalanceFilterButton active={filterActive} onPress={onOpenFilter} />
+          )
+        }
+      />
       {hasRows ? (
-        <>
-          <SplitListCard>
-            {groups.map((summary, index) => renderGroupCard(summary, index, index > 0))}
-          </SplitListCard>
-          <SettledHint settledCount={hiddenSettledCount} onShowSettled={onShowSettled} />
-        </>
+        <SplitRowsCard>
+          {groups.map((summary, index) => renderGroupCard(summary, index, index > 0))}
+        </SplitRowsCard>
+      ) : normalizedSearch ? (
+        <SplitNoMatch title="No matching groups" message="Try another search or balance filter." />
       ) : (
-        <View style={filterActive || hiddenSettledCount > 0 ? undefined : { marginTop: 16 }}>
-          <SplitEmptyCard
-            icon="account-multiple-plus-outline"
-            title={normalizedSearch ? 'No matching groups' : 'Create your first group'}
-            message={
-              normalizedSearch
-                ? 'Try another search or balance filter.'
-                : 'Start a group now. Members can be added later.'
-            }
-            actionLabel={normalizedSearch ? undefined : 'New group'}
-            onAction={onNewGroup}
-          />
-          <SettledHint settledCount={hiddenSettledCount} onShowSettled={onShowSettled} />
-        </View>
+        <SplitDayOneCard
+          icon="users"
+          title="Create your first group"
+          message="Start a group now. Members can be added later."
+          actionLabel="New group"
+          onAction={onNewGroup}
+        />
       )}
+      <SettledHint settledCount={hiddenSettledCount} onShowSettled={onShowSettled} />
     </View>
   );
 }

@@ -1,8 +1,10 @@
+import { StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { GroupAvatar } from '@/components/split/GroupAvatar';
+import { SplitRowDivider } from '@/components/split/primitives/SplitChrome';
+import { SplitGroupLead, SplitRow } from '@/components/split/rows/SplitRow';
 import { SwipeActionRow } from '@/components/split/rows/SwipeActionRow';
-import { ListRow } from '@/components/ui/ListRow';
+import { ThemedText } from '@/components/themed-text';
 import { formatBalance, groupBalanceAlertReached, summaryKindDisplay, zeroBalanceLabel } from '@/components/split/split-utils';
 import { type SplitGroupSummary } from '@/components/split/split-types';
 import { useMotion } from '@/hooks/use-motion';
@@ -21,9 +23,10 @@ type SplitGroupCardProps = {
 };
 
 /**
- * One group as a row of the Groups card (board R6-Groups): its photo or kind
- * tile, its name, who owes whom under it, and the balance on the right — green
- * when you're owed, red when you owe, always with the words.
+ * One group as a row of the Groups card (board R33-Splits-Tab): its photo or
+ * kind tile, its name, who owes whom under it, and the balance on the right —
+ * the amount in ink, and under it the words in their colour: green when you're
+ * owed, red when you owe.
  */
 export function SplitGroupCard({
   summary,
@@ -53,12 +56,13 @@ export function SplitGroupCard({
           memberNames || 'Add members or the first expense';
   // The group is marked, as the alert's own copy promised, whenever a balance
   // in it is at or past the limit — not only in the notification.
-  const meta = groupBalanceAlertReached(group)
-    ? `Past the ${formatBalance(group.balance_alert_amount ?? 0)} alert · ${baseMeta}`
-    : baseMeta;
+  const alert = groupBalanceAlertReached(group)
+    ? `Past the ${formatBalance(group.balance_alert_amount ?? 0)} alert`
+    : null;
 
   return (
     <Animated.View entering={motion.rowEntering(entranceIndex)} layout={motion.reflow()}>
+      {divider ? <SplitRowDivider /> : null}
       <SwipeActionRow
         open={isOpen}
         onOpenChange={onOpenChange}
@@ -75,16 +79,22 @@ export function SplitGroupCard({
               ]
             : []
         }>
-        <ListRow
-          icon={kindConfig.icon}
-          hue={theme.text}
-          leading={
-            <GroupAvatar icon={kindConfig.icon} photoUri={group.photo_url || null} size={36} radius={10} />
-          }
+        <SplitRow
+          leading={<SplitGroupLead icon={kindConfig.icon} photoUri={group.photo_url || null} />}
           title={group.name}
-          meta={meta}
+          meta={
+            alert ? (
+              <ThemedText tone="muted" numberOfLines={1} variant="rowSub">
+                <ThemedText variant="rowSub" style={[styles.alert, { color: theme.warning }]}>
+                  {alert}
+                </ThemedText>
+                {` · ${baseMeta}`}
+              </ThemedText>
+            ) : (
+              baseMeta
+            )
+          }
           amount={netBalance === 0 ? undefined : formatBalance(netBalance)}
-          amountTone={netBalance > 0 ? 'positive' : 'negative'}
           status={
             netBalance > 0
               ? "you're owed"
@@ -96,7 +106,8 @@ export function SplitGroupCard({
                     'waiting for people'
                   : zeroBalanceLabel({ hasActivity: billCount > 0 })
           }
-          divider={divider}
+          statusTone={netBalance > 0 ? 'positive' : netBalance < 0 ? 'negative' : 'muted'}
+          chevron
           accessibilityLabel={`Open ${group.name}`}
           onPress={onOpen}
         />
@@ -104,3 +115,9 @@ export function SplitGroupCard({
     </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  alert: {
+    fontWeight: '700',
+  },
+});

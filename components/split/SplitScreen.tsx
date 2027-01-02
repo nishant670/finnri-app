@@ -5,6 +5,7 @@ import * as Sharing from 'expo-sharing';
 import { useFocusEffect, useLocalSearchParams, useRouter, useScrollToTop } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Share, StyleSheet, View, type ListRenderItem, type ScrollViewProps } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { UpgradeSheet } from '@/components/billing/UpgradeSheet';
 import {
@@ -15,6 +16,7 @@ import { CreateGroupModal } from '@/components/split/modals/CreateGroupModal';
 import {
   SearchField,
   SegmentedSections,
+  SplitErrorNotice,
   SplitScreenFrame,
   type ActiveSection,
 } from '@/components/split/primitives/SplitChrome';
@@ -79,12 +81,12 @@ import {
 } from '@/lib/notifications';
 import { notifyTransactionsChanged } from '@/lib/transaction-events';
 import { FriendActionsSheet } from '@/components/split/sheets/FriendActionsSheet';
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { RevealScrollView } from '@/components/ui/RevealScrollView';
 import { submitFeedback } from '@/lib/feedback';
-import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
-import { StateView } from '@/components/ui/StateView';
+import { TintedBlock, useBlockScroll } from '@/components/ui/TintedBlock';
 import { ThemedConfirmDialog, ThemedDeleteDialog } from '@/components/ui/ThemedConfirmDialog';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { usePagedFeed } from '@/hooks/use-paged-feed';
@@ -199,7 +201,7 @@ import { SplitActivityRow } from '@/components/split/rows/SplitActivityRow';
 import { SplitFriendRow } from '@/components/split/rows/SplitFriendRow';
 import { SplitGroupCard } from '@/components/split/rows/SplitGroupCard';
 import { SplitActivityEmpty, SplitActivityFooter } from '@/components/split/SplitActivitySection';
-import { GroupHeader, SCREEN_GUTTER } from '@/components/ui/theme-primitives';
+import { CARD_RADIUS, GroupHeader, SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import type { ActivityListItem, ActivityRowModel } from '@/lib/split-screen-model';
 import { SplitFriendFormModal } from '@/components/split/SplitFriendFormModal';
 import { SplitFriendsSection } from '@/components/split/SplitFriendsSection';
@@ -252,10 +254,31 @@ const noActivityItems: ActivityListItem[] = [];
 /** What opens inside the list's header (a request's "?", the EMIs line) scrolls into view. */
 const renderRevealScroll = (props: ScrollViewProps) => <RevealScrollView {...props} />;
 
+/**
+ * The tab's list, able to tell the tinted block behind its top how far the
+ * page has scrolled without a trip through JS. Made here rather than taken as
+ * `Animated.FlatList`: it is the same component, and this form also exists
+ * where Reanimated is stood in for under test.
+ */
+const SplitList = Animated.createAnimatedComponent(FlatList<ActivityListItem>);
+
+/**
+ * How far the tinted block reaches below the status bar (board
+ * R33-Splits-Tab): 190 drawn, less the 40 status bar, so it ends just under
+ * the overall balance card. With search open, or with nothing loaded to show,
+ * it is the shorter drawn block, 150 less 40, ending under the search field.
+ */
+const SPLITS_BLOCK = 150;
+const SPLITS_BLOCK_SHORT = 110;
+/** The drawn gap between the page's last line and the floating bar. */
+const GAP_ABOVE_BAR = 16;
+
 export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const router = useRouter();
   const scrollRef = useRef<FlatList<ActivityListItem>>(null);
   useScrollToTop(scrollRef);
+  const { scrollY, onScroll } = useBlockScroll();
+  const tabBarSpace = useTabBarSpace();
   const { token, user } = useAuthStore();
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
@@ -2696,7 +2719,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   if (screenState === 'loading') {
     return (
       <SplitScreenFrame embedded={embedded} backgroundColor={theme.background}>
-        <SkeletonFrame label="Loading splits" testID="split-skeleton" style={{ paddingTop: 16 }}>
+        {embedded ? null : <TintedBlock height={SPLITS_BLOCK} line />}
+        <SkeletonFrame label="Loading splits" testID="split-skeleton" style={styles.skeleton}>
           <SkeletonRows count={5} lines={2} />
         </SkeletonFrame>
       </SplitScreenFrame>
@@ -2748,7 +2772,10 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
       <View
         style={[
           styles.rowSlice,
-          { backgroundColor: theme.card, borderColor: theme.border },
+          // Raised white, with the hairline only dark draws. No shadow: the
+          // day's card is cut into these slices so the feed can stay one flat
+          // list, and a shadow on each slice would be a shadow on each row.
+          { backgroundColor: theme.card, borderColor: theme.edge },
           item.groupFirst && styles.sliceFirst,
           item.groupLast && styles.sliceLast,
         ]}>
@@ -2767,13 +2794,29 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
   const isActivityList =
     activeSection === 'activity' && !(loadError && screenState === 'unavailable');
 
+  const ledgerUnavailable = Boolean(loadError) && screenState === 'unavailable';
+
   return (
     <SplitScreenFrame embedded={embedded} backgroundColor={theme.background}>
-      <TView className="flex-1" style={{ backgroundColor: theme.background }}>
-        <FlatList
+      {/* Behind the page's top, and gone with it as the page scrolls. */}
+      {embedded ? null : (
+        <TintedBlock
+          height={searchVisible || ledgerUnavailable ? SPLITS_BLOCK_SHORT : SPLITS_BLOCK}
+          line
+          scrollY={scrollY}
+        />
+      )}
+      {/* No fill of its own on the tab, so the block shows through the list.
+          Said out loud: a themed view paints the page colour when told nothing. */}
+      <TView
+        className="flex-1"
+        style={{ backgroundColor: embedded ? theme.background : 'transparent' }}>
+        <SplitList
           ref={scrollRef}
           testID="split-screen-list"
           renderScrollComponent={renderRevealScroll}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
           data={isActivityList ? visibleActivityItems : noActivityItems}
           keyExtractor={activityItemKey}
           renderItem={renderActivityItem}
@@ -2808,7 +2851,8 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{
             paddingTop: embedded ? 14 : 0,
-            paddingBottom: 120,
+            // Clear of the floating bottom bar.
+            paddingBottom: tabBarSpace + GAP_ABOVE_BAR,
           }}
           ListHeaderComponent={
             <>
@@ -2822,54 +2866,57 @@ export default function SplitScreen({ embedded = false }: SplitScreenProps) {
                 />
               )}
 
-              <View style={styles.gutter}>
-                {searchVisible && (
+              {searchVisible && (
+                <View style={styles.gutter}>
                   <SearchField
                     value={searchQuery}
                     onChangeText={setSearchQuery}
                     onClear={() => setSearchQuery('')}
                   />
-                )}
+                </View>
+              )}
 
-                {error && <ErrorBanner message={error} style={{ marginBottom: 12 }} />}
-
-                {/* A load that failed on top of a ledger we already have is a
-                warning, not a wall: the figures below are real, just possibly a
-                few minutes old, and blanking them would cost the user more than
-                the staleness does. The retry is on the banner because there is
-                nowhere else on the screen it would belong. */}
-                {loadError && screenState === 'ledger' ? (
-                  <ErrorBanner
+              {ledgerUnavailable && loadError ? (
+                // Under the block, on the ground, where a notice is drawn.
+                <View style={[styles.gutter, searchVisible ? styles.afterSearch : styles.underShortBlock]}>
+                  {error ? <SplitErrorNotice message={error} style={styles.noticeAbove} /> : null}
+                  <SplitErrorNotice
+                    title="Splits did not load"
                     message={loadError}
                     onRetry={() => void loadSplitData()}
                     retryLabel="Try again"
-                    style={{ marginBottom: 12 }}
-                  />
-                ) : null}
-              </View>
-
-              {loadError && screenState === 'unavailable' ? (
-                <View style={[styles.gutter, { marginTop: 16 }]}>
-                  <StateView
-                    compact
-                    icon="wifi-off"
-                    title="Splits did not load"
-                    message={loadError}
-                    actionLabel="Try again"
-                    onAction={() => void loadSplitData()}
                   />
                 </View>
               ) : (
                 <>
-                  <View style={styles.gutter}>
-                    {/* On every section (board R6-Groups), with Add expense in
-                        it: the floating button this replaced, same action. */}
+                  <View style={[styles.gutter, searchVisible ? styles.afterSearch : styles.overall]}>
+                    {/* On every section (board R33-Splits-Tab), with Add
+                        expense in it: the floating button this replaced, same
+                        action. */}
                     <SplitOverallBalance
                       value={overallNetBalance}
                       color={overallTone.color}
                       hasActivity={hasLedgerActivity}
                       onAddExpense={friends.length > 0 ? openExpenseComposer : undefined}
                     />
+
+                    {/* Notices sit under the balance card, on the ground: a
+                        red tint on the tinted block would not read. */}
+                    {error ? <SplitErrorNotice message={error} style={styles.notice} /> : null}
+
+                    {/* A load that failed on top of a ledger we already have is a
+                    warning, not a wall: the figures here are real, just possibly a
+                    few minutes old, and blanking them would cost the user more than
+                    the staleness does. The retry is on the notice because there is
+                    nowhere else on the screen it would belong. */}
+                    {loadError && screenState === 'ledger' ? (
+                      <SplitErrorNotice
+                        message={loadError}
+                        onRetry={() => void loadSplitData()}
+                        retryLabel="Try again"
+                        style={styles.notice}
+                      />
+                    ) : null}
 
                     <View style={styles.segments}>
                       <SegmentedSections
@@ -3407,8 +3454,29 @@ const styles = StyleSheet.create({
   gutter: {
     marginHorizontal: SCREEN_GUTTER,
   },
+  // Where the overall card will be: under the header's 56, on the gutter.
+  skeleton: {
+    paddingTop: 60,
+    paddingHorizontal: SCREEN_GUTTER,
+  },
+  overall: {
+    marginTop: 4,
+  },
+  afterSearch: {
+    marginTop: 14,
+  },
+  // Clear of the short block: its 110, less the header's 56, and 12 of ground.
+  underShortBlock: {
+    marginTop: 66,
+  },
+  notice: {
+    marginTop: 12,
+  },
+  noticeAbove: {
+    marginBottom: 12,
+  },
   segments: {
-    marginTop: 16,
+    marginTop: 14,
   },
   rowSlice: {
     marginHorizontal: SCREEN_GUTTER,
@@ -3418,12 +3486,12 @@ const styles = StyleSheet.create({
   },
   sliceFirst: {
     borderTopWidth: 1,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    borderTopLeftRadius: CARD_RADIUS,
+    borderTopRightRadius: CARD_RADIUS,
   },
   sliceLast: {
     borderBottomWidth: 1,
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
+    borderBottomLeftRadius: CARD_RADIUS,
+    borderBottomRightRadius: CARD_RADIUS,
   },
 });

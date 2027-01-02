@@ -1,15 +1,15 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { SplitListCard } from '@/components/split/primitives/SplitChrome';
-import { AvatarCircle } from '@/components/split/primitives/SplitPrimitives';
+import { SplitSectionHead, SplitTextLink } from '@/components/split/primitives/SplitChrome';
+import { SplitPersonLead } from '@/components/split/rows/SplitRow';
 import { formatBalance } from '@/components/split/split-utils';
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
 import { useScrollReveal } from '@/components/ui/RevealScrollView';
-import { GroupHeader } from '@/components/ui/theme-primitives';
+import { CARD_RADIUS, SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import type { PaymentClaim } from '@/lib/split-share';
@@ -172,7 +172,6 @@ export function ToConfirmRequests({
   decidingSettlementId: number | null;
   onDecideSettlement: (settlement: SplitSettlement, decision: SettlementDecision) => void;
 }) {
-  const theme = useThemeTokens().colors;
   const reveal = useScrollReveal();
   const [showAll, setShowAll] = useState(false);
 
@@ -187,187 +186,191 @@ export function ToConfirmRequests({
 
   return (
     <View testID="split-to-confirm">
-      <GroupHeader label={`To confirm · ${requests.length}`} />
-      <SplitListCard>
-        {visible.map((request, index) => (
-          <RequestRow key={request.key} request={request} divider={index > 0} />
-        ))}
-        {requests.length > VISIBLE_REQUESTS ? (
-          <PressableView
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showAll }}
-            accessibilityLabel={
-              showAll ? 'Show fewer payments to confirm' : `See all ${requests.length} payments to confirm`
-            }
-            onPress={() => {
-              if (!showAll) reveal?.expect(requests[VISIBLE_REQUESTS].key, { align: 'end' });
-              setShowAll(!showAll);
-            }}
-            style={[styles.seeAll, { borderTopColor: theme.border }]}
-            pressedStyle={styles.pressed}>
-            <ThemedText style={[styles.buttonLabel, { color: theme.text }]}>
-              {showAll ? 'Show fewer' : `See all ${requests.length}`}
-            </ThemedText>
-          </PressableView>
-        ) : null}
-      </SplitListCard>
+      <SplitSectionHead
+        title={`To confirm · ${requests.length}`}
+        accessory={
+          requests.length > VISIBLE_REQUESTS ? (
+            <SplitTextLink
+              label={showAll ? 'Show fewer' : `See all ${requests.length}`}
+              chevron={showAll ? 'chevu' : 'chev'}
+              accessibilityState={{ expanded: showAll }}
+              accessibilityLabel={
+                showAll ? 'Show fewer payments to confirm' : `See all ${requests.length} payments to confirm`
+              }
+              onPress={() => {
+                if (!showAll) reveal?.expect(requests[VISIBLE_REQUESTS].key, { align: 'end' });
+                setShowAll(!showAll);
+              }}
+            />
+          ) : undefined
+        }
+      />
+      {visible.map((request) => (
+        <RequestCard key={request.key} request={request} />
+      ))}
     </View>
   );
 }
 
-function RequestRow({ request, divider }: { request: ConfirmRequest; divider: boolean }) {
-  const theme = useThemeTokens().colors;
+/**
+ * One payment waiting on the reader, as its own card (board R33-Splits-Tab,
+ * "Things to confirm"): who and how much, then the two answers side by side,
+ * the quiet one sunk and the one that records it on the accent.
+ */
+function RequestCard({ request }: { request: ConfirmRequest }) {
+  const { colors, shadows } = useThemeTokens();
   const motion = useMotion();
   const reveal = useScrollReveal();
   const [explained, setExplained] = useState(false);
   const { busy, decline, accept, already } = request;
 
   return (
-    <View testID={request.key} {...reveal?.target(request.key)}>
-      {divider ? <View style={[styles.divider, { backgroundColor: theme.border }]} /> : null}
-      <View style={styles.row}>
-        <AvatarCircle label={request.who} size={36} />
-        <View style={styles.body}>
-          <View style={styles.head}>
-            <View style={styles.text}>
-              <ThemedText style={[styles.title, { color: theme.text }]}>{request.title}</ThemedText>
-              {request.meta ? (
-                <ThemedText tone="muted" style={styles.meta}>
-                  {request.meta}
-                </ThemedText>
-              ) : null}
-              {request.note ? (
-                <ThemedText tone="muted" numberOfLines={explained ? undefined : 1} style={styles.meta}>
-                  “{request.note}”
-                </ThemedText>
-              ) : null}
-            </View>
-            <PressableView
-              accessibilityRole="button"
-              accessibilityLabel={request.aboutLabel}
-              accessibilityState={{ expanded: explained }}
-              onPress={() => {
-                if (!explained) reveal?.expect(request.key, { align: 'end' });
-                setExplained(!explained);
-              }}
-              style={styles.help}
-              pressedStyle={styles.pressed}>
-              <MaterialCommunityIcons name="help-circle-outline" size={20} color={theme.muted} />
-            </PressableView>
-          </View>
-
-          {explained ? (
-            <Animated.View entering={motion.revealEntering()} style={styles.explanation}>
-              <ThemedText style={[styles.claim, { color: theme.text }]}>{request.claim}</ThemedText>
-              <ThemedText tone="muted" style={styles.meta}>
-                {request.explanation}
-              </ThemedText>
-            </Animated.View>
+    <View
+      testID={request.key}
+      {...reveal?.target(request.key)}
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.edge }, shadows.raised]}>
+      <View style={styles.head}>
+        <SplitPersonLead name={request.who} />
+        <View style={styles.text}>
+          <ThemedText variant="cardTitle">{request.title}</ThemedText>
+          {request.meta ? (
+            <ThemedText tone="muted" style={styles.meta}>
+              {request.meta}
+            </ThemedText>
           ) : null}
-
-          <View style={styles.actions}>
-            <PressableView
-              accessibilityRole="button"
-              accessibilityLabel={decline.accessibilityLabel}
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={decline.onPress}
-              style={[styles.button, { borderColor: theme.borderStrong, opacity: busy ? 0.6 : 1 }]}
-              pressedStyle={styles.pressed}>
-              <ThemedText style={[styles.buttonLabel, { color: theme.text }]}>{decline.label}</ThemedText>
-            </PressableView>
-            <PressableView
-              accessibilityRole="button"
-              accessibilityLabel={accept.accessibilityLabel}
-              accessibilityState={{ disabled: busy, busy }}
-              disabled={busy}
-              onPress={accept.onPress}
-              style={[
-                styles.button,
-                { backgroundColor: theme.accent, borderColor: theme.accent, opacity: busy ? 0.6 : 1 },
-              ]}
-              pressedStyle={styles.pressed}>
-              {busy ? (
-                <ActivityIndicator size="small" color={theme.onAccent} />
-              ) : (
-                <ThemedText style={[styles.buttonLabel, { color: theme.onAccent }]}>{accept.label}</ThemedText>
-              )}
-            </PressableView>
-          </View>
-
-          {explained && already ? (
-            <PressableView
-              accessibilityRole="button"
-              accessibilityLabel={already.accessibilityLabel}
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={already.onPress}
-              style={[styles.already, { opacity: busy ? 0.6 : 1 }]}
-              pressedStyle={styles.pressed}>
-              <MaterialCommunityIcons name="content-copy" size={16} color={theme.text} />
-              <ThemedText style={[styles.buttonLabel, { color: theme.text }]}>{already.label}</ThemedText>
-            </PressableView>
+          {request.note ? (
+            <ThemedText tone="muted" numberOfLines={explained ? undefined : 1} style={styles.note}>
+              “{request.note}”
+            </ThemedText>
           ) : null}
         </View>
+        <PressableView
+          accessibilityRole="button"
+          accessibilityLabel={request.aboutLabel}
+          accessibilityState={{ expanded: explained }}
+          onPress={() => {
+            if (!explained) reveal?.expect(request.key, { align: 'end' });
+            setExplained(!explained);
+          }}
+          style={styles.help}
+          pressedStyle={styles.pressed}>
+          <LineIcon name="help" size={20} color={colors.muted} />
+        </PressableView>
       </View>
+
+      {explained ? (
+        <Animated.View entering={motion.revealEntering()} style={styles.explanation}>
+          <ThemedText style={styles.claim}>{request.claim}</ThemedText>
+          <ThemedText tone="muted" style={styles.helper}>
+            {request.explanation}
+          </ThemedText>
+        </Animated.View>
+      ) : null}
+
+      <View style={styles.actions}>
+        <PressableView
+          accessibilityRole="button"
+          accessibilityLabel={decline.accessibilityLabel}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={decline.onPress}
+          style={[styles.button, { backgroundColor: colors.sunk, opacity: busy ? 0.6 : 1 }]}
+          pressedStyle={styles.pressed}>
+          <ThemedText style={styles.buttonLabel}>{decline.label}</ThemedText>
+        </PressableView>
+        <PressableView
+          accessibilityRole="button"
+          accessibilityLabel={accept.accessibilityLabel}
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
+          onPress={accept.onPress}
+          style={[
+            styles.button,
+            { backgroundColor: colors.accent, opacity: busy ? 0.6 : 1 },
+            busy ? shadows.none : shadows.button,
+          ]}
+          pressedStyle={styles.pressed}>
+          {busy ? (
+            <ActivityIndicator size="small" color={colors.onAccent} />
+          ) : (
+            <ThemedText style={[styles.buttonLabel, { color: colors.onAccent }]}>{accept.label}</ThemedText>
+          )}
+        </PressableView>
+      </View>
+
+      {explained && already ? (
+        <PressableView
+          accessibilityRole="button"
+          accessibilityLabel={already.accessibilityLabel}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={already.onPress}
+          style={[styles.already, { opacity: busy ? 0.6 : 1 }]}
+          pressedStyle={styles.pressed}>
+          <ThemedText style={styles.buttonLabel}>{already.label}</ThemedText>
+        </PressableView>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  divider: {
-    height: 1,
-    // Past the avatar, as on the list rows below.
-    marginLeft: 62,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  body: {
-    flex: 1,
-    minWidth: 0,
-    gap: 10,
+  card: {
+    marginHorizontal: SCREEN_GUTTER,
+    marginBottom: 10,
+    padding: 14,
+    borderWidth: 1,
+    borderRadius: CARD_RADIUS,
   },
   head: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 4,
+    gap: 12,
   },
   text: {
     flex: 1,
     minWidth: 0,
     gap: 2,
   },
-  title: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
-  },
   meta: {
     fontSize: 12,
     lineHeight: 16,
+    fontWeight: '600',
   },
+  note: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  // A 44 target round the 20 mark, pulled into the card's padding so the mark
+  // lines up with the card's edge and the title keeps its width.
   help: {
-    width: 40,
-    height: 40,
-    marginTop: -2,
-    marginRight: -10,
+    width: 44,
+    height: 44,
+    marginTop: -8,
+    marginRight: -12,
+    marginLeft: -8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   explanation: {
     gap: 4,
+    marginTop: 10,
   },
   claim: {
     fontSize: 13,
     lineHeight: 18,
+    fontWeight: '600',
+  },
+  helper: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
   },
   actions: {
     flexDirection: 'row',
     gap: 8,
+    marginTop: 12,
   },
   // A minimum, not a height: with large text "Not received" takes two lines.
   button: {
@@ -375,29 +378,21 @@ const styles = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    borderWidth: 1,
     borderRadius: 22,
   },
   buttonLabel: {
     fontSize: 14,
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '800',
     textAlign: 'center',
   },
   already: {
-    minHeight: 48,
-    flexDirection: 'row',
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-  },
-  seeAll: {
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderTopWidth: 1,
+    marginTop: 4,
   },
   pressed: {
     opacity: 0.7,
