@@ -1,16 +1,18 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
+import { SCREEN_GUTTER, SectionHeader } from '@/components/ui/theme-primitives';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import {
   buildQuickFacts,
   glanceComparison,
   lastMonth,
   thisWeekRange,
+  type QuickFact,
 } from '@/lib/insight-glance';
 import { insightDetailParams } from '@/lib/insight-summary';
 import {
@@ -23,13 +25,16 @@ import { formatMoney } from '@/lib/money';
 import type { MoneyCheck } from '@/lib/money-check';
 import { buildStandsOut, STANDS_OUT_ROWS, type StandsOutRow } from '@/lib/stands-out';
 import { openFilteredTransactions } from '@/lib/transaction-links';
-import { InsightCard, NavRow } from './insight-ui';
-import { SectionHeader } from './SectionHeader';
-import { SpendTrendChart } from './SpendTrendChart';
+import { CardRow, categoryLook, RaisedCard, Tile, type TileLook } from './tab-kit';
+import { TrendCard } from './TrendCard';
 
 /**
- * "October at a glance" (P29, board R7-Home-Proposals): what the window has
- * cost, against the same days last month, the daily rate, and a bar per day.
+ * "October at a glance" (P29; drawn in the visual refresh on board
+ * R41-Insights, "Insights"): what the window has cost, against the same days
+ * last month, the daily rate, what was kept, and a bar per day.
+ *
+ * The figures sit straight on the tinted block, with no card of their own;
+ * the bars are a raised card under them.
  */
 export function GlanceCard({
   dashboard,
@@ -70,30 +75,32 @@ export function GlanceCard({
       ? `Over income by ${formatMoney(kept.amount)}`
       : `${keptLabel} ${formatMoney(kept.amount)}, ${kept.pct}% of your income`;
   return (
-    <InsightCard testID="insights-glance">
+    <View testID="insights-glance" style={styles.glance}>
       <PressableView
         accessibilityRole="button"
         accessibilityLabel={`${heading}, ${formatMoney(dashboard.summary.total_spent)}. ${keptSpoken}`}
         onPress={onOpen}
+        style={styles.hero}
         pressedStyle={styles.pressed}>
-        <View style={styles.glanceHead}>
-          <ThemedText tone="muted" style={styles.eyebrow}>
+        <View style={styles.heroHead}>
+          <ThemedText variant="label" tone="muted" numberOfLines={1} style={styles.heroLabel}>
             {heading}
           </ThemedText>
-          <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
+          <LineIcon name="chev" size={16} color={colors.muted} />
         </View>
         <ThemedText
+          variant="heroAmount"
           numberOfLines={1}
           adjustsFontSizeToFit
-          style={[styles.glanceTotal, { color: colors.text }]}>
+          style={styles.heroAmount}>
           {formatMoney(dashboard.summary.total_spent)}
         </ThemedText>
-        <ThemedText tone="muted" style={styles.glanceLine}>
+        <ThemedText tone="muted" style={styles.heroLine}>
           {comparison ? (
             <>
               <ThemedText
                 style={[
-                  styles.glanceLine,
+                  styles.heroLine,
                   styles.strong,
                   {
                     color:
@@ -111,22 +118,22 @@ export function GlanceCard({
           ) : null}
           {`${formatMoney(dashboard.summary.daily_average)} a day`}
         </ThemedText>
-        <View style={styles.keptRow} testID="insights-kept">
-          <MaterialCommunityIcons
-            name={kept?.over ? 'alert-circle-outline' : 'piggy-bank-outline'}
-            size={16}
-            color={!kept ? colors.muted : kept.over ? colors.negative : colors.positive}
-          />
+        <View testID="insights-kept">
           {kept?.over ? (
             <ThemedText
               numberOfLines={1}
-              style={[styles.glanceLine, styles.strong, styles.keptText, { color: colors.negative }]}>
+              style={[styles.heroLine, styles.strong, { color: colors.negative }]}>
               {`Over income by ${formatMoney(kept.amount)}`}
             </ThemedText>
           ) : (
-            <ThemedText tone="muted" numberOfLines={1} style={[styles.glanceLine, styles.keptText]}>
+            <ThemedText tone="muted" numberOfLines={1} style={styles.heroLine}>
               {`${keptLabel} `}
-              <ThemedText style={[styles.glanceLine, styles.strong, { color: colors.text }]}>
+              <ThemedText
+                style={[
+                  styles.heroLine,
+                  styles.strong,
+                  { color: kept ? colors.positive : colors.text },
+                ]}>
                 {kept ? formatMoney(kept.amount) : '—'}
               </ThemedText>
               {kept ? ` · ${kept.pct}% of your income` : ''}
@@ -134,32 +141,55 @@ export function GlanceCard({
           )}
         </View>
         {detail ? (
-          <ThemedText tone="muted" numberOfLines={1} style={[styles.glanceLine, styles.keptDetail]}>
+          <ThemedText tone="muted" numberOfLines={1} style={styles.heroLine}>
             {detail}
           </ThemedText>
         ) : null}
       </PressableView>
-      <SpendTrendChart
-        bare
+      <TrendCard
         dashboard={dashboard}
         onOpenRange={(bucket) =>
           openFilteredTransactions({ startDate: bucket.start, endDate: bucket.end, type: 'Expense' })
         }
       />
-    </InsightCard>
+    </View>
   );
 }
 
-/** The four quick facts under the glance, two by two (P29). */
+/**
+ * The four quick facts under the glance, two by two (P29), as the visual
+ * refresh draws them (board R41-Insights, "One tap in · where it went"):
+ * a small raised tile each, with a round tinted icon in its corner.
+ */
 export function QuickFacts({ dashboard }: { dashboard: DashboardResponse }) {
-  const { colors } = useThemeTokens();
+  const { colors, shadows, tints, mode } = useThemeTokens();
   const facts = buildQuickFacts(dashboard);
   if (facts.length === 0) return null;
+
+  // Each fact wears the tile of the thing it names: the clock for the last
+  // week, the category's own tile for an expense or a category, the card's
+  // for what paid.
+  const lookFor = (fact: QuickFact): TileLook => {
+    switch (fact.key) {
+      case 'last7':
+        return { fill: tints.clock[0], ink: tints.clock[1], lineIcon: 'clock' };
+      case 'biggest':
+        return categoryLook(dashboard.largest_expense?.category, mode);
+      case 'category':
+        return categoryLook(dashboard.top_categories?.[0]?.category, mode);
+      default:
+        return { fill: tints.card[0], ink: tints.card[1], lineIcon: 'ccard' };
+    }
+  };
+
   return (
     <View style={styles.facts} testID="insights-quick-facts">
       {facts.map((fact) => {
         const content = (
           <>
+            <View style={styles.factIcon}>
+              <Tile look={lookFor(fact)} size={30} />
+            </View>
             <ThemedText tone="muted" numberOfLines={1} style={styles.factLabel}>
               {fact.label}
             </ThemedText>
@@ -169,12 +199,16 @@ export function QuickFacts({ dashboard }: { dashboard: DashboardResponse }) {
               style={[styles.factValue, { color: colors.text }]}>
               {fact.value}
             </ThemedText>
-            <ThemedText tone="muted" numberOfLines={1} style={styles.factCaption}>
+            <ThemedText variant="rowSub" tone="muted" numberOfLines={1}>
               {fact.caption}
             </ThemedText>
           </>
         );
-        const cardStyle = [styles.fact, { backgroundColor: colors.card, borderColor: colors.border }];
+        const tileStyle = [
+          styles.fact,
+          { backgroundColor: colors.card, borderColor: colors.edge },
+          shadows.raised,
+        ];
         return fact.entryId ? (
           <PressableView
             key={fact.key}
@@ -183,12 +217,12 @@ export function QuickFacts({ dashboard }: { dashboard: DashboardResponse }) {
             onPress={() =>
               router.push({ pathname: '/entry/[id]', params: { id: String(fact.entryId) } })
             }
-            style={cardStyle}
+            style={tileStyle}
             pressedStyle={styles.pressed}>
             {content}
           </PressableView>
         ) : (
-          <View key={fact.key} style={cardStyle}>
+          <View key={fact.key} style={tileStyle}>
             {content}
           </View>
         );
@@ -197,19 +231,17 @@ export function QuickFacts({ dashboard }: { dashboard: DashboardResponse }) {
   );
 }
 
-const INSIGHT_ICONS: Record<InsightCardData['kind'], keyof typeof MaterialCommunityIcons.glyphMap> = {
-  period_comparison: 'chart-line',
-  category_increase: 'trending-up',
-  top_merchant: 'storefront-outline',
-  account_usage: 'credit-card-outline',
-  unusual_spending: 'alarm-light-outline',
-  recurring_candidate: 'repeat',
-  budget_watch: 'target',
-  budget_exceeded: 'target',
+/** The drawn icon for each kind of thing noticed; a kind the drawings have no icon for keeps its glyph. */
+const INSIGHT_ICONS: Record<InsightCardData['kind'], Pick<TileLook, 'lineIcon' | 'icon'>> = {
+  period_comparison: { lineIcon: 'trend' },
+  category_increase: { lineIcon: 'up' },
+  top_merchant: { icon: 'storefront-outline' },
+  account_usage: { lineIcon: 'ccard' },
+  unusual_spending: { lineIcon: 'warn' },
+  recurring_candidate: { lineIcon: 'repeat' },
+  budget_watch: { lineIcon: 'target' },
+  budget_exceeded: { lineIcon: 'target' },
 };
-
-/** The money check's hue: the same amber as a "watch" budget, never red. */
-const CHECK_HUE = '#D97706';
 
 /**
  * "What stands out" (P30, and C7's one list): three rows, then All. What is in
@@ -230,57 +262,69 @@ export function StandsOut({
   check?: MoneyCheck | null;
   withPatterns?: boolean;
 }) {
-  const { colors } = useThemeTokens();
+  const { colors, tints, mode } = useThemeTokens();
   const [showAll, setShowAll] = useState(false);
   const rows = buildStandsOut(dashboard, check, withPatterns);
   if (rows.length === 0) return null;
   const hasMore = rows.length > STANDS_OUT_ROWS;
   const shown = showAll ? rows : rows.slice(0, STANDS_OUT_ROWS);
 
-  const look = (row: StandsOutRow): { icon: keyof typeof MaterialCommunityIcons.glyphMap; hue: string } => {
+  /*
+   * The tile says what kind of news the row is (board R41-Insights, "One tap
+   * in · all that stands out"): green for the check that has been run, amber
+   * for a budget to watch and red for one that is spent, the tag tile for
+   * entries to fix, the soft accent for a payment that repeats, and a
+   * category's own tile for a change in that category. Anything else follows
+   * how serious the app says it is.
+   */
+  const look = (row: StandsOutRow): TileLook => {
     switch (row.kind) {
       case 'money_check':
-        return { icon: row.clear ? 'check-decagram-outline' : 'magnify-scan', hue: CHECK_HUE };
+        return { fill: colors.positiveSurface, ink: colors.positive, lineIcon: 'check' };
       case 'budget':
-        return {
-          icon: 'target',
-          hue: row.budget.status === 'exceeded' ? colors.negative : colors.warning,
-        };
+        return row.budget.status === 'exceeded'
+          ? { fill: colors.negativeSurface, ink: colors.negative, lineIcon: 'target' }
+          : { fill: colors.warningSurface, ink: colors.warning, lineIcon: 'target' };
       case 'review':
-        return { icon: 'tag-outline', hue: colors.warning };
+        return { fill: tints.tag[0], ink: tints.tag[1], lineIcon: 'tag' };
       case 'recurring':
-        return { icon: 'repeat', hue: colors.accent };
-      default:
-        return {
-          icon: INSIGHT_ICONS[row.card.kind] ?? 'creation',
-          hue:
-            row.card.severity === 'warning'
-              ? colors.warning
-              : row.card.severity === 'success'
-                ? colors.positive
-                : colors.accent,
-        };
+        return { fill: colors.soft, ink: colors.accentInk, lineIcon: 'repeat' };
+      default: {
+        if (row.card.kind === 'category_increase' && row.card.category) {
+          return categoryLook(row.card.category, mode);
+        }
+        const icon = INSIGHT_ICONS[row.card.kind] ?? { lineIcon: 'sparkle' as const };
+        if (row.card.severity === 'warning') {
+          return { fill: colors.warningSurface, ink: colors.warning, ...icon };
+        }
+        if (row.card.severity === 'success') {
+          return { fill: colors.positiveSurface, ink: colors.positive, ...icon };
+        }
+        return { fill: colors.sunk, ink: colors.text, ...icon };
+      }
     }
   };
 
   return (
-    <SectionHeader
-      title="What stands out"
-      actionLabel={hasMore ? (showAll ? 'Show less' : `All ${rows.length}`) : undefined}
-      onAction={() => setShowAll((current) => !current)}>
-      <InsightCard flush testID="insights-stands-out">
+    <View>
+      <SectionHeader
+        title="What stands out"
+        actionLabel={hasMore ? (showAll ? 'Show less' : `All ${rows.length}`) : undefined}
+        onAction={() => setShowAll((current) => !current)}
+      />
+      <RaisedCard testID="insights-stands-out">
         {shown.map((row, index) => (
-          <NavRow
+          <CardRow
             key={row.key}
-            {...look(row)}
+            look={look(row)}
             title={row.title}
-            body={row.body}
+            sub={row.body}
             divider={index > 0}
             onPress={() => openStandsOutRow(row, dashboard, rangeLabel, thisMonth)}
           />
         ))}
-      </InsightCard>
-    </SectionHeader>
+      </RaisedCard>
+    </View>
   );
 }
 
@@ -349,7 +393,7 @@ const openStandsOutRow = (
  * and says they use AI credits before anything is asked.
  */
 export function AskLine({ thisMonth }: { thisMonth: boolean }) {
-  const { colors } = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   const label = thisMonth ? 'Ask Finnri about this month' : 'Ask Finnri about your spending';
   return (
     <PressableView
@@ -357,28 +401,37 @@ export function AskLine({ thisMonth }: { thisMonth: boolean }) {
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => router.push('/ask')}
-      style={[styles.askRow, { backgroundColor: colors.card, borderColor: colors.border }]}
+      style={[
+        styles.ask,
+        { backgroundColor: colors.card, borderColor: colors.edge },
+        shadows.raised,
+      ]}
       pressedStyle={styles.pressed}>
-      <MaterialCommunityIcons name="creation-outline" size={18} color={colors.text} />
-      <ThemedText style={[styles.askLabel, { color: colors.text }]}>{label}</ThemedText>
-      <MaterialCommunityIcons name="chevron-right" size={18} color={colors.muted} />
+      <Tile look={{ fill: colors.soft, ink: colors.accentInk, lineIcon: 'sparkle' }} glyph={19} />
+      <ThemedText numberOfLines={1} style={[styles.askLabel, { color: colors.text }]}>
+        {label}
+      </ThemedText>
+      <LineIcon name="chev" size={18} color={colors.muted} />
     </PressableView>
   );
 }
 
 /**
- * Reviews (P31) as two chips: this week, and the month that has finished. Both
- * open the same review screen, on its Week or Month side.
+ * Reviews (P31): this week, and the month that has finished. Both open the
+ * same review screen, on its Week or Month side. Two rows of one raised card,
+ * as the visual refresh draws a review link (board R34-Insights-States,
+ * "Reviews, as rows").
  */
 export function ReviewChips() {
   const { colors } = useThemeTokens();
   const week = thisWeekRange();
   const month = lastMonth();
-  const chips = [
+  const links = [
     {
       key: 'week',
       label: 'This week',
       spoken: `This week in review, ${week.caption}`,
+      lineIcon: 'cal' as const,
       open: () =>
         router.push({
           pathname: '/weekly-review',
@@ -389,25 +442,26 @@ export function ReviewChips() {
       key: 'month',
       label: month.name,
       spoken: `${month.name} in review`,
+      lineIcon: 'doc' as const,
       open: () => router.push({ pathname: '/monthly-review', params: { month: month.key } }),
     },
   ];
   return (
-    <View style={styles.reviews}>
-      <ThemedText tone="muted" style={styles.eyebrow}>
-        Reviews
-      </ThemedText>
-      {chips.map((chip) => (
-        <PressableView
-          key={chip.key}
-          accessibilityRole="button"
-          accessibilityLabel={chip.spoken}
-          onPress={chip.open}
-          style={[styles.reviewChip, { backgroundColor: colors.card, borderColor: colors.border }]}
-          pressedStyle={styles.pressed}>
-          <ThemedText style={[styles.askLabelText, { color: colors.text }]}>{chip.label}</ThemedText>
-        </PressableView>
-      ))}
+    <View>
+      <SectionHeader title="Reviews" />
+      <RaisedCard>
+        {links.map((link, index) => (
+          <CardRow
+            key={link.key}
+            compact
+            look={{ fill: colors.sunk, ink: colors.text, lineIcon: link.lineIcon }}
+            title={link.label}
+            accessibilityLabel={link.spoken}
+            divider={index > 0}
+            onPress={link.open}
+          />
+        ))}
+      </RaisedCard>
     </View>
   );
 }
@@ -416,44 +470,27 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.7,
   },
-  flex: {
-    flex: 1,
-    minWidth: 0,
+  glance: {
+    gap: 14,
   },
-  glanceHead: {
+  hero: {
+    marginTop: 6,
+    marginHorizontal: SCREEN_GUTTER,
+  },
+  heroHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 2,
   },
-  eyebrow: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
+  heroLabel: {
+    flexShrink: 1,
   },
-  glanceTotal: {
-    marginTop: 2,
-    fontSize: 32,
-    lineHeight: 40,
-    fontWeight: '700',
-    letterSpacing: -0.4,
+  heroAmount: {
     fontVariant: ['tabular-nums'],
   },
-  glanceLine: {
+  heroLine: {
     fontSize: 13,
-    lineHeight: 18,
-  },
-  keptRow: {
-    marginTop: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  keptText: {
-    flex: 1,
-  },
-  /** Under the text of the row above, past its 16px icon and gap. */
-  keptDetail: {
-    paddingLeft: 22,
+    lineHeight: 19,
   },
   strong: {
     fontWeight: '700',
@@ -462,63 +499,54 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
+    marginHorizontal: SCREEN_GUTTER,
   },
+  // Two to a row on any width: a fixed 48.5% and the 10 between them came to
+  // a hair more than a 360-wide phone has, and the second tile fell to the
+  // next row.
   fact: {
-    width: '48.5%',
+    flexBasis: '45%',
     flexGrow: 1,
     gap: 2,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    padding: 14,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 20,
   },
+  factIcon: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+  },
+  // Kept clear of the round icon in the tile's corner.
   factLabel: {
+    paddingRight: 30,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '600',
   },
   factValue: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '700',
+    marginTop: 10,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  factCaption: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  askRow: {
-    minHeight: 48,
+  ask: {
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    gap: 10,
+    marginHorizontal: SCREEN_GUTTER,
+    paddingLeft: 8,
+    paddingRight: 14,
     borderWidth: 1,
-    borderRadius: 24,
+    borderRadius: 28,
   },
   askLabel: {
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: '500',
-  },
-  askLabelText: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
-  },
-  reviews: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-  },
-  reviewChip: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderRadius: 22,
+    fontWeight: '700',
   },
 });

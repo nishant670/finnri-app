@@ -1,13 +1,16 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
+import { PressableView } from '@/components/ui/PressableView';
+import { RoundButton } from '@/components/ui/RoundButton';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 /**
- * The Insights chrome (board R7-Insights) — the tab's title, the period under
- * it as a chooser, and search.
+ * The Insights chrome (board R41-Insights, "Insights"): the tab's title, the
+ * period as a raised pill that opens the chooser, and search. It has no
+ * background of its own: the tinted block shows through it.
  *
  * Extracted only because the loading frame wears it too. A screen whose header
  * appears a beat after its body is a screen that visibly assembles itself, and
@@ -24,79 +27,76 @@ export function InsightsHeader({
   refreshing: boolean;
   onPickPeriod: () => void;
 }) {
-  const { colors } = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
 
   return (
     <View style={styles.header}>
-      <View style={styles.titles}>
-        <ThemedText accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
-          Insights
+      <ThemedText accessibilityRole="header" variant="tabTitle" numberOfLines={1}>
+        Insights
+      </ThemedText>
+      {/* Takes the room between the title and the pill, so the spinner comes
+          and goes without moving either. */}
+      <View style={styles.busy}>
+        {refreshing ? <ActivityIndicator size="small" color={colors.muted} /> : null}
+      </View>
+      <PressableView
+        accessibilityRole="button"
+        accessibilityLabel={`Period, ${rangeLabel}. Choose a period`}
+        onPress={onPickPeriod}
+        style={[
+          styles.period,
+          { backgroundColor: colors.card, borderColor: colors.edge },
+          shadows.raised,
+        ]}
+        pressedStyle={styles.pressed}>
+        <ThemedText numberOfLines={1} style={[styles.periodLabel, { color: colors.text }]}>
+          {rangeLabel}
         </ThemedText>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Period, ${rangeLabel}. Choose a period`}
-          onPress={onPickPeriod}
-          hitSlop={8}
-          style={styles.period}>
-          <ThemedText numberOfLines={1} style={[styles.periodLabel, { color: colors.text }]}>
-            {rangeLabel}
-          </ThemedText>
-          <MaterialCommunityIcons name="chevron-down" size={20} color={colors.text} />
-        </Pressable>
-      </View>
-      <View style={styles.actions}>
-        {refreshing ? <ActivityIndicator color={colors.muted} /> : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Search transactions"
-          onPress={() => router.push('/transactions')}
-          style={styles.iconButton}>
-          <MaterialCommunityIcons name="magnify" size={24} color={colors.text} />
-        </Pressable>
-      </View>
+        <LineIcon name="chevd" size={16} color={colors.text} />
+      </PressableView>
+      <RoundButton
+        icon="search"
+        accessibilityLabel="Search transactions"
+        onPress={() => router.push('/transactions')}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // As `TabHeader` lays a tab's title out: 56 tall, 16 before the title, 10
+  // after the last button.
   header: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
     paddingLeft: 16,
-    paddingRight: 8,
-    paddingTop: 8,
-    paddingBottom: 8,
+    paddingRight: 10,
   },
-  titles: {
+  busy: {
     flex: 1,
     minWidth: 0,
-  },
-  title: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '700',
+    alignItems: 'flex-start',
   },
   period: {
+    height: 44,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 2,
-    marginTop: 2,
+    gap: 4,
+    paddingLeft: 16,
+    paddingRight: 12,
+    borderWidth: 1,
+    borderRadius: 22,
   },
   periodLabel: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
   },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
+  pressed: {
+    opacity: 0.7,
   },
 });
