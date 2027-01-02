@@ -16,9 +16,12 @@ import Animated, {
 import { createPressGuard } from '@/components/money/RecurringSwipeRow';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
+import { getMoodIconName } from '@/constants/theme';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { categoryTile, categoryVisual } from '@/lib/categories';
 import { formatRelativeDay } from '@/lib/datetime';
 import { haptics } from '@/lib/haptics';
 import { formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/money';
@@ -95,6 +98,11 @@ type AutopayReviewCardProps = {
  *
  * Fix it only opens the edit form; the entry screen marks the charge fixed
  * once that form is saved, so closing it unchanged keeps the card.
+ *
+ * Visual refresh (board R38-Home-States, "Cards that can appear"): a raised
+ * card with the charge's round category tile, its amount without a minus
+ * (money in keeps its green plus), two 46dp buttons across the foot, and the
+ * waiting charges as two fading edges under it.
  */
 export function AutopayReviewCard({
   items,
@@ -104,7 +112,8 @@ export function AutopayReviewCard({
   onSeeAll,
   hideAmounts = false,
 }: AutopayReviewCardProps) {
-  const theme = useThemeTokens().colors;
+  const tokens = useThemeTokens();
+  const theme = tokens.colors;
   const motion = useMotion();
   const { width } = useWindowDimensions();
   const travel = useSharedValue(0);
@@ -217,39 +226,28 @@ export function AutopayReviewCard({
   const charge = describeAutopayCharge(top, hideAmounts);
   const waiting = items.length - 1;
   const title = charge.isIncome ? 'Income added for you' : 'Autopay added this';
+  const visual = categoryVisual(top.subscription?.category, charge.isIncome ? 'income' : 'expense');
+  const tile = categoryTile(visual, tokens.mode);
+  const edge = { backgroundColor: theme.card, borderColor: theme.edge };
 
   return (
-    <View className="mx-4 mb-6" testID="autopay-review-card">
+    <View style={styles.wrap} testID="autopay-review-card">
       {/* The charges still waiting, as card edges under the top one. */}
-      {waiting >= 2 ? (
-        <View
-          pointerEvents="none"
-          style={[styles.edge, { bottom: -12, left: 18, right: 18, backgroundColor: theme.card, borderColor: theme.border }]}
-        />
-      ) : null}
-      {waiting >= 1 ? (
-        <View
-          pointerEvents="none"
-          style={[styles.edge, { bottom: -6, left: 9, right: 9, backgroundColor: theme.card, borderColor: theme.border }]}
-        />
-      ) : null}
+      {waiting >= 2 ? <View pointerEvents="none" style={[styles.edge, styles.edgeFar, edge]} /> : null}
+      {waiting >= 1 ? <View pointerEvents="none" style={[styles.edge, styles.edgeNear, edge]} /> : null}
 
       <View style={styles.stage}>
         <Animated.View
           pointerEvents="none"
           style={[styles.cue, styles.cueLeading, { backgroundColor: theme.accent }, confirmCueStyle]}>
-          <MaterialCommunityIcons name="check-circle-outline" size={22} color={theme.onAccent} />
-          <ThemedText variant="captionStrong" style={{ color: theme.onAccent }}>
-            Confirm
-          </ThemedText>
+          <LineIcon name="checkc" size={22} color={theme.onAccent} />
+          <ThemedText style={[styles.cueLabel, { color: theme.onAccent }]}>Confirm</ThemedText>
         </Animated.View>
         <Animated.View
           pointerEvents="none"
-          style={[styles.cue, styles.cueTrailing, { backgroundColor: theme.secondary }, fixCueStyle]}>
-          <ThemedText variant="captionStrong" style={{ color: theme.text }}>
-            Fix it
-          </ThemedText>
-          <MaterialCommunityIcons name="pencil-outline" size={22} color={theme.text} />
+          style={[styles.cue, styles.cueTrailing, { backgroundColor: theme.sunk }, fixCueStyle]}>
+          <ThemedText style={[styles.cueLabel, { color: theme.text }]}>Fix it</ThemedText>
+          <LineIcon name="pencil" size={22} color={theme.text} />
         </Animated.View>
 
         <GestureDetector gesture={pan}>
@@ -273,10 +271,15 @@ export function AutopayReviewCard({
               if (action === 'fix') fix();
               if (action === 'seeAll') onSeeAll();
             }}
-            style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }, frontStyle]}>
-            <View className="flex-row items-center gap-2">
-              <MaterialCommunityIcons name="bank-check" size={18} color={theme.accent} />
-              <ThemedText variant="captionStrong" className="flex-1" numberOfLines={1}>
+            style={[
+              styles.card,
+              { backgroundColor: theme.card, borderColor: theme.edge },
+              tokens.shadows.raised,
+              frontStyle,
+            ]}>
+            <View style={styles.head}>
+              <LineIcon name="bankcheck" size={17} color={theme.accentInk} />
+              <ThemedText numberOfLines={1} style={[styles.headTitle, { color: theme.text }]}>
                 {title}
               </ThemedText>
               {items.length > 1 ? (
@@ -285,11 +288,12 @@ export function AutopayReviewCard({
                   accessibilityRole="button"
                   accessibilityLabel={`See all ${items.length} autopay payments`}
                   onPress={guard(onSeeAll)}
-                  pressedStyle={{ opacity: 0.6 }}
-                  hitSlop={8}>
-                  <ThemedText variant="captionStrong" style={{ color: theme.accentText }}>
+                  style={styles.seeAll}
+                  pressedStyle={styles.pressed}>
+                  <ThemedText style={[styles.seeAllLabel, { color: theme.text }]}>
                     {`1 of ${items.length} · See all`}
                   </ThemedText>
+                  <LineIcon name="chev" size={16} color={theme.text} />
                 </PressableView>
               ) : null}
             </View>
@@ -298,32 +302,54 @@ export function AutopayReviewCard({
               accessibilityRole="button"
               accessibilityLabel={`Open ${charge.name}`}
               onPress={guard(() => onOpen(top))}
-              pressedStyle={{ opacity: 0.6 }}
-              className="mt-2 flex-row items-start gap-3">
-              <View className="flex-1">
-                <ThemedText className="font-bold" numberOfLines={1}>
+              style={styles.charge}
+              pressedStyle={styles.pressed}>
+              <View style={[styles.tile, { backgroundColor: tile.background }]}>
+                <MaterialCommunityIcons
+                  name={getMoodIconName(visual.icon, tokens.mood.iconStyle) as any}
+                  size={22}
+                  color={tile.foreground}
+                />
+              </View>
+              <View style={styles.chargeText}>
+                <ThemedText numberOfLines={1} style={[styles.name, { color: theme.text }]}>
                   {charge.name}
                 </ThemedText>
                 {charge.meta ? (
-                  <ThemedText tone="muted" className="mt-0.5 text-xs" numberOfLines={1}>
+                  <ThemedText tone="muted" numberOfLines={1} style={styles.meta}>
                     {charge.meta}
                   </ThemedText>
                 ) : null}
               </View>
-              <ThemedText className="font-bold" tone={charge.isIncome ? 'positive' : 'default'}>
-                {charge.amountLabel}
+              {/* Money out has no minus; money in keeps its green plus. */}
+              <ThemedText
+                style={[styles.amount, { color: charge.isIncome ? theme.positive : theme.text }]}>
+                {charge.isIncome ? charge.amountLabel : charge.plainAmountLabel}
               </ThemedText>
             </PressableView>
 
-            <View className="mt-3 flex-row items-center gap-2">
-              <Button label="Fix it" variant="outline" height={36} disabled={busy} onPress={guard(fix)} />
-              <Button label="Confirm" height={36} loading={busy} onPress={guard(() => void confirm())} />
-              {!learned ? (
-                <ThemedText tone="muted" className="ml-1 flex-1 text-[11px]" numberOfLines={2}>
-                  Or swipe: right confirms, left fixes
-                </ThemedText>
-              ) : null}
+            <View style={styles.actions}>
+              <Button
+                label="Fix it"
+                variant="sunk"
+                height={44}
+                disabled={busy}
+                onPress={guard(fix)}
+                style={styles.action}
+              />
+              <Button
+                label="Confirm"
+                height={44}
+                loading={busy}
+                onPress={guard(() => void confirm())}
+                style={styles.action}
+              />
             </View>
+            {!learned ? (
+              <ThemedText tone="muted" style={styles.hint}>
+                Or swipe: right confirms, left fixes
+              </ThemedText>
+            ) : null}
           </Animated.View>
         </GestureDetector>
       </View>
@@ -332,19 +358,39 @@ export function AutopayReviewCard({
 }
 
 const styles = StyleSheet.create({
+  wrap: {
+    marginHorizontal: 16,
+    marginBottom: 24,
+  },
   stage: {
     position: 'relative',
   },
   card: {
-    borderRadius: 16,
+    borderRadius: 24,
     borderWidth: 1,
-    padding: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
   },
+  // Each waiting charge shows 8 of itself under the card, narrower and fainter
+  // the further back it is.
   edge: {
     position: 'absolute',
-    top: 10,
-    borderRadius: 16,
+    height: 28,
     borderWidth: 1,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+  },
+  edgeNear: {
+    bottom: -8,
+    left: 12,
+    right: 12,
+    opacity: 0.7,
+  },
+  edgeFar: {
+    bottom: -16,
+    left: 26,
+    right: 26,
+    opacity: 0.4,
   },
   cue: {
     position: 'absolute',
@@ -352,7 +398,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 16,
+    borderRadius: 24,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -363,5 +409,90 @@ const styles = StyleSheet.create({
   },
   cueTrailing: {
     justifyContent: 'flex-end',
+  },
+  cueLabel: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '800',
+  },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headTitle: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  seeAll: {
+    minWidth: 44,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  seeAllLabel: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '800',
+  },
+  charge: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  tile: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chargeText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  name: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '800',
+  },
+  meta: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  amount: {
+    fontSize: 18,
+    lineHeight: 20,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 14,
+  },
+  // 46 tall, as drawn: between two of the shared button's own heights.
+  action: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    paddingLeft: 18,
+    paddingRight: 18,
+  },
+  hint: {
+    marginTop: 10,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

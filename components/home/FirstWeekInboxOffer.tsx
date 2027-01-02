@@ -1,9 +1,9 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { firstWeekInboxOfferDone, markFirstWeekInboxOfferDone } from '@/lib/sms-inbox';
@@ -33,9 +33,7 @@ export function FirstWeekInboxOffer({ visible }: { visible: boolean }) {
   };
 
   return (
-    <View
-      testID="first-week-inbox-offer"
-      style={[styles.row, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <View testID="first-week-inbox-offer" style={[styles.row, { borderColor: colors.faint }]}>
       <PressableView
         accessibilityRole="button"
         accessibilityLabel="Got bank texts? Paste them in. Read free on your phone."
@@ -43,9 +41,9 @@ export function FirstWeekInboxOffer({ visible }: { visible: boolean }) {
           finish();
           router.push({ pathname: '/sms-inbox', params: { from: 'first_week' } });
         }}
-        pressedStyle={{ opacity: 0.7 }}
+        pressedStyle={styles.pressed}
         style={styles.main}>
-        <MaterialCommunityIcons name="message-text-outline" size={20} color={colors.accent} />
+        <LineIcon name="sms" size={18} color={colors.accentInk} />
         <View style={styles.text}>
           <ThemedText style={[styles.title, { color: colors.text }]}>
             Got bank texts? Paste them in
@@ -59,31 +57,34 @@ export function FirstWeekInboxOffer({ visible }: { visible: boolean }) {
         accessibilityRole="button"
         accessibilityLabel="Hide this suggestion"
         onPress={finish}
-        pressedStyle={{ opacity: 0.6 }}
-        hitSlop={8}
+        pressedStyle={styles.pressed}
         style={styles.close}>
-        <MaterialCommunityIcons name="close" size={18} color={colors.muted} />
+        <LineIcon name="x" size={16} color={colors.muted} />
       </PressableView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // A quiet dashed outline, not a card: it is a suggestion that can be waved off.
   row: {
     marginHorizontal: 16,
     marginTop: -8,
     marginBottom: 16,
-    paddingVertical: 10,
+    minHeight: 52,
+    paddingVertical: 6,
     paddingLeft: 14,
-    paddingRight: 6,
+    paddingRight: 4,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 16,
-    borderWidth: 1,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
   },
-  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  text: { flex: 1, gap: 2 },
-  title: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
-  body: { fontSize: 12, lineHeight: 16 },
-  close: { padding: 8 },
+  main: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  text: { flex: 1, minWidth: 0 },
+  title: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  body: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.7 },
 });

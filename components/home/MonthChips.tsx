@@ -1,9 +1,10 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
@@ -12,10 +13,19 @@ import { formatMoney, formatMoneyOrMask, MASKED_AMOUNT_SPOKEN } from '@/lib/mone
 import { OWED_ROW_MIN } from '@/lib/split-share';
 
 /**
- * The two chips on Home's month card (cleaner screens, C2, 17 Dec 2026). Each
+ * The two chips under Home's month (cleaner screens, C2, 17 Dec 2026). Each
  * was a pinned row of its own: "Friends owe you ₹3,400 · Remind" (B5, S4) and
  * the goal strip with Set aside (B2, D6). Both stay on Home, as one line.
+ *
+ * Visual refresh (board R25-A-Home): 44dp pills in the card's colour on the
+ * soft shadow, each led by a 28dp mark: friends on their tint, and the goal
+ * as a ring that fills with its percent.
  */
+
+const RING_SIZE = 28;
+const RING_STROKE = 4;
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 /** Whether the "Friends owe" chip shows: gross owed to you, from ₹100. */
 export const showsOwedChip = (amount: number) => amount >= OWED_ROW_MIN;
@@ -33,8 +43,9 @@ export function OwedChip({
   onPress: () => void;
   hideAmount?: boolean;
 }) {
-  const { colors } = useThemeTokens();
+  const { colors, shadows, tints } = useThemeTokens();
   if (!showsOwedChip(amount)) return null;
+  const [tileFill, tileInk] = tints.users;
   return (
     <PressableView
       testID="home-owed-chip"
@@ -43,10 +54,16 @@ export function OwedChip({
         hideAmount ? MASKED_AMOUNT_SPOKEN : formatMoney(amount)
       }. Open Splits to remind them.`}
       onPress={onPress}
-      hitSlop={4}
-      style={[styles.chip, styles.fixed, { borderColor: colors.border, backgroundColor: colors.background }]}
+      style={[
+        styles.chip,
+        styles.fixed,
+        { borderColor: colors.edge, backgroundColor: colors.card },
+        shadows.raised,
+      ]}
       pressedStyle={styles.pressed}>
-      <MaterialCommunityIcons name="account-multiple-outline" size={16} color={colors.text} />
+      <View style={[styles.tile, { backgroundColor: tileFill }]}>
+        <LineIcon name="users" size={15} color={tileInk} strokeWidth={1.9} />
+      </View>
       <ThemedText numberOfLines={1} style={[styles.label, { color: colors.text }]}>
         {`Friends owe ${formatMoneyOrMask(amount, hideAmount)}`}
       </ThemedText>
@@ -86,7 +103,7 @@ export const goalChipSpoken = (goal: Goal) => {
  * A long name is cut short; "goal · 75%" always shows.
  */
 export function GoalChip() {
-  const { colors } = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   const router = useRouter();
   const token = useAuthStore((state) => state.token);
   const goals = useGoals((state) => state.goals);
@@ -114,10 +131,37 @@ export function GoalChip() {
       accessibilityRole="button"
       accessibilityLabel={`${goalChipSpoken(goal)} Open goal.`}
       onPress={() => router.push({ pathname: '/goals/[id]', params: { id: String(goal.id) } })}
-      hitSlop={4}
-      style={[styles.chip, styles.shrinks, { borderColor: colors.border, backgroundColor: colors.background }]}
+      style={[
+        styles.chip,
+        styles.shrinks,
+        { borderColor: colors.edge, backgroundColor: colors.card },
+        shadows.raised,
+      ]}
       pressedStyle={styles.pressed}>
-      <MaterialCommunityIcons name="bullseye-arrow" size={16} color={colors.text} />
+      <Svg width={RING_SIZE} height={RING_SIZE}>
+        <Circle
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          fill="none"
+          stroke={colors.sunk}
+          strokeWidth={RING_STROKE}
+        />
+        {/* From the top, clockwise. Nothing at 0: a round cap alone would draw a dot. */}
+        {percent > 0 ? (
+          <Circle
+            cx={RING_SIZE / 2}
+            cy={RING_SIZE / 2}
+            r={RING_RADIUS}
+            fill="none"
+            stroke={colors.accent}
+            strokeWidth={RING_STROKE}
+            strokeLinecap="round"
+            strokeDasharray={`${(RING_LENGTH * percent) / 100} ${RING_LENGTH}`}
+            transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+          />
+        ) : null}
+      </Svg>
       <ThemedText
         testID="home-goal-chip-name"
         numberOfLines={1}
@@ -133,14 +177,21 @@ export function GoalChip() {
 
 const styles = StyleSheet.create({
   chip: {
-    height: 32,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingLeft: 10,
+    gap: 7,
+    paddingLeft: 6,
     paddingRight: 12,
-    borderRadius: 16,
+    borderRadius: 22,
     borderWidth: 1,
+  },
+  tile: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    borderRadius: RING_SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   fixed: {
     flexShrink: 0,
@@ -152,7 +203,8 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   name: {
     flexShrink: 1,
@@ -160,7 +212,7 @@ const styles = StyleSheet.create({
   },
   // Sits a word-space after the name, not a full chip gap.
   suffix: {
-    marginLeft: -2,
+    marginLeft: -3,
   },
   pressed: {
     opacity: 0.7,

@@ -1,16 +1,17 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { Button } from '@/components/ui/Button';
+import { LineIcon, type LineIconName } from '@/components/ui/LineIcon';
 import { Card } from '@/components/ui/theme-primitives';
 import { SkeletonFrame, SkeletonRows } from '@/components/ui/Skeleton';
 import { PressableView } from '@/components/ui/PressableView';
-import { StateView } from '@/components/ui/StateView';
 import { ThemedText } from '@/components/themed-text';
 import { Transaction } from '@/types/transaction';
 import { TransactionItem } from '@/components/home/TransactionItem';
 import { encodeFrame } from '@/hooks/use-shared-element';
+import { getFriendlyErrorMessage } from '@/lib/api-error';
 import { groupTransactionsBySection } from '@/lib/transactions';
 import { toAmountString } from '@/lib/money';
 import { useMotion } from '@/hooks/use-motion';
@@ -28,29 +29,73 @@ type HomeRecentActivityProps = {
 };
 
 /**
- * "Recent activity" with its "See all" link: 14/700 on the left, the link in
- * ink with a chevron on the right (board R3-Home). Not the shared
- * `SectionHeader`, which still sits on the old 24 gutter other screens use.
+ * "Recent activity" with its "See all" link: the section's title on the left,
+ * the link in ink with a chevron on the right (visual refresh, board
+ * R25-A-Home). Not the shared `SectionHeader`, whose link is a different
+ * weight and whose row is not a 44dp target.
  */
 function RecentActivityHeader({ onSeeAll }: { onSeeAll?: () => void }) {
   const { colors } = useThemeTokens();
 
   return (
     <View style={styles.header}>
-      <ThemedText accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+      <ThemedText accessibilityRole="header" variant="sectionTitle" style={[styles.heading, { color: colors.text }]}>
         Recent activity
       </ThemedText>
       {onSeeAll ? (
-        <Pressable
+        <PressableView
           accessibilityRole="button"
           onPress={onSeeAll}
           hitSlop={10}
-          style={styles.seeAll}>
+          style={styles.seeAll}
+          pressedStyle={styles.pressed}>
           <ThemedText style={[styles.seeAllLabel, { color: colors.text }]}>See all</ThemedText>
-          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.text} />
-        </Pressable>
+          <LineIcon name="chev" size={16} color={colors.text} />
+        </PressableView>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The card for "nothing here" and "did not load" (board R38-Home-States): a
+ * round tile, a line and its reason, and one button under them.
+ */
+function ActivityNotice({
+  icon,
+  title,
+  message,
+  actionLabel,
+  actionIcon,
+  onAction,
+}: {
+  icon: LineIconName;
+  title: string;
+  message: string;
+  actionLabel?: string;
+  actionIcon?: 'plus';
+  onAction?: () => void;
+}) {
+  const { colors } = useThemeTokens();
+  return (
+    <Card inset style={styles.notice}>
+      <View style={[styles.noticeTile, { backgroundColor: colors.sunk }]}>
+        <LineIcon name={icon} size={21} color={colors.text} />
+      </View>
+      <ThemedText style={[styles.noticeTitle, { color: colors.text }]}>{title}</ThemedText>
+      <ThemedText tone="muted" style={styles.noticeBody}>
+        {message}
+      </ThemedText>
+      {actionLabel && onAction ? (
+        <Button
+          label={actionLabel}
+          icon={actionIcon}
+          height={44}
+          onPress={onAction}
+          style={styles.noticeButton}
+        />
+      ) : null}
+    </Card>
   );
 }
 
@@ -84,10 +129,10 @@ export function HomeRecentActivity({
 
   if (entriesError) {
     return (
-      <StateView
-        icon="wifi-off"
+      <ActivityNotice
+        icon="refresh"
         title="Activity did not load"
-        message={entriesError}
+        message={getFriendlyErrorMessage(entriesError, entriesError)}
         actionLabel="Try again"
         onAction={() => {
           // Retry everything the outage took down, not just the feed. The
@@ -104,28 +149,14 @@ export function HomeRecentActivity({
     return (
       <View>
         <RecentActivityHeader />
-        <Card inset style={styles.emptyCard}>
-          <View style={[styles.emptyTile, { backgroundColor: colors.secondary }]}>
-            <MaterialCommunityIcons name="receipt-text-outline" size={20} color={colors.text} />
-          </View>
-          <View style={styles.emptyText}>
-            <ThemedText style={[styles.emptyTitle, { color: colors.text }]}>
-              No activity yet
-            </ThemedText>
-            <ThemedText tone="muted" style={styles.emptyBody}>
-              Your entries show up here.
-            </ThemedText>
-            {onAddFirstEntry ? (
-              <PressableView
-                accessibilityRole="button"
-                onPress={onAddFirstEntry}
-                style={styles.firstEntryButton}
-                pressedStyle={styles.firstEntryPressed}>
-                <ThemedText style={styles.firstEntryLabel}>Log an expense</ThemedText>
-              </PressableView>
-            ) : null}
-          </View>
-        </Card>
+        <ActivityNotice
+          icon="list"
+          title="No activity yet"
+          message="Your entries show up here."
+          actionLabel={onAddFirstEntry ? 'Log an expense' : undefined}
+          actionIcon="plus"
+          onAction={onAddFirstEntry}
+        />
       </View>
     );
   }
@@ -219,75 +250,77 @@ export function HomeRecentActivity({
 }
 
 const styles = StyleSheet.create({
-  firstEntryButton: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44, marginTop: 2 },
-  firstEntryPressed: { opacity: 0.7 },
-  firstEntryLabel: { fontSize: 13, fontWeight: '700' },
+  // 10 under whatever is above it: the feed's cards each leave 12.
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 32,
-    marginTop: 10,
-    marginBottom: 8,
+    minHeight: 44,
+    marginTop: -2,
+    marginBottom: 2,
     marginHorizontal: 16,
   },
   heading: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '700',
+    letterSpacing: -0.1,
   },
   seeAll: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    minHeight: 32,
+    minHeight: 44,
   },
   seeAllLabel: {
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  pressed: {
+    opacity: 0.7,
   },
   listCard: {
     padding: 0,
     overflow: 'hidden',
   },
   dayLabel: {
-    height: 34,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
+    height: 32,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 16,
+    paddingBottom: 2,
   },
   dayLabelText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
   },
-  // `padding` restated so it replaces Card's own, not just its left side.
-  emptyCard: {
-    flexDirection: 'row',
+  // `padding` restated so it replaces Card's own.
+  notice: {
     alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    paddingLeft: 14,
+    padding: 16,
+    paddingVertical: 20,
   },
-  emptyTile: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  noticeTile: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyText: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  emptyTitle: {
+  noticeTitle: {
+    marginTop: 8,
     fontSize: 15,
     lineHeight: 20,
-    fontWeight: '700',
+    fontWeight: '800',
+    textAlign: 'center',
   },
-  emptyBody: {
+  noticeBody: {
     fontSize: 13,
     lineHeight: 18,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  noticeButton: {
+    marginTop: 12,
+    paddingLeft: 18,
+    paddingRight: 18,
   },
 });

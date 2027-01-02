@@ -62,11 +62,12 @@ const goal = readGoal({
 afterEach(() => act(() => useGoals.setState({ goals: [], loadedFor: null, loadedAt: 0 })));
 
 describe('Home month card', () => {
-  it('is one line: "₹X spent in <Month>", and opens Insights', async () => {
+  // Visual refresh: the label leads ("Spent in December"), the figure under it.
+  it('says "Spent in <Month>" over the figure, and opens Insights', async () => {
     const onPress = jest.fn();
     const screen = await render(<MonthStrip dashboard={dashboard()} loading={false} onPress={onPress} />);
     expect(screen.getByTestId('month-strip-amount').props.children).toBe('₹24,500');
-    expect(screen.getByText('spent in December')).toBeTruthy();
+    expect(screen.getByText('Spent in December')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('month-strip'));
     expect(onPress).toHaveBeenCalledTimes(1);
   });

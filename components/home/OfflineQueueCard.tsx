@@ -1,8 +1,10 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { PressableView } from '@/components/ui/PressableView';
+import { Button } from '@/components/ui/Button';
+import { LineIcon, type LineIconName } from '@/components/ui/LineIcon';
+import { Card } from '@/components/ui/theme-primitives';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { formatMoneyOrMask } from '@/lib/money';
 import type { QueuedSave } from '@/lib/offline-queue';
@@ -20,6 +22,10 @@ export const describeWaiting = (items: QueuedSave[], hideAmount = false) => {
 /**
  * Saves kept on this phone because Finnri didn't answer. They are not in the
  * totals or balances above until they are sent.
+ *
+ * Visual refresh (board R38-Home-States, "Cards when something went wrong"):
+ * one raised card for what waits, with Send now across it, and a card of its
+ * own for each save that was refused or kept failing.
  */
 export function OfflineQueueCard({
   items,
@@ -48,98 +54,168 @@ export function OfflineQueueCard({
     `${formatMoneyOrMask(Number(item.payload.amount) || 0, hideAmounts, { sign: 'never' })}${
       item.payload.title ? ` · ${item.payload.title}` : ''
     }`;
-  const action = (text: string, color: string, accessibilityLabel: string, onPress: () => void) => (
-    <PressableView
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
-      style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' }}
-      pressedStyle={{ opacity: 0.6 }}>
-      <ThemedText className="text-sm font-bold" style={{ color }}>
-        {text}
-      </ThemedText>
-    </PressableView>
+  /** The round tile, the line and its reason, and whatever sits at the row's end. */
+  const row = (
+    icon: LineIconName,
+    tone: 'warning' | 'negative',
+    title: ReactNode,
+    detail: ReactNode,
+    end?: ReactNode
+  ) => (
+    <View style={styles.row}>
+      <View
+        style={[
+          styles.tile,
+          { backgroundColor: tone === 'warning' ? colors.warningSurface : colors.negativeSurface },
+        ]}>
+        <LineIcon
+          name={icon}
+          size={21}
+          color={tone === 'warning' ? colors.warning : colors.negative}
+          strokeWidth={1.9}
+        />
+      </View>
+      <View style={styles.text}>
+        <ThemedText numberOfLines={2} style={[styles.title, { color: colors.text }]}>
+          {title}
+        </ThemedText>
+        <ThemedText tone="muted" numberOfLines={3} style={styles.detail}>
+          {detail}
+        </ThemedText>
+      </View>
+      {end}
+    </View>
   );
 
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      className="mx-4 mb-3 gap-2 rounded-2xl border p-4"
-      style={{ backgroundColor: colors.card, borderColor: colors.border }}>
+    <View accessibilityLiveRegion="polite" style={styles.stack}>
       {waiting.length > 0 ? (
-        <View className="flex-row items-center gap-3">
-          <MaterialCommunityIcons name="cloud-upload-outline" size={20} color={colors.accent} />
-          <View style={{ flex: 1 }}>
-            <ThemedText className="text-sm font-bold">Waiting to send</ThemedText>
-            <ThemedText variant="caption" tone="muted">
+        <Card inset style={styles.card}>
+          {row(
+            'clock',
+            'warning',
+            'Waiting to send',
+            <>
               {describeWaiting(waiting, hideAmounts)} saved on this phone. Not in your totals until sent.
-            </ThemedText>
-          </View>
-          {isSending ? (
-            <ActivityIndicator size="small" color={colors.accent} />
-          ) : (
-            <PressableView
-              accessibilityRole="button"
-              accessibilityLabel="Send waiting saves now"
-              onPress={onSendNow}
-              style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' }}
-              pressedStyle={{ opacity: 0.6 }}>
-              <ThemedText className="text-sm font-bold" style={{ color: colors.accentText }}>
-                Send now
-              </ThemedText>
-            </PressableView>
+            </>
           )}
-        </View>
+          <Button
+            label="Send now"
+            icon="refresh"
+            height={44}
+            loading={isSending}
+            accessibilityLabel="Send waiting saves now"
+            onPress={onSendNow}
+            style={styles.across}
+          />
+        </Card>
       ) : null}
       {refused.map((item) => (
-        <View key={item.idempotencyKey} className="flex-row items-center gap-3">
-          <MaterialCommunityIcons name="alert-circle-outline" size={20} color={colors.negative} />
-          <View style={{ flex: 1 }}>
-            <ThemedText className="text-sm font-bold" numberOfLines={1}>
+        <Card inset key={item.idempotencyKey} style={styles.card}>
+          {row(
+            'xc',
+            'negative',
+            <>
               {formatMoneyOrMask(Number(item.payload.amount) || 0, hideAmounts, { sign: 'never' })}
               {item.payload.title ? ` · ${item.payload.title}` : ''}{" wasn't saved"}
-            </ThemedText>
-            <ThemedText variant="caption" tone="muted" numberOfLines={2}>
-              {item.message || 'Finnri refused this save.'}
-            </ThemedText>
-          </View>
-          <PressableView
-            accessibilityRole="button"
-            accessibilityLabel={`Discard the ${item.payload.title || 'waiting'} save`}
-            onPress={() => onDiscard(item)}
-            style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' }}
-            pressedStyle={{ opacity: 0.6 }}>
-            <ThemedText className="text-sm font-bold" style={{ color: colors.negative }}>
-              Discard
-            </ThemedText>
-          </PressableView>
-        </View>
+            </>,
+            item.message || 'Finnri refused this save.',
+            <Button
+              label="Discard"
+              variant="sunk"
+              height={44}
+              accessibilityLabel={`Discard the ${item.payload.title || 'waiting'} save`}
+              onPress={() => onDiscard(item)}
+              style={styles.end}
+            />
+          )}
+        </Card>
       ))}
       {failed.map((item) => (
-        <View key={item.idempotencyKey} className="flex-row items-center gap-3">
-          <MaterialCommunityIcons name="cloud-alert-outline" size={20} color={colors.negative} />
-          <View style={{ flex: 1 }}>
-            <ThemedText className="text-sm font-bold" numberOfLines={1}>
+        <Card inset key={item.idempotencyKey} style={styles.card}>
+          {row(
+            'xc',
+            'negative',
+            <>
               {"Couldn't save "}
               {label(item)}
-            </ThemedText>
-            <ThemedText variant="caption" tone="muted" numberOfLines={2}>
-              {item.message || "Finnri had a problem on its side."} Not in your totals.
-            </ThemedText>
-          </View>
-          {isSending
-            ? null
-            : action(
-                'Try again',
-                colors.accent,
-                `Try saving ${item.payload.title || 'this'} again`,
-                () => onRetry(item)
-              )}
-          {action('Discard', colors.negative, `Discard the ${item.payload.title || 'failed'} save`, () =>
-            onDiscard(item)
+            </>,
+            <>{item.message || 'Finnri had a problem on its side.'} Not in your totals.</>
           )}
-        </View>
+          <View style={styles.actions}>
+            {isSending ? null : (
+              <Button
+                label="Try again"
+                icon="refresh"
+                height={44}
+                accessibilityLabel={`Try saving ${item.payload.title || 'this'} again`}
+                onPress={() => onRetry(item)}
+                style={styles.grow}
+              />
+            )}
+            <Button
+              label="Discard"
+              variant="sunk"
+              height={44}
+              accessibilityLabel={`Discard the ${item.payload.title || 'failed'} save`}
+              onPress={() => onDiscard(item)}
+              style={isSending ? styles.grow : styles.end}
+            />
+          </View>
+        </Card>
       ))}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  stack: {
+    gap: 10,
+    marginBottom: 12,
+  },
+  // `padding` restated so it replaces Card's own.
+  card: {
+    padding: 14,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  tile: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  text: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+  },
+  detail: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  across: {
+    marginTop: 12,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  grow: {
+    flex: 1,
+  },
+  end: {
+    paddingLeft: 17,
+    paddingRight: 17,
+  },
+});

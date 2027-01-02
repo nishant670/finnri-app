@@ -1,10 +1,10 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
-import { withAlpha } from '@/constants/theme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 export type GetStartedStep = {
@@ -69,10 +69,11 @@ export const getStartedSteps = ({
 ];
 
 /**
- * "Get started" on an empty Home (board R1-Home-Empty-Proposals, P5): a 14/700
- * heading with "N of 3 done", then one card of 56dp rows, each a tinted tile,
- * a title and what it gets you, and a chevron. A finished step keeps its row
- * with a tick, so the count and the list agree.
+ * "Get started" on an empty Home (P5; visual refresh, board R38-Home-States,
+ * "Home, day one"): one raised card with its heading and "N of 4 done"
+ * inside, then 60dp rows, each a round tick box, a title and what it gets
+ * you, and a chevron. A finished step keeps its row with the box ticked, so
+ * the count and the list agree.
  */
 export function GetStartedCard({
   steps,
@@ -91,68 +92,50 @@ export function GetStartedCard({
   /** Shows a close button on the compact row. */
   onDismiss?: () => void;
 }) {
-  const { colors } = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   const done = steps.filter((step) => step.done).length;
   const [expanded, setExpanded] = useState(false);
+  const cardStyle = [styles.card, { backgroundColor: colors.card, borderColor: colors.edge }, shadows.raised];
 
-  const stepRows = (bordered: boolean) =>
+  const stepRows = (ruledFirst: boolean) =>
     steps.map((step, index) => (
-      <PressableView
-        key={step.key}
-        accessibilityRole="button"
-        accessibilityState={{ checked: step.done }}
-        accessibilityLabel={`${step.title}${step.done ? ', done' : ''}`}
-        onPress={() => onOpen(step)}
-        style={[
-          styles.row,
-          bordered || index > 0 ? { borderTopWidth: 1, borderTopColor: colors.border } : null,
-        ]}
-        pressedStyle={styles.pressed}>
-        <View
-          style={[
-            styles.tile,
-            {
-              backgroundColor: step.done ? withAlpha(colors.positive, 0.14) : colors.secondary,
-            },
-          ]}>
-          <MaterialCommunityIcons
-            name={step.done ? 'check' : step.icon}
-            size={18}
-            color={step.done ? colors.positive : colors.text}
-          />
-        </View>
-        <View style={styles.text}>
-          <ThemedText
-            numberOfLines={1}
-            style={[
-              styles.title,
-              { color: step.done ? colors.muted : colors.text },
-              step.done ? styles.titleDone : null,
-            ]}>
-            {step.title}
-          </ThemedText>
-          <ThemedText tone="muted" numberOfLines={1} style={styles.detail}>
-            {step.detail}
-          </ThemedText>
-        </View>
-        <MaterialCommunityIcons
-          name="chevron-right"
-          size={18}
-          color={withAlpha(colors.text, 0.6)}
-        />
-      </PressableView>
+      <View key={step.key}>
+        {ruledFirst || index > 0 ? (
+          <View style={[styles.rule, { backgroundColor: colors.border }]} />
+        ) : null}
+        <PressableView
+          accessibilityRole="button"
+          accessibilityState={{ checked: step.done }}
+          accessibilityLabel={`${step.title}${step.done ? ', done' : ''}`}
+          onPress={() => onOpen(step)}
+          style={styles.row}
+          pressedStyle={styles.pressed}>
+          {step.done ? (
+            <View style={[styles.box, { backgroundColor: colors.accent }]}>
+              <LineIcon name="check" size={16} color={colors.onAccent} strokeWidth={2.6} />
+            </View>
+          ) : (
+            <View style={[styles.box, styles.boxOpen, { borderColor: colors.off }]} />
+          )}
+          <View style={styles.text}>
+            <ThemedText
+              numberOfLines={1}
+              style={[styles.title, { color: step.done ? colors.muted : colors.text }]}>
+              {step.title}
+            </ThemedText>
+            <ThemedText tone="muted" numberOfLines={1} style={styles.detail}>
+              {step.detail}
+            </ThemedText>
+          </View>
+          {step.done ? null : <LineIcon name="chev" size={18} color={colors.muted} />}
+        </PressableView>
+      </View>
     ));
 
   if (compact) {
     return (
-      <View
-        testID="get-started-compact"
-        style={[
-          styles.card,
-          styles.compactSection,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}>
-        <View style={styles.row}>
+      <View testID="get-started-compact" style={[cardStyle, styles.compactSection]}>
+        <View style={styles.compactRow}>
           <PressableView
             testID="get-started-toggle"
             accessibilityRole="button"
@@ -161,35 +144,29 @@ export function GetStartedCard({
             onPress={() => setExpanded((open) => !open)}
             style={styles.compactMain}
             pressedStyle={styles.pressed}>
-            <View style={[styles.tile, { backgroundColor: colors.selectedFill }]}>
-              <MaterialCommunityIcons name="flag-checkered" size={18} color={colors.text} />
+            <View style={[styles.tile, { backgroundColor: colors.soft }]}>
+              <LineIcon name="flag" size={19} color={colors.accentInk} strokeWidth={1.9} />
             </View>
-            <View style={styles.text}>
-              <ThemedText numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+            <View style={styles.compactText}>
+              <ThemedText numberOfLines={1} style={[styles.compactTitle, { color: colors.text }]}>
                 Finish setting up
               </ThemedText>
-              <View style={styles.progressLine}>
-                <View style={[styles.progressTrack, { backgroundColor: colors.track }]}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        width: `${Math.round((done / Math.max(steps.length, 1)) * 100)}%`,
-                        backgroundColor: colors.accent,
-                      },
-                    ]}
-                  />
-                </View>
-                <ThemedText tone="muted" style={styles.detail}>
-                  {done} of {steps.length} done
-                </ThemedText>
+              <View style={[styles.progressTrack, { backgroundColor: colors.sunk }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${Math.round((done / Math.max(steps.length, 1)) * 100)}%`,
+                      backgroundColor: colors.accent,
+                    },
+                  ]}
+                />
               </View>
+              <ThemedText tone="muted" style={styles.detail}>
+                {done} of {steps.length} done
+              </ThemedText>
             </View>
-            <MaterialCommunityIcons
-              name={expanded ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color={withAlpha(colors.text, 0.6)}
-            />
+            <LineIcon name={expanded ? 'chevu' : 'chevd'} size={20} color={colors.muted} />
           </PressableView>
           {onDismiss ? (
             <PressableView
@@ -197,10 +174,9 @@ export function GetStartedCard({
               accessibilityRole="button"
               accessibilityLabel="Hide Finish setting up"
               onPress={onDismiss}
-              hitSlop={8}
               style={styles.close}
               pressedStyle={styles.pressed}>
-              <MaterialCommunityIcons name="close" size={18} color={colors.muted} />
+              <LineIcon name="x" size={18} color={colors.muted} />
             </PressableView>
           ) : null}
         </View>
@@ -210,113 +186,135 @@ export function GetStartedCard({
   }
 
   return (
-    <View style={styles.section}>
+    <View style={[cardStyle, styles.section]}>
       <View style={styles.header}>
-        <ThemedText accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+        <ThemedText
+          accessibilityRole="header"
+          variant="sectionTitle"
+          style={[styles.heading, { color: colors.text }]}>
           Get started
         </ThemedText>
         <ThemedText tone="muted" style={styles.count}>
           {done} of {steps.length} done
         </ThemedText>
       </View>
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        {stepRows(false)}
-      </View>
+      {stepRows(false)}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  card: {
+    marginHorizontal: 16,
+    borderWidth: 1,
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
   section: {
-    marginTop: 8,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginHorizontal: 16,
-    marginBottom: 10,
+    paddingTop: 14,
+    paddingHorizontal: 16,
+    paddingBottom: 4,
   },
   heading: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '700',
+    flex: 1,
   },
   count: {
     fontSize: 12,
     lineHeight: 16,
-  },
-  card: {
-    marginHorizontal: 16,
-    borderWidth: 1,
-    borderRadius: 16,
-    overflow: 'hidden',
+    fontWeight: '600',
   },
   compactSection: {
-    marginTop: 4,
-    marginBottom: 14,
+    marginBottom: 12,
+  },
+  compactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingLeft: 14,
+    paddingRight: 4,
   },
   compactMain: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
-  progressLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
+  compactText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  compactTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
   },
   progressTrack: {
-    width: 64,
-    height: 4,
-    borderRadius: 2,
+    height: 6,
+    borderRadius: 3,
     overflow: 'hidden',
   },
   progressFill: {
-    height: 4,
-    borderRadius: 2,
+    height: 6,
+    borderRadius: 3,
   },
   close: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  /** Starts under the words, not the tick box. */
+  rule: {
+    height: 1,
+    marginLeft: 52,
+    marginRight: 16,
+  },
   row: {
-    minHeight: 56,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingLeft: 14,
-    paddingRight: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
+  box: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boxOpen: {
+    borderWidth: 2,
+  },
   tile: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   text: {
     flex: 1,
     minWidth: 0,
+    gap: 1,
   },
   title: {
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '600',
-  },
-  titleDone: {
-    textDecorationLine: 'line-through',
   },
   detail: {
     fontSize: 12,
     lineHeight: 16,
+    fontWeight: '500',
   },
   pressed: {
     opacity: 0.7,

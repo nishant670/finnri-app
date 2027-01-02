@@ -1,14 +1,14 @@
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
+import { LineIcon, type LineIconName } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
-import { mixHex, withAlpha } from '@/constants/theme';
+import { Fonts } from '@/constants/theme';
 import { useAudioLevel } from '@/hooks/use-audio-level';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { haptics } from '@/lib/haptics';
 import { CAPTURE_HINTS, useSpeakLanguage } from '@/lib/speak-language';
 import { MAX_RECORDING_SECONDS, MAX_ITEMS_PER_PROMPT, RECORDING_WARN_SECONDS } from '@/lib/voice-batch';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { AudioRecorder } from 'expo-audio';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
@@ -69,13 +69,18 @@ const LOUD_OPACITY = 0.42;
 /** The button holds this while recording, per the spec. */
 const RECORDING_BUTTON_SCALE = 1.04;
 
-/** The mic, and the 6dp tinted halo drawn around it (board R1-Home-Empty). */
-const MIC_SIZE = 64;
-const MIC_HALO = 6;
+/** The mic, and the 8dp halo ring drawn around it (board R25-A-Home). */
+const MIC_SIZE = 72;
+const MIC_HALO = 8;
 const MIC_FRAME = MIC_SIZE + MIC_HALO * 2;
 
-/** How far the halo sits from the card toward the accent. */
-const HALO_TINT = 0.18;
+/**
+ * How much of the card's foot stays page-coloured behind the low-credit line:
+ * the line itself and the card's round corners above it. The line sits under
+ * the card, on the page; without this the feed would show through its words
+ * while it scrolls past a card that is held open.
+ */
+const NOTE_BACKDROP = 84;
 
 /** How long a sample prompt stays up before the next one fades in. */
 const PROMPT_ROTATE_MS = 2600;
@@ -141,8 +146,8 @@ type VoiceInputCardProps = {
    */
   creditBlock?: CaptureCreditBlock | null;
   /**
-   * A quiet status strip at the card's foot while credits are running low,
-   * such as "8 AI credits left today · View plans" (P1).
+   * A quiet status line under the card while credits are running low, such
+   * as "8 AI credits left today · View plans" (P1).
    */
   creditNote?: CaptureCreditNote | null;
 };
@@ -342,49 +347,69 @@ export function VoiceInputCard({
     opacity: textEntryAnim.value,
     transform: [{ translateY: interpolate(textEntryAnim.value, [0, 1], [-8, 0]) }],
   }));
-  const halo = mixHex(colors.card, colors.accent, HALO_TINT);
   // Three ways in don't fit side by side on a narrow phone, so each stacks its
   // icon over its label.
   const stacked = Boolean(onScanBill && onAddManually);
   const busy = isProcessing || isRecording;
+  // The card has two faces: the mic, and the field you type in. Listening
+  // always shows the mic, whichever one was up when it started.
+  const typing = shouldShowTextInput && !isRecording;
 
-  const cardStyle = [styles.card, { backgroundColor: colors.card, borderColor: colors.border }];
+  const cardStyle = [
+    styles.card,
+    { backgroundColor: colors.card, borderColor: colors.edge },
+    theme.shadows.lifted,
+  ];
 
-  const creditLink = (text: string | null | undefined, actionLabel: string, onAction: () => void) => (
-    <PressableView
-      accessibilityRole="button"
-      accessibilityLabel={text ? `${text}. ${actionLabel}` : actionLabel}
-      onPress={onAction}
-      style={[styles.creditLink, { borderTopColor: colors.border }]}
-      pressedStyle={styles.pressed}>
-      <ThemedText tone="muted" numberOfLines={1} style={[styles.caption, styles.creditLinkText]}>
-        {text ?? ''}
-      </ThemedText>
-      <View style={styles.creditLinkAction}>
-        <ThemedText style={[styles.creditLinkLabel, { color: colors.text }]}>{actionLabel}</ThemedText>
-        <MaterialCommunityIcons name="chevron-right" size={16} color={colors.text} />
-      </View>
-    </PressableView>
-  );
+  /** One of the foot's equal shares: a small drawn icon and its label. */
+  const footAction = (
+    label: string,
+    icon: LineIconName,
+    onPress: (() => void) | undefined,
+    options: {
+      testID?: string;
+      hint?: string;
+      disabled?: boolean;
+      /** Icon over label; side by side only where two ways in have the room. */
+      stack?: boolean;
+    } = {}
+  ) => {
+    const stack = options.stack ?? true;
+    return (
+      <PressableView
+        testID={options.testID}
+        accessibilityRole="button"
+        accessibilityHint={options.hint}
+        onPress={onPress}
+        disabled={options.disabled}
+        style={[styles.footerAction, stack && styles.footerActionStacked, options.disabled && styles.inactive]}
+        pressedStyle={styles.pressed}>
+        <LineIcon name={icon} size={18} color={colors.muted} />
+        <ThemedText
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={[styles.footerLabel, { color: colors.text }]}>
+          {label}
+        </ThemedText>
+      </PressableView>
+    );
+  };
+  const footDivider = <View style={[styles.footerDivider, { backgroundColor: colors.border }]} />;
 
-  // Out of AI credits (P1, board R1-Home-UsedUp-Proposals). Not shown over a
+  // Out of AI credits (P1, board R38-Home-Capture). Not shown over a
   // recording or a parse already under way: those finish first.
   if (creditBlock && !isRecording && !isProcessing && !hasRecording) {
     return (
-      <View style={cardStyle} accessibilityRole="alert">
+      <View style={[cardStyle, styles.cardBlocked]} accessibilityRole="alert">
         <View style={styles.hero}>
-          <View style={[styles.micFrame, { backgroundColor: mixHex(colors.card, colors.track, 0.5) }]}>
+          <View style={styles.micFrame}>
             <View
               accessible
               accessibilityRole="button"
               accessibilityLabel="Voice capture paused"
               accessibilityState={{ disabled: true }}
-              style={[styles.mic, { backgroundColor: colors.track }]}>
-              <MaterialCommunityIcons
-                name="microphone-off"
-                size={28}
-                color={withAlpha(colors.text, 0.5)}
-              />
+              style={[styles.mic, { backgroundColor: colors.sunk }]}>
+              <LineIcon name="mic" size={30} color={colors.muted} />
             </View>
           </View>
           <View style={styles.heroText}>
@@ -394,22 +419,39 @@ export function VoiceInputCard({
             </ThemedText>
           </View>
           {creditBlock.onDismiss ? (
-            <Pressable
+            <PressableView
               accessibilityRole="button"
               accessibilityLabel="Dismiss"
               onPress={creditBlock.onDismiss}
-              hitSlop={8}
-              style={[styles.iconButton, styles.dismiss]}>
-              <MaterialCommunityIcons name="close" size={20} color={colors.muted} />
-            </Pressable>
+              style={styles.dismiss}
+              pressedStyle={styles.pressed}>
+              <LineIcon name="x" size={18} color={colors.muted} />
+            </PressableView>
           ) : null}
         </View>
-        {onAddManually ? (
-          <View style={styles.blockedAction}>
-            <Button label="Add manually" icon="plus" height={48} onPress={onAddManually} />
-          </View>
+        <View style={styles.blockedActions}>
+          <Button
+            label={creditBlock.actionLabel}
+            height={44}
+            onPress={creditBlock.onAction}
+            style={[styles.blockedButton, styles.blockedMain]}
+          />
+          {onAddManually ? (
+            <Button
+              label="Add manually"
+              variant="sunk"
+              icon="plus"
+              height={44}
+              onPress={onAddManually}
+              style={styles.blockedButton}
+            />
+          ) : null}
+        </View>
+        {creditBlock.footnote ? (
+          <ThemedText tone="muted" style={styles.footnote}>
+            {creditBlock.footnote}
+          </ThemedText>
         ) : null}
-        {creditLink(creditBlock.footnote, creditBlock.actionLabel, creditBlock.onAction)}
       </View>
     );
   }
@@ -420,9 +462,9 @@ export function VoiceInputCard({
     return (
       <View style={cardStyle}>
         <View style={styles.hero}>
-          <View style={[styles.micFrame, { backgroundColor: halo }]}>
-            <View style={[styles.mic, { backgroundColor: colors.card }]}>
-              <ActivityIndicator color={colors.text} />
+          <View style={styles.micFrame}>
+            <View style={[styles.mic, { backgroundColor: colors.soft }]}>
+              <ActivityIndicator color={colors.accentInk} />
             </View>
           </View>
           <View style={styles.heroText}>
@@ -431,20 +473,18 @@ export function VoiceInputCard({
               style={[styles.title, { color: colors.text }]}>
               Reading your recording…
             </ThemedText>
+            <ThemedText tone="muted" style={styles.body}>
+              This takes a few seconds.
+            </ThemedText>
           </View>
         </View>
         {onCancelProcessing ? (
-          <View style={[styles.footerActions, { borderTopColor: colors.border }]}>
-            <Button
-              label="Cancel"
-              variant="outline"
-              icon="close"
-              height={44}
-              onPress={onCancelProcessing}
-              style={styles.footerButton}
-            />
+          <View style={[styles.footer, { borderTopColor: colors.border }]}>
+            {footAction('Cancel', 'x', onCancelProcessing)}
           </View>
-        ) : null}
+        ) : (
+          <View style={styles.noFooter} />
+        )}
       </View>
     );
   }
@@ -456,9 +496,10 @@ export function VoiceInputCard({
     return (
       <View style={cardStyle}>
         <View style={styles.hero}>
-          <View style={[styles.micFrame, { backgroundColor: halo }]}>
-            <View style={[styles.mic, { backgroundColor: colors.card }]}>
-              <MaterialCommunityIcons name="waveform" size={28} color={colors.text} />
+          <View style={styles.micFrame}>
+            <View style={[styles.micHalo, { backgroundColor: colors.halo }]} />
+            <View style={[styles.mic, { backgroundColor: colors.soft }]}>
+              <LineIcon name="mic" size={30} color={colors.accentInk} strokeWidth={2} />
             </View>
           </View>
           <View style={styles.heroText}>
@@ -466,283 +507,279 @@ export function VoiceInputCard({
           </View>
         </View>
 
-        <View style={[styles.footerActions, { borderTopColor: colors.border }]}>
-          <Button
-            label="Send"
-            icon="send-outline"
-            height={44}
-            onPress={onProcess}
-            style={styles.footerButton}
-          />
-          <Button
-            label="Discard"
-            variant="outline"
-            icon="close"
-            height={44}
-            onPress={onClear}
-            style={styles.footerButton}
-          />
+        <View style={[styles.footer, { borderTopColor: colors.border }]}>
+          {footAction('Send', 'send', onProcess)}
+          {footDivider}
+          {footAction('Discard', 'trash', onClear)}
         </View>
       </View>
     );
   }
 
   return (
-    <View style={cardStyle}>
-      <View style={styles.hero}>
-        {/* Mic Button */}
-        <Animated.View style={[styles.micFrame, buttonScaleStyle]}>
-          <View pointerEvents="none" style={[styles.micHalo, { backgroundColor: halo }]} />
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.pulseRing, { backgroundColor: colors.accent }, outerRingStyle]}
-          />
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.pulseRing, { backgroundColor: colors.accent }, innerRingStyle]}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isRecording ? 'Stop recording' : 'Record an expense'}
-            accessibilityState={{ busy: isRecording }}
-            onPressIn={() => {
-              micLongPressHandled.current = false;
-            }}
-            onLongPress={() => {
-              if (!onMicLongPress || isRecording) return;
-              micLongPressHandled.current = true;
-              onMicLongPress();
-            }}
-            delayLongPress={450}
-            onPress={() => {
-              if (micLongPressHandled.current) {
-                micLongPressHandled.current = false;
-                return;
-              }
-              onMicPress();
-            }}
-            style={[styles.mic, { backgroundColor: colors.accent }]}>
-            <MaterialCommunityIcons
-              name={isRecording ? 'stop' : 'microphone'}
-              size={28}
-              color={colors.onAccent}
-            />
-          </Pressable>
-        </Animated.View>
-
-        <View style={styles.heroText}>
-          <ThemedText
-            numberOfLines={1}
-            accessibilityLiveRegion="polite"
-            style={[styles.title, { color: colors.text }]}>
-            {isRecording ? 'Listening…' : 'Tap and speak'}
-          </ThemedText>
-          <ThemedText tone="muted" style={styles.body}>
-            {isRecording
-              ? `Say your whole day in one go. Several expenses are fine, up to ${MAX_ITEMS_PER_PROMPT}.`
-              : 'Talk the way you normally would. Finnri sorts it out.'}
-          </ThemedText>
-          <Animated.Text
-            numberOfLines={1}
-            style={[styles.body, styles.sample, { color: colors.text }, promptStyle]}>
-            {`“${samplePrompts[promptIndex]}”`}
-          </Animated.Text>
-        </View>
-      </View>
-
-      {isRecording ? (
-        <View style={styles.timer}>
-          <View style={styles.timerRow}>
-            <ThemedText style={[styles.timerText, { color: colors.text }]}>{clockLabel}</ThemedText>
-            <ThemedText style={[styles.timerText, nearEnd ? { color: colors.warning } : { color: colors.muted }]}>
-              {nearEnd ? `${Math.max(0, MAX_RECORDING_SECONDS - elapsed)} s left` : 'up to 1:30'}
-            </ThemedText>
-          </View>
-          <View
-            accessibilityRole="progressbar"
-            accessibilityLabel="Recording time"
-            accessibilityValue={{ min: 0, max: MAX_RECORDING_SECONDS, now: elapsed }}
-            style={[styles.timerTrack, { backgroundColor: colors.secondary }]}>
-            <View
-              style={[
-                styles.timerFill,
-                {
-                  width: `${Math.min(100, (elapsed / MAX_RECORDING_SECONDS) * 100)}%`,
-                  backgroundColor: nearEnd ? colors.warning : colors.accent,
-                },
-              ]}
-            />
-          </View>
-        </View>
+    <View>
+      {creditNote && !typing ? (
+        <View
+          pointerEvents="none"
+          style={[styles.noteBackdrop, { backgroundColor: colors.background }]}
+        />
       ) : null}
-
-      {isRecording && onDiscardRecording ? (
-        // While it records, the footer's other ways in are off anyway; its one
-        // job is the way out. Discarding sends nothing, so it costs nothing.
-        <View style={[styles.footer, { borderTopColor: colors.border }]}>
-          <PressableView
-            testID="voice-discard-recording"
-            accessibilityRole="button"
-            accessibilityHint="Stops listening and throws the recording away. Nothing is sent."
-            onPress={onDiscardRecording}
-            style={styles.footerAction}
-            pressedStyle={styles.pressed}>
-            <MaterialCommunityIcons name="close" size={18} color={colors.muted} />
-            <ThemedText numberOfLines={1} style={[styles.footerLabel, { color: colors.text }]}>
-              Discard
+      <View style={cardStyle}>
+        {typing ? (
+          <Animated.View style={[styles.typeFace, textEntryStyle]}>
+            <View style={styles.typeRow}>
+              <View style={[styles.field, { borderColor: colors.accent, backgroundColor: colors.sunk }]}>
+                <TextInput
+                  ref={textInputRef}
+                  accessibilityLabel="Type what you spent or earned"
+                  placeholder="chai 20, auto 60, lunch 450 on card"
+                  placeholderTextColor={colors.muted}
+                  value={inputText}
+                  onChangeText={onChangeText}
+                  editable={!busy}
+                  multiline
+                  returnKeyType="send"
+                  onSubmitEditing={() => {
+                    if (canSubmitText) {
+                      onProcess();
+                    }
+                  }}
+                  style={[styles.input, { color: colors.text }]}
+                />
+                {/* With words in it the × clears them; empty, it folds the field
+                    away again — the same toggle "Type instead" opened it with. */}
+                {trimmedInput || onToggleTextInput ? (
+                  <PressableView
+                    accessibilityRole="button"
+                    accessibilityLabel={trimmedInput ? 'Clear typed expense' : 'Close typing'}
+                    onPress={trimmedInput ? onClear : onToggleTextInput}
+                    disabled={isProcessing}
+                    style={styles.iconButton}
+                    pressedStyle={styles.pressed}>
+                    <LineIcon name="x" size={18} color={colors.muted} />
+                  </PressableView>
+                ) : null}
+              </View>
+              <PressableView
+                accessibilityRole="button"
+                accessibilityLabel="Parse typed expense"
+                onPress={onProcess}
+                disabled={!canSubmitText}
+                style={[
+                  styles.sendButton,
+                  { backgroundColor: canSubmitText ? colors.accent : colors.sunk },
+                  isProcessing ? styles.sending : null,
+                ]}
+                pressedStyle={styles.pressed}>
+                {isProcessing && trimmedInput ? (
+                  <ActivityIndicator color={colors.onAccent} size="small" />
+                ) : (
+                  <LineIcon
+                    name="send"
+                    size={22}
+                    color={canSubmitText ? colors.onAccent : colors.off}
+                    strokeWidth={2.1}
+                  />
+                )}
+              </PressableView>
+            </View>
+            <ThemedText tone="muted" style={styles.typeHelp}>
+              Several at once is fine: “chai 20, auto 60, lunch 450 on card”
             </ThemedText>
-          </PressableView>
-        </View>
-      ) : shouldShowTextInput ? (
-        <Animated.View style={[styles.typeArea, { borderTopColor: colors.border }, textEntryStyle]}>
-          <View style={[styles.field, { borderColor: colors.text, backgroundColor: colors.card }]}>
-            <TextInput
-              ref={textInputRef}
-              accessibilityLabel="Type what you spent or earned"
-              placeholder="chai 20, auto 60, lunch 450 on card"
-              placeholderTextColor={colors.muted}
-              value={inputText}
-              onChangeText={onChangeText}
-              editable={!busy}
-              multiline
-              returnKeyType="send"
-              onSubmitEditing={() => {
-                if (canSubmitText) {
-                  onProcess();
-                }
-              }}
-              style={[styles.input, { color: colors.text }]}
-            />
-            {/* With words in it the × clears them; empty, it folds the field
-                away again — the same toggle "Type instead" opened it with. */}
-            {trimmedInput || onToggleTextInput ? (
+          </Animated.View>
+        ) : (
+          <View style={styles.hero}>
+            {/* Mic Button */}
+            <Animated.View style={[styles.micFrame, buttonScaleStyle]}>
+              <View pointerEvents="none" style={[styles.micHalo, { backgroundColor: colors.halo }]} />
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.pulseRing, { backgroundColor: colors.accent }, outerRingStyle]}
+              />
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.pulseRing, { backgroundColor: colors.accent }, innerRingStyle]}
+              />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={trimmedInput ? 'Clear typed expense' : 'Close typing'}
-                onPress={trimmedInput ? onClear : onToggleTextInput}
-                disabled={isProcessing}
-                hitSlop={8}
-                style={styles.iconButton}>
-                <MaterialCommunityIcons
-                  name={trimmedInput ? 'close-circle' : 'close'}
-                  size={20}
-                  color={colors.muted}
-                />
+                accessibilityLabel={isRecording ? 'Stop recording' : 'Record an expense'}
+                accessibilityState={{ busy: isRecording }}
+                onPressIn={() => {
+                  micLongPressHandled.current = false;
+                }}
+                onLongPress={() => {
+                  if (!onMicLongPress || isRecording) return;
+                  micLongPressHandled.current = true;
+                  onMicLongPress();
+                }}
+                delayLongPress={450}
+                onPress={() => {
+                  if (micLongPressHandled.current) {
+                    micLongPressHandled.current = false;
+                    return;
+                  }
+                  onMicPress();
+                }}
+                style={[styles.mic, { backgroundColor: colors.accent }, theme.shadows.button]}>
+                {isRecording ? (
+                  <View style={[styles.stop, { backgroundColor: colors.onAccent }]} />
+                ) : (
+                  <LineIcon name="mic" size={30} color={colors.onAccent} strokeWidth={2} />
+                )}
               </Pressable>
-            ) : null}
-            <Pressable
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Parse typed expense"
-              onPress={onProcess}
-              disabled={!canSubmitText}
-              style={[
-                styles.sendButton,
-                {
-                  backgroundColor: canSubmitText ? colors.accent : colors.track,
-                  opacity: isProcessing ? 0.7 : 1,
-                },
-              ]}>
-              {isProcessing && trimmedInput ? (
-                <ActivityIndicator color={colors.onAccent} size="small" />
-              ) : (
-                <MaterialCommunityIcons
-                  name="send-outline"
-                  size={18}
-                  color={canSubmitText ? colors.onAccent : withAlpha(colors.text, 0.45)}
-                />
-              )}
-            </Pressable>
-          </View>
+            </Animated.View>
 
-        </Animated.View>
-      ) : (
-        <View style={[styles.footer, stacked && styles.footerStacked, { borderTopColor: colors.border }]}>
-          <PressableView
-            accessibilityRole="button"
-            onPress={onToggleTextInput}
-            disabled={busy}
-            style={[styles.footerAction, stacked && styles.footerActionStacked, busy && styles.inactive]}
-            pressedStyle={styles.pressed}>
-            <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.muted} />
-            <ThemedText
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={[styles.footerLabel, stacked && styles.footerLabelStacked, { color: colors.text }]}>
-              Type instead
+            <View style={styles.heroText}>
+              <ThemedText
+                numberOfLines={1}
+                accessibilityLiveRegion="polite"
+                style={[styles.title, { color: colors.text }]}>
+                {isRecording ? 'Listening…' : 'Tap and speak'}
+              </ThemedText>
+              <ThemedText tone="muted" style={styles.body}>
+                {isRecording
+                  ? `Say your whole day in one go. Several expenses are fine, up to ${MAX_ITEMS_PER_PROMPT}.`
+                  : 'Talk the way you normally would. Finnri sorts it out.'}
+              </ThemedText>
+              {isRecording ? (
+                // Where the sample line was: how long it has run, and how long it may.
+                <View style={styles.timer}>
+                  <View
+                    accessibilityRole="progressbar"
+                    accessibilityLabel="Recording time"
+                    accessibilityValue={{ min: 0, max: MAX_RECORDING_SECONDS, now: elapsed }}
+                    style={[styles.timerTrack, { backgroundColor: colors.sunk }]}>
+                    <View
+                      style={[
+                        styles.timerFill,
+                        {
+                          width: `${Math.min(100, (elapsed / MAX_RECORDING_SECONDS) * 100)}%`,
+                          backgroundColor: nearEnd ? colors.warning : colors.accent,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <ThemedText style={[styles.timerText, { color: colors.text }]}>{clockLabel}</ThemedText>
+                  <ThemedText style={[styles.timerText, { color: nearEnd ? colors.warning : colors.muted }]}>
+                    {nearEnd ? `${Math.max(0, MAX_RECORDING_SECONDS - elapsed)} s left` : 'up to 1:30'}
+                  </ThemedText>
+                </View>
+              ) : (
+                <Animated.Text
+                  numberOfLines={1}
+                  style={[styles.sample, { color: colors.text }, promptStyle]}>
+                  {`“${samplePrompts[promptIndex]}”`}
+                </Animated.Text>
+              )}
+            </View>
+          </View>
+        )}
+
+        {isRecording ? (
+          // While it records, the footer's other ways in are off anyway; its
+          // job is the way out. Discarding sends nothing, so it costs nothing;
+          // Done is the mic's own stop, which sends.
+          <View style={[styles.footer, { borderTopColor: colors.border }]}>
+            {onDiscardRecording ? (
+              <>
+                {footAction('Discard', 'x', onDiscardRecording, {
+                  testID: 'voice-discard-recording',
+                  hint: 'Stops listening and throws the recording away. Nothing is sent.',
+                })}
+                {footDivider}
+              </>
+            ) : null}
+            {footAction('Done', 'check', onMicPress, {
+              testID: 'voice-done-recording',
+              hint: 'Stops listening and sends the recording.',
+            })}
+          </View>
+        ) : (
+          <View style={[styles.footer, { borderTopColor: colors.border }]}>
+            {typing
+              ? // Back to the mic: what is typed goes, as it does with the ×.
+                footAction(
+                  'Speak instead',
+                  'mic',
+                  () => {
+                    if (trimmedInput) onClear();
+                    if (isTextInputVisible) onToggleTextInput?.();
+                  },
+                  { testID: 'speak-instead-home', disabled: busy, stack: stacked }
+                )
+              : footAction('Type instead', 'pencil', onToggleTextInput, { disabled: busy, stack: stacked })}
+            {onScanBill ? (
+              <>
+                {footDivider}
+                {footAction('Scan a bill', 'camera', onScanBill, {
+                  testID: 'scan-bill-home',
+                  hint: 'Photograph a bill or pick a photo, and Finnri fills in the entry.',
+                  disabled: busy,
+                  stack: stacked,
+                })}
+              </>
+            ) : null}
+            {onAddManually ? (
+              <>
+                {footDivider}
+                {footAction('Add manually', 'plus', onAddManually, {
+                  testID: 'add-manually-home',
+                  disabled: busy,
+                  stack: stacked,
+                })}
+              </>
+            ) : null}
+          </View>
+        )}
+      </View>
+      {creditNote && !typing ? (
+        <PressableView
+          accessibilityRole="button"
+          accessibilityLabel={`${creditNote.text}. ${creditNote.actionLabel}`}
+          onPress={creditNote.onAction}
+          style={styles.note}
+          pressedStyle={styles.pressed}>
+          <LineIcon name="sparkle" size={14} color={colors.warning} />
+          <ThemedText tone="muted" numberOfLines={1} style={styles.noteText}>
+            {creditNote.text}
+          </ThemedText>
+          <View style={styles.noteAction}>
+            <ThemedText style={[styles.noteLabel, { color: colors.text }]}>
+              {creditNote.actionLabel}
             </ThemedText>
-          </PressableView>
-          {onScanBill ? (
-            <>
-              <View style={[styles.footerDivider, { backgroundColor: colors.border }]} />
-              <PressableView
-                testID="scan-bill-home"
-                accessibilityRole="button"
-                accessibilityHint="Photograph a bill or pick a photo, and Finnri fills in the entry."
-                onPress={onScanBill}
-                disabled={busy}
-                style={[styles.footerAction, stacked && styles.footerActionStacked, busy && styles.inactive]}
-                pressedStyle={styles.pressed}>
-                <MaterialCommunityIcons name="camera-outline" size={18} color={colors.muted} />
-                <ThemedText
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={[styles.footerLabel, stacked && styles.footerLabelStacked, { color: colors.text }]}>
-                  Scan a bill
-                </ThemedText>
-              </PressableView>
-            </>
-          ) : null}
-          {onAddManually ? (
-            <>
-              <View style={[styles.footerDivider, { backgroundColor: colors.border }]} />
-              <PressableView
-                testID="add-manually-home"
-                accessibilityRole="button"
-                onPress={onAddManually}
-                disabled={busy}
-                style={[styles.footerAction, stacked && styles.footerActionStacked, busy && styles.inactive]}
-                pressedStyle={styles.pressed}>
-                <MaterialCommunityIcons name="plus" size={18} color={colors.muted} />
-                <ThemedText
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={[styles.footerLabel, stacked && styles.footerLabelStacked, { color: colors.text }]}>
-                  Add manually
-                </ThemedText>
-              </PressableView>
-            </>
-          ) : null}
-        </View>
-      )}
-      {creditNote && !shouldShowTextInput
-        ? creditLink(creditNote.text, creditNote.actionLabel, creditNote.onAction)
-        : null}
+            <LineIcon name="chev" size={16} color={colors.text} />
+          </View>
+        </PressableView>
+      ) : null}
     </View>
   );
 }
 
+/**
+ * Board R25-A-Home and R38-Home-Capture: the card in its colour on the lifted
+ * shadow, a 72dp mic in an 8dp halo, and a 60dp foot under a hairline.
+ */
 const styles = StyleSheet.create({
-  timer: { paddingHorizontal: 20, paddingBottom: 14, gap: 6 },
-  timerRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  timerText: { fontSize: 13, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  timerTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  timerFill: { height: 6, borderRadius: 3 },
   // Not clipped: on a loud sentence the mic's rings travel past the card's
   // left edge, and cutting them off there reads as a rendering fault.
   card: {
     marginHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: 28,
     borderWidth: 1,
   },
+  cardBlocked: {
+    paddingBottom: 16,
+  },
+  // The mic sits 20 under the card's top and 26 in from its side; the halo
+  // around it takes 8 of each, and of the 22 to the words.
   hero: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
     paddingTop: 12,
-    paddingBottom: 10,
-    paddingLeft: 16,
-    paddingRight: 16,
+    paddingBottom: 6,
+    paddingLeft: 18,
+    paddingRight: 18,
   },
   micFrame: {
     width: MIC_FRAME,
@@ -766,6 +803,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stop: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+  },
   pulseRing: {
     position: 'absolute',
     top: 0,
@@ -777,32 +819,47 @@ const styles = StyleSheet.create({
   heroText: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
   },
   title: {
-    fontSize: 16,
-    lineHeight: 20,
-    fontWeight: '700',
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   body: {
     fontSize: 13,
     lineHeight: 18,
-  },
-  sample: {
     fontWeight: '500',
   },
-  caption: {
-    fontSize: 12,
-    lineHeight: 16,
+  // A plain Text (it fades), so it names the app's font itself.
+  sample: {
+    marginTop: 4,
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
   },
+  timer: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  timerTrack: { flex: 1, height: 6, borderRadius: 3, overflow: 'hidden' },
+  timerFill: { height: 6, borderRadius: 3 },
+  timerText: { fontSize: 12, lineHeight: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
   footer: {
-    height: 48,
+    height: 60,
+    marginTop: 8,
     flexDirection: 'row',
     alignItems: 'center',
     borderTopWidth: 1,
   },
-  // Equal shares, so two or three ways in sit evenly across the card
-  // (board R1-Home-Empty-Proposals).
+  /** A state with no foot keeps the air the foot's margin gave. */
+  noFooter: {
+    height: 10,
+  },
+  // Equal shares, so two or three ways in sit evenly across the card.
   footerAction: {
     flex: 1,
     minWidth: 0,
@@ -813,105 +870,140 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 6,
   },
-  footerDivider: {
-    width: 1,
-    height: 24,
-  },
-  footerStacked: {
-    height: 60,
-  },
   footerActionStacked: {
     flexDirection: 'column',
     gap: 3,
   },
-  footerLabelStacked: {
-    fontSize: 13,
-    lineHeight: 16,
+  footerDivider: {
+    width: 1,
+    height: 24,
   },
   footerLabel: {
     flexShrink: 1,
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '500',
-  },
-  dismiss: {
-    alignSelf: 'flex-start',
-  },
-  blockedAction: {
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
-  creditLink: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingLeft: 22,
-    paddingRight: 12,
-    borderTopWidth: 1,
-  },
-  creditLinkText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  creditLinkAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  creditLinkLabel: {
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 16,
     fontWeight: '600',
   },
-  footerActions: {
+  dismiss: {
+    width: 44,
+    height: 44,
+    marginTop: -4,
+    marginRight: -10,
+    alignSelf: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blockedActions: {
     flexDirection: 'row',
     gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderTopWidth: 1,
+    marginTop: 8,
+    marginHorizontal: 16,
   },
-  footerButton: {
+  // 46 tall, as drawn: between two of the shared button's own heights.
+  blockedButton: {
+    height: 46,
+    borderRadius: 23,
+    paddingLeft: 18,
+    paddingRight: 18,
+  },
+  blockedMain: {
     flex: 1,
   },
-  typeArea: {
-    gap: 8,
-    padding: 16,
-    paddingTop: 14,
-    paddingBottom: 14,
-    borderTopWidth: 1,
+  footnote: {
+    marginTop: 10,
+    marginHorizontal: 20,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    textAlign: 'center',
   },
-  field: {
-    minHeight: 48,
+  noteBackdrop: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: NOTE_BACKDROP,
+  },
+  note: {
+    minHeight: 44,
+    marginTop: 8,
+    marginHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  noteText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
+  noteAction: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+  },
+  noteLabel: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '800',
+  },
+  typeFace: {
+    paddingTop: 16,
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+  },
+  typeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  field: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingLeft: 14,
     paddingRight: 6,
-    borderWidth: 1.5,
-    borderRadius: 14,
+    borderWidth: 2,
+    borderRadius: 20,
   },
+  // A plain TextInput, so it names the app's font itself.
   input: {
     flex: 1,
     minWidth: 0,
     maxHeight: 82,
     paddingTop: 12,
     paddingBottom: 12,
+    fontFamily: Fonts.body,
     fontSize: 15,
+    fontWeight: '600',
   },
   iconButton: {
     height: 36,
-    width: 32,
+    width: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendButton: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
+    height: 52,
+    width: 52,
+    borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sending: {
+    opacity: 0.7,
+  },
+  typeHelp: {
+    marginTop: 10,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
   },
   inactive: {
     opacity: 0.45,
