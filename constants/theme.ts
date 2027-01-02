@@ -774,6 +774,8 @@ export const Radius = {
 export type ShadowStyle = { boxShadow?: string };
 
 const NO_SHADOW: ShadowStyle = {};
+/** Drawn the same in light and dark: the knob is always the lightest thing on its track. */
+const KNOB_SHADOW: ShadowStyle = { boxShadow: '0 1px 3px rgba(0, 0, 0, 0.28)' };
 
 function hexToRgb(hex: string): string {
   return [0, 1, 2].map((index) => parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16)).join(', ');
@@ -798,6 +800,8 @@ export function getShadows(mode: 'light' | 'dark', themeColor: ThemeMoodId = Def
       sheet: { boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.5)' } as ShadowStyle,
       /** The floating bottom bar. */
       bar: { boxShadow: '0 12px 28px rgba(0, 0, 0, 0.5)' } as ShadowStyle,
+      /** The knob of a switch. */
+      knob: KNOB_SHADOW,
     };
   }
   const tint = mood.light.shadow;
@@ -814,6 +818,7 @@ export function getShadows(mode: 'light' | 'dark', themeColor: ThemeMoodId = Def
     cardArt: { boxShadow: `0 16px 30px rgba(${tint}, 0.3)` } as ShadowStyle,
     sheet: { boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.16)' } as ShadowStyle,
     bar: lifted,
+    knob: KNOB_SHADOW,
   };
 }
 
