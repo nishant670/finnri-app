@@ -1,4 +1,4 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
 /**
  * The visual refresh's own icons: 24 × 24 stroke drawings with round caps and
@@ -128,8 +128,76 @@ type LineIconProps = {
   strokeWidth?: number;
 };
 
-export function LineIcon({ name, size = 20, color, strokeWidth = 1.8 }: LineIconProps) {
+/** One number at the front of path data, with whatever separates it from the last. */
+const LEADING_NUMBER = /^[\s,]*[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i;
+
+/**
+ * Path data that can follow another path's in one `d`.
+ *
+ * A path that opens with a small `m` is placed from the page's corner only
+ * while it is first; after another path the same letter means "from where the
+ * last one stopped". So the opening move becomes a capital `M`, and the pairs
+ * that rode on the small `m` as relative lines get their own `l`.
+ */
+export function joinablePath(d: string): string {
+  if (d[0] !== 'm') return d;
+  let rest = d.slice(1);
+  const x = LEADING_NUMBER.exec(rest)?.[0] ?? '';
+  rest = rest.slice(x.length);
+  const y = LEADING_NUMBER.exec(rest)?.[0] ?? '';
+  rest = rest.slice(y.length);
+  return `M${x}${y}${/^[\s,]*[-+.\d]/.test(rest) ? 'l' : ''}${rest}`;
+}
+
+/** A circle as path data, clockwise from its left edge. */
+const circlePath = (cx: number, cy: number, r: number) =>
+  `M${cx - r} ${cy}a${r} ${r} 0 1 1 ${2 * r} 0a${r} ${r} 0 1 1 ${-2 * r} 0Z`;
+
+/** A rounded rectangle as path data, clockwise from the top edge. */
+function rectPath(x: number, y: number, width: number, height: number, radius: number) {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  if (r === 0) return `M${x} ${y}h${width}v${height}h${-width}Z`;
+  const across = width - 2 * r;
+  const down = height - 2 * r;
+  return (
+    `M${x + r} ${y}h${across}a${r} ${r} 0 0 1 ${r} ${r}v${down}a${r} ${r} 0 0 1 ${-r} ${r}` +
+    `h${-across}a${r} ${r} 0 0 1 ${-r} ${-r}v${-down}a${r} ${r} 0 0 1 ${r} ${-r}Z`
+  );
+}
+
+type IconPaths = { stroke: string; fill: string };
+
+const PATHS: Partial<Record<LineIconName, IconPaths>> = {};
+
+/**
+ * An icon as two pieces of path data: everything stroked, and everything
+ * filled.
+ *
+ * Each shape used to be its own element. On Android every SVG element tells
+ * the app where it landed the first time it is drawn, and the animation
+ * library listens to all of those messages on the thread that draws the
+ * screen. A list of rows with a six-shape icon each sent seventy of them in
+ * one frame. One path per icon looks the same (one colour, round caps and
+ * joins, nothing see-through laid over itself) and sends one.
+ */
+export function lineIconPaths(name: LineIconName): IconPaths {
+  const known = PATHS[name];
+  if (known) return known;
+  const stroke: string[] = [];
+  const fill: string[] = [];
   const shapes: readonly Shape[] = ICONS[name];
+  for (const shape of shapes) {
+    if (shape[0] === 'p') (shape[2] ? fill : stroke).push(joinablePath(shape[1]));
+    else if (shape[0] === 'c') (shape[4] ? fill : stroke).push(circlePath(shape[1], shape[2], shape[3]));
+    else (shape[6] ? fill : stroke).push(rectPath(shape[1], shape[2], shape[3], shape[4], shape[5]));
+  }
+  const paths = { stroke: stroke.join(' '), fill: fill.join(' ') };
+  PATHS[name] = paths;
+  return paths;
+}
+
+export function LineIcon({ name, size = 20, color, strokeWidth = 1.8 }: LineIconProps) {
+  const paths = lineIconPaths(name);
   return (
     <Svg
       width={size}
@@ -142,27 +210,8 @@ export function LineIcon({ name, size = 20, color, strokeWidth = 1.8 }: LineIcon
       strokeLinejoin="round"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
-      {shapes.map((shape, index) => {
-        if (shape[0] === 'p') {
-          return shape[2] ? (
-            <Path key={index} d={shape[1]} fill={color} stroke="none" />
-          ) : (
-            <Path key={index} d={shape[1]} />
-          );
-        }
-        if (shape[0] === 'c') {
-          return shape[4] ? (
-            <Circle key={index} cx={shape[1]} cy={shape[2]} r={shape[3]} fill={color} stroke="none" />
-          ) : (
-            <Circle key={index} cx={shape[1]} cy={shape[2]} r={shape[3]} />
-          );
-        }
-        return shape[6] ? (
-          <Rect key={index} x={shape[1]} y={shape[2]} width={shape[3]} height={shape[4]} rx={shape[5]} fill={color} stroke="none" />
-        ) : (
-          <Rect key={index} x={shape[1]} y={shape[2]} width={shape[3]} height={shape[4]} rx={shape[5]} />
-        );
-      })}
+      {paths.stroke ? <Path d={paths.stroke} /> : null}
+      {paths.fill ? <Path d={paths.fill} fill={color} stroke="none" /> : null}
     </Svg>
   );
 }

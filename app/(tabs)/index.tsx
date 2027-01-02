@@ -611,6 +611,8 @@ export default function HomeScreen() {
 
   const getInitialPromptData = () => quickPromptEditorData(editingPrompt, accounts, new Date());
 
+  // Whose rows are on screen: the sign-in the last good load was for.
+  const entriesLoadedFor = useRef<string | null>(null);
   const fetchEntries = useCallback(
     async (silent = false) => {
       if (!token) return;
@@ -622,6 +624,7 @@ export default function HomeScreen() {
         setTransactions(mapped);
         setEntryTotal(total);
         setHasLoadedEntries(true);
+        entriesLoadedFor.current = token;
       } catch (error) {
         setEntriesError(getFriendlyErrorMessage(error, "Couldn't load your activity."));
       } finally {
@@ -944,7 +947,11 @@ export default function HomeScreen() {
       }
       const singleBill = takeSingleBill();
       if (singleBill) void scanReceiptRef.current?.(singleBill);
-      void fetchEntries();
+      // Coming back to Home refreshes the rows where they are. Swapping them
+      // for the loading rows and back built every row again on each return,
+      // which cost one long frame; the loading rows are for the first load of
+      // a sign-in, when there is nothing to keep on screen.
+      void fetchEntries(entriesLoadedFor.current === token);
       void fetchMonthSummary();
       void fetchAccountOptions();
       void fetchSplitOptions();
