@@ -35,18 +35,20 @@ describe('the transaction row', () => {
     variant: 'list' as const,
   };
 
-  it('signs an expense with a real minus and keeps the amount in ink', async () => {
+  it('shows money out with no sign, in ink', async () => {
+    // Visual refresh: a minus on every row was noise, since most rows are spending.
     const screen = await render(<TransactionItem {...row} />);
-    const amount = screen.getByText(`${MINUS_SIGN}₹1,766`);
+    const amount = screen.getByText('₹1,766');
 
     expect(flat(amount.props.style).color).toBe(getMoodColors('finnri').light.text);
+    expect(screen.queryByText(`${MINUS_SIGN}₹1,766`)).toBeNull();
   });
 
-  it('keeps income in ink too — colour lives only in the tile', async () => {
+  it('shows money in with a plus, in green', async () => {
     const screen = await render(<TransactionItem {...row} isIncome />);
 
     expect(flat(screen.getByText('+₹1,766').props.style).color).toBe(
-      getMoodColors('finnri').light.text
+      getMoodColors('finnri').light.positive
     );
   });
 

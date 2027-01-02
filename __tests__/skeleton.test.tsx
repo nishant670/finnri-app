@@ -113,18 +113,20 @@ describe('skeleton frames', () => {
     // the first — the same cascade-restart C4 fixed in the list entrance.
     const blocks = await blocksIn(<TransactionListSkeleton />);
     const firstRowOfDayOne = phaseOf(blocks[2]);
-    // Two heading blocks, then four rows of six, then the second day's heading.
-    const firstRowOfDayTwo = phaseOf(blocks[2 + 4 * 6 + 2]);
+    // Two heading blocks, then four rows of four (tile, two lines, amount),
+    // then the second day's heading.
+    const firstRowOfDayTwo = phaseOf(blocks[2 + 4 * 4 + 2]);
 
     expect(firstRowOfDayTwo).not.toBe(firstRowOfDayOne);
   });
 
   it('keeps the day headings clear of the slots the rows use', async () => {
-    // The headings are two blocks and a row is six, so the two counts are in
-    // different units and would otherwise overlap at the top of the frame.
+    // The headings are two blocks and a row draws four in a band of six, so
+    // the two counts are in different units and would otherwise overlap at
+    // the top of the frame.
     const blocks = await blocksIn(<TransactionListSkeleton />);
     const headings = [phaseOf(blocks[0]), phaseOf(blocks[1])];
-    const firstRow = blocks.slice(2, 8).map(phaseOf);
+    const firstRow = blocks.slice(2, 6).map(phaseOf);
 
     headings.forEach((heading) => expect(firstRow).not.toContain(heading));
   });

@@ -41,23 +41,49 @@ export function TransactionListSkeleton() {
   const { colors } = useThemeTokens();
   return (
     <SkeletonFrame label="Loading transactions" testID="transaction-list-skeleton">
-      {DAY_SHAPE.map((rows, day) => (
-        <View key={day}>
-          <View style={styles.dayHeading}>
-            <Shimmer width={72} height={12} index={HEADING_BAND + day * 2} />
-            <Shimmer width={56} height={12} index={HEADING_BAND + day * 2 + 1} />
+      {DAY_SHAPE.map((rows, day) => {
+        const rowsAbove = DAY_SHAPE.slice(0, day).reduce((total, count) => total + count, 0);
+        return (
+          <View key={day}>
+            <View style={styles.dayHeading}>
+              <Shimmer width={72} height={12} radius={6} index={HEADING_BAND + day * 2} />
+              <Shimmer width={56} height={12} radius={6} index={HEADING_BAND + day * 2 + 1} />
+            </View>
+            <View style={[styles.dayCard, { backgroundColor: colors.card, borderColor: colors.edge }]}>
+              {Array.from({ length: rows }, (_, row) => (
+                <View key={row}>
+                  {row > 0 ? <View style={[styles.rowDivider, { backgroundColor: colors.border }]} /> : null}
+                  <ListRowPlaceholder index={rowsAbove + row} />
+                </View>
+              ))}
+            </View>
           </View>
-          <View style={[styles.dayCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <SkeletonRows
-              count={rows}
-              variant="list"
-              carded={false}
-              startIndex={DAY_SHAPE.slice(0, day).reduce((total, count) => total + count, 0)}
-            />
-          </View>
-        </View>
-      ))}
+        );
+      })}
     </SkeletonFrame>
+  );
+}
+
+/**
+ * One row of the list, waiting (as Home's loading rows are drawn, board
+ * R38-Home-States): the round 40 tile, a title and the line under it, and the
+ * amount. The row's own measurements, so the list does not move when it lands.
+ *
+ * The shared `SkeletonRow` still draws the older 36 square tile, so this
+ * screen keeps its own. It takes its sweep slots the same way, `ROW_BLOCKS`
+ * to a row.
+ */
+function ListRowPlaceholder({ index }: { index: number }) {
+  const base = index * ROW_BLOCKS;
+  return (
+    <View style={styles.row}>
+      <Shimmer width={40} height={40} radius={20} index={base} />
+      <View style={styles.rowText}>
+        <Shimmer width={lineWidth(index)} height={12} radius={6} index={base + 1} />
+        <Shimmer width="34%" height={10} radius={6} index={base + 2} />
+      </View>
+      <Shimmer width={52} height={14} radius={6} index={base + 4} />
+    </View>
   );
 }
 
@@ -131,19 +157,40 @@ export function EntryDetailSkeleton() {
 }
 
 const styles = StyleSheet.create({
+  // The list's own day heading: 13/18 text, 14 above, 6 below, 20 in.
   dayHeading: {
+    height: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 18,
-    marginBottom: 8,
-    marginHorizontal: SCREEN_GUTTER,
+    marginTop: 14,
+    marginBottom: 6,
+    marginHorizontal: 20,
   },
+  // No shadow, like the list's own day cards, which are drawn a row at a time.
   dayCard: {
     marginHorizontal: SCREEN_GUTTER,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 24,
     overflow: 'hidden',
+  },
+  row: {
+    height: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingLeft: 14,
+    paddingRight: 16,
+  },
+  rowText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 8,
+  },
+  rowDivider: {
+    height: 1,
+    marginLeft: 66,
+    marginRight: 16,
   },
   hero: {
     alignItems: 'center',

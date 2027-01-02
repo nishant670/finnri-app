@@ -1,4 +1,3 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, {
   createContext,
   useCallback,
@@ -8,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { ActivityIndicator, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -20,10 +19,11 @@ import Animated, {
 
 import { ThemedText } from '@/components/themed-text';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { accentTextOn } from '@/constants/theme';
+import { withAlpha } from '@/constants/theme';
 import { UNDO_WINDOW_MS, useUndoableDelete } from '@/hooks/use-undoable-delete';
 import { useBottomInset } from '@/hooks/use-bottom-inset';
 import { deleteEntry } from '@/lib/entries';
@@ -218,7 +218,11 @@ function UndoDeleteToast({
 
   if (!shown) return null;
 
-  const ink = themeTokens.colors.background;
+  // The toast is the ink itself, with the card's colour as its words: dark on
+  // a light page and pale on a dark one (board R29-Txn-List, "A row pulled
+  // left, and Undo").
+  const { colors, shadows } = themeTokens;
+  const ink = colors.onToast;
   const label =
     shown.phase === 'done' ? `Deleted ${shown.item.name}` : `Deleting ${shown.item.name}`;
 
@@ -226,50 +230,92 @@ function UndoDeleteToast({
     <Animated.View
       accessibilityLiveRegion="polite"
       pointerEvents={visible ? 'auto' : 'none'}
-      className="absolute left-5 right-5 z-50 overflow-hidden rounded-2xl shadow-md"
-      style={[{ backgroundColor: themeTokens.colors.text, bottom: toastBottom }, style]}>
-      <View className="flex-row items-center justify-between px-4 py-3">
-        <View className="flex-1 flex-row items-center gap-2 pr-3">
-          {shown.phase === 'sending' ? (
-            <ActivityIndicator size="small" color={ink} />
-          ) : (
-            <MaterialCommunityIcons
-              name={shown.phase === 'done' ? 'check-circle-outline' : 'trash-can-outline'}
-              size={16}
-              color={ink}
-            />
-          )}
-          <ThemedText numberOfLines={1} className="flex-1 text-xs font-bold" style={{ color: ink }}>
-            {shown.phase === 'sending' ? `${label}…` : label}
-          </ThemedText>
-        </View>
-        {shown.phase === 'waiting' ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Undo delete"
-            onPress={onUndo}
-            hitSlop={12}>
-            <ThemedText
-              className="text-xs font-black uppercase"
-              style={{
-                // Checked against the toast, which inverts the screen: in dark
-                // mode it is pale, and the accent on it was about 2:1.
-                color: accentTextOn(themeTokens.colors.text, themeTokens.colors.accent, ink),
-              }}>
-              Undo
-            </ThemedText>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-      {shown.phase === 'waiting' ? (
-        <Animated.View
-          testID="undo-delete-countdown"
-          style={[
-            { height: 3, backgroundColor: themeTokens.colors.accent, opacity: 0.8 },
-            countdownStyle,
-          ]}
+      style={[
+        toastStyles.toast,
+        { backgroundColor: colors.toast, bottom: toastBottom },
+        shadows.lifted,
+        style,
+      ]}>
+      {shown.phase === 'sending' ? (
+        <ActivityIndicator size="small" color={ink} />
+      ) : (
+        <LineIcon
+          name={shown.phase === 'done' ? 'checkc' : 'trash'}
+          size={19}
+          color={ink}
+          strokeWidth={2.2}
         />
+      )}
+      <ThemedText numberOfLines={1} style={[toastStyles.label, { color: ink }]}>
+        {shown.phase === 'sending' ? `${label}…` : label}
+      </ThemedText>
+      {shown.phase === 'waiting' ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Undo delete"
+          onPress={onUndo}
+          hitSlop={12}
+          style={[toastStyles.undo, { backgroundColor: withAlpha(ink, 0.16) }]}>
+          <ThemedText style={[toastStyles.undoLabel, { color: ink }]}>Undo</ThemedText>
+        </TouchableOpacity>
+      ) : null}
+      {shown.phase === 'waiting' ? (
+        // Along the straight part of the pill's bottom edge, clear of its
+        // round ends.
+        <View pointerEvents="none" style={toastStyles.countdownTrack}>
+          <Animated.View
+            testID="undo-delete-countdown"
+            style={[toastStyles.countdown, { backgroundColor: colors.accent }, countdownStyle]}
+          />
+        </View>
       ) : null}
     </Animated.View>
   );
 }
+
+const toastStyles = StyleSheet.create({
+  toast: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 50,
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    paddingLeft: 16,
+    paddingRight: 8,
+    borderRadius: 26,
+  },
+  label: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '700',
+  },
+  undo: {
+    height: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 18,
+  },
+  undoLabel: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '800',
+  },
+  countdownTrack: {
+    position: 'absolute',
+    left: 26,
+    right: 26,
+    bottom: 0,
+    height: 3,
+  },
+  countdown: {
+    height: 3,
+    borderRadius: 2,
+    opacity: 0.8,
+  },
+});

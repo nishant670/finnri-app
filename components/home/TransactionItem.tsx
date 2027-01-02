@@ -1,8 +1,9 @@
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon, type LineIconName } from '@/components/ui/LineIcon';
 import { getMoodIconName } from '@/constants/theme';
-import { categoryTile, UNKNOWN_VISUAL } from '@/lib/categories';
+import { categoryTile, categoryVisual, UNKNOWN_VISUAL, type CategoryVisual } from '@/lib/categories';
 import { rowTimeLabel } from '@/lib/datetime';
-import { formatMoneyOrMask, MINUS_SIGN } from '@/lib/money';
+import { formatMoneyOrMask } from '@/lib/money';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -84,20 +85,64 @@ const HIGHLIGHT_OPACITY = 0.18;
 const CARD_GAP = 12;
 const CARD_RADIUS = 24;
 
-/** One action's width. Wide enough to be a thumb target with a label under it. */
-const SWIPE_ACTION_WIDTH = 76;
+/**
+ * One action's width (board R29-Txn-List, "A row pulled left"). Wide enough
+ * to be a thumb target with a label under it.
+ */
+const SWIPE_ACTION_WIDTH = 64;
+
+/** The pulled row's own right corners, so it reads as a card being slid aside. */
+const PULLED_RADIUS = 18;
 
 /**
- * The list row, as the redesign draws it everywhere a transaction is listed
- * (boards R3-List and R3-Home): 60 tall, a 36 tile with radius 10, and the
- * text starting 14 + 36 + 12 = 62 in — which is where the divider starts too,
- * so it runs under the words and not under the tile.
+ * The list row, as the visual refresh draws it everywhere a transaction is
+ * listed (boards R29-Txn-List and R25-A-Home): 60 tall, a round 40 tile with
+ * a 20 icon, 14 in from the left and 16 from the right. The text starts
+ * 14 + 40 + 12 = 66 in, which is where the divider starts too, so it runs
+ * under the words and not under the tile.
  */
 const ROW_HEIGHT = 60;
-const ROW_PADDING_X = 14;
+const ROW_PADDING_LEFT = 14;
+const ROW_PADDING_RIGHT = 16;
 const ROW_GAP = 12;
-const TILE_SIZE = 36;
-const DIVIDER_INSET = ROW_PADDING_X + TILE_SIZE + ROW_GAP;
+const TILE_SIZE = 40;
+const DIVIDER_INSET = ROW_PADDING_LEFT + TILE_SIZE + ROW_GAP;
+
+/**
+ * The drawn icon for a category's glyph, where the drawings have one. A glyph
+ * that is not here (a medical bag, a briefcase) keeps its own.
+ */
+const LINE_ICONS: Partial<Record<string, LineIconName>> = {
+  'silverware-fork-knife': 'food',
+  bus: 'car',
+  airplane: 'plane',
+  'cart-outline': 'cart',
+  'file-document-outline': 'doc',
+  'play-circle-outline': 'film',
+  'gift-outline': 'gift',
+  'dots-horizontal': 'dots',
+  'tag-outline': 'tag',
+  'percent-outline': 'pct',
+  'chart-line': 'trend',
+};
+
+/**
+ * The tile the drawings give this row's category, when the colours it was
+ * handed are that category's own. A caller that passes other colours keeps
+ * them; one that passes none gets the plain tag tile, as before.
+ */
+const tileVisualFor = (
+  category: string,
+  color?: string,
+  bgColor?: string
+): Pick<CategoryVisual, 'color' | 'bgColor' | 'tint'> => {
+  if (!color && !bgColor) return UNKNOWN_VISUAL;
+  for (const type of ['expense', 'income'] as const) {
+    const visual = categoryVisual(category, type);
+    if (visual.color === color && (!bgColor || visual.bgColor === bgColor)) return visual;
+  }
+  return { color: color || UNKNOWN_VISUAL.color, bgColor: bgColor || UNKNOWN_VISUAL.bgColor };
+};
 
 /**
  * Past fully open the row keeps following the finger, at a fifth of its speed.
@@ -426,18 +471,24 @@ export function TransactionItem({
   }));
 
   const highlightStyle = useAnimatedStyle(() => ({ opacity: highlight.value }));
-  const titleColor = theme.mode === 'dark' ? '#F3F4F6' : '#1F2933';
-  const mutedColor = theme.mode === 'dark' ? 'rgba(255,255,255,0.5)' : '#9A9697';
-  // Colour lives in the tile and nowhere else on the row: the amount is ink
-  // whether it came in or went out, and the sign says which.
-  const tile = categoryTile(
-    { color: color || UNKNOWN_VISUAL.color, bgColor: bgColor || UNKNOWN_VISUAL.bgColor },
-    theme.mode
-  );
-  const signedAmount = `${isIncome ? '+' : MINUS_SIGN}${formatMoneyOrMask(amount, maskAmount, {
-    sign: 'never',
-  })}`;
+  const { colors } = theme;
+  // Colour lives in the tile and in one other place on the row: money in is
+  // green with a plus, and money out is ink with no sign at all.
+  const tile = categoryTile(tileVisualFor(category, color, bgColor), theme.mode);
+  const lineIcon = LINE_ICONS[icon];
+  const amountLabel = formatMoneyOrMask(amount, maskAmount, { sign: isIncome ? 'always' : 'never' });
+  const amountColor = isIncome ? colors.positive : colors.text;
   const meta = [category, subtitle].filter(Boolean).join(' · ');
+  const tileIcon = (size: number) =>
+    lineIcon ? (
+      <LineIcon name={lineIcon} size={size} color={tile.foreground} strokeWidth={1.9} />
+    ) : (
+      <MaterialCommunityIcons
+        name={getMoodIconName(icon, theme.mood.iconStyle) as any}
+        size={size}
+        color={tile.foreground}
+      />
+    );
 
   const body = (
     // One view, not a fragment. `GestureDetector` clones its child to inject
@@ -466,26 +517,23 @@ export function TransactionItem({
             <SwipeAction
               icon="repeat"
               label="Repeat"
-              color={theme.colors.onAccent}
-              background={theme.colors.accent}
+              color={colors.text}
+              background={colors.soft}
               onPress={onRepeat}
             />
           )}
           <SwipeAction
-            icon="pencil-outline"
+            icon="pencil"
             label="Edit"
-            // Accent is for fills and large icons, never small text on a
-            // light surface — so the glyph keeps it and the label is ink.
-            color={theme.colors.text}
-            iconColor={theme.colors.accent}
-            background={theme.colors.secondary}
+            color={colors.text}
+            background={colors.sunk}
             onPress={onEdit}
           />
           <SwipeAction
-            icon="trash-can-outline"
+            icon="trash"
             label="Delete"
-            color={theme.colors.onNegative}
-            background={theme.colors.negative}
+            color={colors.onNegative}
+            background={colors.negative}
             onPress={onDelete}
           />
         </Animated.View>
@@ -496,13 +544,15 @@ export function TransactionItem({
           // The list row's surface is under the wash rather than on the row, so
           // the wash shows; it still has to be opaque, or a swipe would slide
           // the words over the actions behind them.
-          isList ? { backgroundColor: theme.colors.card } : undefined,
+          isList ? { backgroundColor: colors.card } : null,
+          // A pulled row rounds the edge it is pulled by (board R29-Txn-List).
+          isList && engaged ? styles.pulled : null,
         ]}>
         {/* Behind the row, not over it — a tint the content sits on rather than a
             film the content is read through. */}
         <Animated.View
           pointerEvents="none"
-          style={[styles.highlight, { backgroundColor: theme.colors.accent }, highlightStyle]}
+          style={[styles.highlight, { backgroundColor: colors.accent }, highlightStyle]}
         />
         {isList ? (
           <Pressable
@@ -516,58 +566,67 @@ export function TransactionItem({
             accessibilityState={selected === undefined ? undefined : { selected, disabled: dimmed }}
             style={[
               styles.row,
-              selected && { backgroundColor: theme.colors.selectedFill },
+              selected && { backgroundColor: colors.soft },
               dimmed && styles.dimmed,
             ]}>
-            <View
-              ref={iconRef}
-              // Android flattens a plain container view out of the hierarchy,
-              // and a flattened view has nothing to measure — the same prop, and
-              // the same reason, as the collapse host C5 had to add.
-              collapsable={false}
-              style={[
-                styles.tile,
-                { backgroundColor: selected ? theme.colors.text : tile.background },
-              ]}>
-              <MaterialCommunityIcons
-                name={
-                  selected
-                    ? 'check'
-                    : (getMoodIconName(icon, theme.mood.iconStyle) as any)
-                }
-                size={18}
-                color={selected ? theme.colors.background : tile.foreground}
-              />
-            </View>
+            {selected === undefined ? (
+              <View
+                ref={iconRef}
+                // Android flattens a plain container view out of the hierarchy,
+                // and a flattened view has nothing to measure — the same prop, and
+                // the same reason, as the collapse host C5 had to add.
+                collapsable={false}
+                style={[styles.tile, { backgroundColor: tile.background }]}>
+                {tileIcon(20)}
+              </View>
+            ) : (
+              // While the screen is selecting, the tile's place holds the tick:
+              // a filled accent circle when chosen, an empty ring when not.
+              <View ref={iconRef} collapsable={false} style={styles.tickSlot}>
+                {selected ? (
+                  <View style={[styles.tick, { backgroundColor: colors.accent }]}>
+                    <LineIcon name="check" size={16} color={colors.onAccent} strokeWidth={2.6} />
+                  </View>
+                ) : (
+                  <View style={[styles.tick, styles.tickEmpty, { borderColor: colors.off }]} />
+                )}
+              </View>
+            )}
             <View style={styles.rowText}>
               <View style={styles.rowLine}>
-                <ThemedText numberOfLines={1} style={[styles.rowTitle, { color: theme.colors.text }]}>
+                <ThemedText
+                  numberOfLines={1}
+                  variant="rowTitle"
+                  style={[styles.rowTitle, { color: colors.text }]}>
                   {title}
                 </ThemedText>
                 <View ref={amountRef} collapsable={false}>
                   <ThemedText
                     numberOfLines={1}
-                    style={[styles.rowAmount, { color: theme.colors.text }]}>
-                    {signedAmount}
+                    variant="amount"
+                    style={[styles.rowAmount, { color: amountColor }]}>
+                    {amountLabel}
                   </ThemedText>
                 </View>
               </View>
               <View style={styles.rowLine}>
-                <ThemedText tone="muted" numberOfLines={1} style={styles.rowMeta}>
-                  {meta}
-                </ThemedText>
-                {unlinked ? (
-                  <View style={styles.rowUnlinked}>
-                    <MaterialCommunityIcons
-                      name="link-variant-off"
-                      size={12}
-                      color={theme.colors.warning}
-                    />
-                    <ThemedText tone="warning" style={styles.rowUnlinkedText}>
-                      Unlinked
-                    </ThemedText>
-                  </View>
-                ) : null}
+                <View style={styles.rowMetaGroup}>
+                  <ThemedText tone="muted" numberOfLines={1} variant="rowSub" style={styles.rowMeta}>
+                    {meta}
+                  </ThemedText>
+                  {unlinked ? (
+                    <>
+                      {meta ? (
+                        <ThemedText tone="muted" variant="rowSub">
+                          ·
+                        </ThemedText>
+                      ) : null}
+                      <ThemedText tone="warning" numberOfLines={1} style={styles.rowUnlinked}>
+                        Unlinked
+                      </ThemedText>
+                    </>
+                  ) : null}
+                </View>
                 {date ? (
                   <ThemedText tone="muted" numberOfLines={1} style={styles.rowTime}>
                     {rowTimeLabel(date)}
@@ -584,10 +643,9 @@ export function TransactionItem({
             // answer to "never mind".
             onPress={swipeOpen ? () => onSwipeOpenChange?.(false) : handlePress}
             style={[
-              styles.itemBase,
-              isList ? styles.listItem : styles.cardItem,
-              !isList ? { backgroundColor: theme.mode === 'dark' ? '#1F2937' : '#FFFFFF' } : undefined,
-              !isList ? theme.shadows.soft : undefined,
+              styles.cardItem,
+              { backgroundColor: colors.card, borderColor: colors.edge },
+              theme.shadows.raised,
             ]}>
             <View
               ref={iconRef}
@@ -595,72 +653,36 @@ export function TransactionItem({
               // a flattened view has nothing to measure — the same prop, and the
               // same reason, as the collapse host C5 had to add for the gesture.
               collapsable={false}
-              style={[
-                isList ? styles.listIcon : styles.cardIcon,
-                {
-                  backgroundColor: bgColor || (isIncome ? '#E8F5E9' : '#FFEBEE'),
-                  borderRadius: isList
-                    ? Math.min(theme.icon.containerRadius, 20)
-                    : theme.icon.containerRadius,
-                },
-              ]}>
-              <MaterialCommunityIcons
-                name={getMoodIconName(icon, theme.mood.iconStyle) as any}
-                size={isList ? 18 : 22}
-                color={color || (isIncome ? '#27AE60' : '#E57373')}
-              />
+              style={[styles.cardIcon, { backgroundColor: tile.background }]}>
+              {tileIcon(22)}
             </View>
 
             <View style={styles.details}>
-              <ThemedText
-                numberOfLines={1}
-                variant={isList ? 'bodyStrong' : 'sectionTitle'}
-                style={[
-                  styles.title,
-                  {
-                    color: titleColor,
-                  },
-                  isList ? styles.listTitleText : styles.cardTitleText,
-                ]}>
+              <ThemedText numberOfLines={1} variant="cardTitle" style={{ color: colors.text }}>
                 {title}
               </ThemedText>
               <View style={styles.metaRow}>
-                <View
-                  style={[
-                    isList ? styles.listPill : styles.cardPill,
-                    { backgroundColor: bgColor || '#F3F4F6' },
-                  ]}>
+                <View style={[styles.cardPill, { backgroundColor: tile.background }]}>
                   <ThemedText
                     numberOfLines={1}
                     variant="micro"
-                    style={[
-                      styles.category,
-                      {
-                        color: color || '#6B7280',
-                      },
-                      isList ? styles.listCategoryText : styles.cardCategoryText,
-                    ]}>
+                    style={[styles.category, { color: tile.foreground }]}>
                     {category}
                   </ThemedText>
                 </View>
                 {subtitle && (
                   <ThemedText
                     numberOfLines={1}
+                    tone="muted"
                     variant="caption"
-                    style={[
-                      styles.subtitle,
-                      {
-                        color: mutedColor,
-                      },
-                      isList ? styles.listSubtitleText : styles.cardSubtitleText,
-                    ]}>
-                    {isList ? subtitle : `• ${subtitle}`}
+                    style={styles.subtitle}>
+                    {`• ${subtitle}`}
                   </ThemedText>
                 )}
                 {unlinked ? (
-                  <View style={styles.unlinkedPill}>
-                    <MaterialCommunityIcons name="link-variant-off" size={11} color="#D97706" />
-                    <ThemedText variant="micro" style={styles.unlinkedText}>
+                  <View style={[styles.unlinkedPill, { backgroundColor: colors.warningSurface }]}>
+                    <MaterialCommunityIcons name="link-variant-off" size={11} color={colors.warning} />
+                    <ThemedText tone="warning" variant="micro" style={styles.unlinkedText}>
                       Unlinked
                     </ThemedText>
                   </View>
@@ -672,26 +694,11 @@ export function TransactionItem({
               <ThemedText
                 numberOfLines={1}
                 variant="amount"
-                style={[
-                  styles.amount,
-                  {
-                    color: isIncome ? '#27AE60' : theme.colors.text,
-                  },
-                  isList ? styles.listAmountText : styles.cardAmountText,
-                ]}>
-                {isIncome ? '+' : '-'}
-                {formatMoneyOrMask(amount, maskAmount, { sign: 'never' })}
+                style={[styles.rowAmount, { color: amountColor }]}>
+                {amountLabel}
               </ThemedText>
               {date ? (
-                <ThemedText
-                  numberOfLines={1}
-                  variant="micro"
-                  style={[
-                    styles.date,
-                    {
-                      color: mutedColor,
-                    },
-                  ]}>
+                <ThemedText numberOfLines={1} tone="muted" variant="micro" style={styles.date}>
                   {date}
                 </ThemedText>
               ) : null}
@@ -700,11 +707,10 @@ export function TransactionItem({
         )}
         {showDivider ? (
           <View
-            style={
-              isList
-                ? [styles.rowDivider, { backgroundColor: theme.colors.border }]
-                : styles.divider
-            }
+            style={[
+              isList ? styles.rowDivider : styles.divider,
+              { backgroundColor: colors.border },
+            ]}
           />
         ) : null}
       </Animated.View>
@@ -734,15 +740,13 @@ function SwipeAction({
   icon,
   label,
   color,
-  iconColor = color,
   background,
   onPress,
 }: {
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  icon: LineIconName;
   label: string;
+  /** The icon and the label both. */
   color: string;
-  /** When the glyph wants a different colour from the label. */
-  iconColor?: string;
   background: string;
   onPress?: () => void;
 }) {
@@ -752,8 +756,8 @@ function SwipeAction({
       accessibilityLabel={label}
       onPress={onPress}
       style={[styles.action, { backgroundColor: background }]}>
-      <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
-      <ThemedText variant="micro" style={[styles.actionLabel, { color }]}>
+      <LineIcon name={icon} size={19} color={color} />
+      <ThemedText numberOfLines={1} style={[styles.actionLabel, { color }]}>
         {label}
       </ThemedText>
     </Pressable>
@@ -778,10 +782,12 @@ const styles = StyleSheet.create({
     width: SWIPE_ACTION_WIDTH,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 3,
   },
   actionLabel: {
-    textTransform: 'uppercase',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
   },
   highlight: {
     position: 'absolute',
@@ -790,24 +796,49 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
+  pulled: {
+    borderTopRightRadius: PULLED_RADIUS,
+    borderBottomRightRadius: PULLED_RADIUS,
+  },
+  // 60 as drawn. A floor, not a fixed height, so the row grows for someone
+  // who reads with large text instead of clipping its two lines.
   row: {
-    height: ROW_HEIGHT,
+    minHeight: ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: ROW_GAP,
-    paddingHorizontal: ROW_PADDING_X,
+    paddingVertical: 10,
+    paddingLeft: ROW_PADDING_LEFT,
+    paddingRight: ROW_PADDING_RIGHT,
   },
   tile: {
     width: TILE_SIZE,
     height: TILE_SIZE,
-    borderRadius: 10,
+    borderRadius: TILE_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // The tile's own box, so the words do not move when selecting starts.
+  tickSlot: {
+    width: TILE_SIZE,
+    height: TILE_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tick: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tickEmpty: {
+    borderWidth: 2,
   },
   rowText: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    gap: 1,
   },
   rowLine: {
     flexDirection: 'row',
@@ -817,31 +848,25 @@ const styles = StyleSheet.create({
   rowTitle: {
     flex: 1,
     minWidth: 0,
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '500',
   },
   rowAmount: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  rowMeta: {
+  rowMetaGroup: {
     flex: 1,
     minWidth: 0,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  rowUnlinked: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
   },
-  rowUnlinkedText: {
+  rowMeta: {
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  rowUnlinked: {
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   rowTime: {
     fontSize: 12,
@@ -851,21 +876,16 @@ const styles = StyleSheet.create({
   rowDivider: {
     height: 1,
     marginLeft: DIVIDER_INSET,
+    marginRight: ROW_PADDING_RIGHT,
   },
-  itemBase: {
+  cardItem: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  cardItem: {
-    backgroundColor: '#FFFFFF',
     padding: 16,
+    borderWidth: 1,
     borderRadius: CARD_RADIUS,
     marginBottom: CARD_GAP,
-  },
-  listItem: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
   },
   cardIcon: {
     height: 48,
@@ -875,27 +895,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 16,
   },
-  listIcon: {
-    height: 40,
-    width: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
   details: {
     flex: 1,
     minWidth: 0,
     justifyContent: 'center',
-  },
-  title: {},
-  listTitleText: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  cardTitleText: {
-    fontSize: 14,
-    lineHeight: 19,
   },
   metaRow: {
     marginTop: 5,
@@ -908,47 +911,21 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginRight: 8,
   },
-  listPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 1,
-    borderRadius: 10,
-    marginRight: 8,
-    maxWidth: 118,
-  },
   category: {
     textTransform: 'uppercase',
   },
-  listCategoryText: {
-    fontSize: 8,
-    lineHeight: 11,
-  },
-  cardCategoryText: {
-    fontSize: 10,
-    lineHeight: 13,
-  },
   subtitle: {
     flex: 1,
-  },
-  listSubtitleText: {
-    fontSize: 10,
-    lineHeight: 13,
-  },
-  cardSubtitleText: {
-    fontSize: 12,
-    lineHeight: 16,
   },
   unlinkedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
     borderRadius: 10,
-    backgroundColor: '#FEF3C7',
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
   unlinkedText: {
-    color: '#B45309',
-    fontWeight: '800',
     textTransform: 'uppercase',
   },
   amountBlock: {
@@ -957,21 +934,11 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
-  amount: {},
-  listAmountText: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  cardAmountText: {
-    fontSize: 14,
-    lineHeight: 18,
-  },
   date: {
     marginTop: 5,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 66,
-    backgroundColor: 'rgba(45,45,45,0.08)',
   },
 });

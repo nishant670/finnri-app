@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   BackHandler,
   FlatList,
-  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -21,22 +20,24 @@ import {
   TransactionFormModal,
   type EntryForm,
 } from '@/components/transactions/TransactionFormModal';
+import { ListState } from '@/components/transactions/list/ListState';
 import { TransactionListSkeleton } from '@/components/transactions/TransactionListSkeleton';
 import {
   TransactionUndoToast,
   useTransactionDelete,
 } from '@/components/transactions/TransactionDeleteProvider';
-import { Colors } from '@/constants/theme';
+import { Fonts } from '@/constants/theme';
 import { useAppDialog } from '@/components/ui/AppDialogProvider';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { Button } from '@/components/ui/Button';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PickerOptionList, PickerSheet, type PickerOption } from '@/components/ui/PickerSheet';
 import { PressableView } from '@/components/ui/PressableView';
-import { GroupHeader, SCREEN_GUTTER } from '@/components/ui/theme-primitives';
+import { RoundButton } from '@/components/ui/RoundButton';
+import { INNER_BLOCK, TintedBlock } from '@/components/ui/TintedBlock';
+import { SCREEN_GUTTER } from '@/components/ui/theme-primitives';
 import { encodeFrame } from '@/hooks/use-shared-element';
-import { StateView } from '@/components/ui/StateView';
 import { AnimatedBottomSheet } from '@/components/ui/AnimatedBottomSheet';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useTransactionPages } from '@/hooks/use-transaction-pages';
@@ -112,9 +113,22 @@ const NEW_ROW_HIGHLIGHT_MS = 1200;
 /** How long to wait for a just-saved row the filters may be hiding. */
 const NEW_ROW_WAIT_MS = 5000;
 
+/** Room under the last row (board R29-Txn-List), and the room the selection bar covers. */
+const LIST_END = 36;
+const SELECTING_LIST_END = 124;
+
+/** A day's card, whose corners its first and last rows draw. */
+const DAY_CARD_RADIUS = 24;
+
+/**
+ * Room round the chips inside their scroller, for the raised ones' shadow.
+ * The scroller's own margins take it back, so the chips sit where drawn.
+ */
+const CHIP_ROOM_ABOVE = 4;
+const CHIP_ROOM_BELOW = 14;
+
 export default function TransactionsScreen() {
-  const colorScheme = useColorScheme() ?? 'light';
-  const theme = Colors[colorScheme];
+  const { colors: theme, shadows } = useThemeTokens();
   const { token } = useAuthStore();
   const {
     accountId: accountIdParam,
@@ -828,7 +842,7 @@ export default function TransactionsScreen() {
     : null;
   const filteredEvent =
     filters.eventId !== null ? (events.find((event) => event.id === filters.eventId) ?? null) : null;
-  const selectionBarBottom = useBottomInset(12);
+  const selectionBarBottom = useBottomInset(20);
 
   const listHeader = (
     <>
@@ -840,7 +854,7 @@ export default function TransactionsScreen() {
         />
       )}
       {isRankedByAmount && transactions.length > 0 && (
-        <GroupHeader label={filters.sort === 'highest' ? 'Highest first' : 'Lowest first'} />
+        <DayHeading title={filters.sort === 'highest' ? 'Highest first' : 'Lowest first'} total={null} first />
       )}
     </>
   );
@@ -848,16 +862,16 @@ export default function TransactionsScreen() {
   const listEmpty = isLoading ? (
     <TransactionListSkeleton />
   ) : error ? (
-    <StateView
-      icon="wifi-off"
+    <ListState
+      icon="refresh"
       title="Transactions did not load"
       message={error}
       actionLabel="Try again"
       onAction={() => void reload()}
     />
   ) : (
-    <StateView
-      icon={hasActiveConstraints ? 'filter-off-outline' : 'receipt-text-plus-outline'}
+    <ListState
+      icon={hasActiveConstraints ? 'search' : 'bill'}
       title={hasActiveConstraints ? 'No matching transactions' : 'No transactions yet'}
       message={
         hasActiveConstraints
@@ -868,7 +882,6 @@ export default function TransactionsScreen() {
       }
       actionLabel={hasActiveConstraints ? 'Clear filters' : 'Add transaction'}
       onAction={hasActiveConstraints ? clearFilters : openAdd}
-      style={styles.emptyState}
     />
   );
 
@@ -892,9 +905,9 @@ export default function TransactionsScreen() {
         <ActivityIndicator color={theme.muted} />
       </View>
     ) : (
-      <View style={styles.footer}>
-        <MaterialCommunityIcons name="history" size={20} color={theme.muted} />
-        <ThemedText tone="muted" style={styles.caption}>
+      <View style={[styles.footer, styles.footerEnd]}>
+        <LineIcon name="history" size={15} color={theme.muted} />
+        <ThemedText tone="muted" style={styles.footerEndLabel}>
           That’s everything for now.
         </ThemedText>
       </View>
@@ -905,22 +918,27 @@ export default function TransactionsScreen() {
       style={{ flex: 1, backgroundColor: theme.background }}
       edges={['top', 'left', 'right', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
-      {/* Header (board R3-List): back, the title, and the screen's two actions.
-          While selecting, it says how many are chosen and how to stop. */}
+      {/* The tinted block behind the header and most of the search
+          field (board R29-Txn-List). The header, the search row and the chips
+          do not scroll, so the block stays put behind them. */}
+      <TintedBlock height={INNER_BLOCK} />
+      {/* Header: back, the title, and the screen's two actions, all straight
+          on the block. While selecting, it says how many are chosen and how
+          to stop. */}
       {isSelecting ? (
         <View style={styles.header}>
-          <Pressable
+          <RoundButton
             testID="transactions-selection-cancel"
-            accessibilityRole="button"
+            icon="x"
+            raised={false}
             accessibilityLabel="Stop selecting"
             onPress={() => (pickForEventId !== null ? router.back() : stopSelecting())}
-            style={styles.headerButton}>
-            <MaterialCommunityIcons name="close" size={24} color={theme.text} />
-          </Pressable>
+          />
           <ThemedText
             accessibilityRole="header"
             accessibilityLiveRegion="polite"
             numberOfLines={1}
+            variant="headerTitle"
             style={[styles.title, { color: theme.text }]}>
             {selectedIds.size === 0
               ? pickForEvent
@@ -928,45 +946,43 @@ export default function TransactionsScreen() {
                 : 'Select expenses'
               : `${selectedIds.size} selected`}
           </ThemedText>
-          <View style={styles.headerActions} />
+          <View style={styles.headerSpacer} />
         </View>
       ) : (
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          onPress={() => router.back()}
-          style={styles.headerButton}>
-          <MaterialCommunityIcons name="chevron-left" size={28} color={theme.text} />
-        </Pressable>
-        <ThemedText
-          accessibilityRole="header"
-          numberOfLines={1}
-          style={[styles.title, { color: theme.text }]}>
-          {reviewMode ? 'Needs review' : 'Transactions'}
-        </ThemedText>
-        <View style={styles.headerActions}>
-          <Pressable
+        <View style={styles.header}>
+          <RoundButton
+            icon="back"
+            raised={false}
+            accessibilityLabel="Back"
+            onPress={() => router.back()}
+          />
+          {/* As wide as the second action, so the title sits in the middle. */}
+          <View style={styles.headerSpacer} />
+          <ThemedText
+            accessibilityRole="header"
+            numberOfLines={1}
+            variant="headerTitle"
+            style={[styles.title, { color: theme.text }]}>
+            {reviewMode ? 'Needs review' : 'Transactions'}
+          </ThemedText>
+          <RoundButton
             testID="transactions-add"
-            accessibilityRole="button"
+            icon="plus"
+            raised={false}
             accessibilityLabel="Add transaction"
             onPress={openAdd}
-            style={styles.headerButton}>
-            <MaterialCommunityIcons name="plus" size={26} color={theme.text} />
-          </Pressable>
-          <Pressable
+          />
+          <RoundButton
             testID="transactions-more"
-            accessibilityRole="button"
+            icon="dots"
+            raised={false}
             accessibilityLabel="More options"
             onPress={() => {
               haptics.select();
               setIsMoreOpen(true);
             }}
-            style={styles.headerButton}>
-            <MaterialCommunityIcons name="dots-vertical" size={24} color={theme.text} />
-          </Pressable>
+          />
         </View>
-      </View>
       )}
 
       <PickerSheet visible={isMoreOpen} title="Transactions" onClose={() => setIsMoreOpen(false)}>
@@ -987,35 +1003,38 @@ export default function TransactionsScreen() {
       </PickerSheet>
 
       <View style={styles.searchRow}>
-        <View style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <MaterialCommunityIcons name="magnify" size={20} color={theme.muted} />
+        <View
+          style={[
+            styles.search,
+            { backgroundColor: theme.card, borderColor: theme.edge },
+            shadows.raised,
+          ]}>
+          <LineIcon name="search" size={19} color={theme.muted} />
           <TextInput
             accessibilityLabel="Search transactions"
             placeholder="Search transactions"
             placeholderTextColor={theme.muted}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            style={[styles.searchInput, { color: theme.text }]}
+            // What was typed is bolder than the hint it replaces.
+            style={[styles.searchInput, { color: theme.text, fontWeight: searchQuery ? '700' : '500' }]}
           />
         </View>
-        <Pressable
+        {/* Raised like the field beside it; with a filter on, the accent with a dot. */}
+        <PressableView
           accessibilityRole="button"
           accessibilityLabel={isFilterActive ? 'Filters, some applied' : 'Filters'}
           onPress={() => setIsFilterOpen(true)}
           style={[
             styles.filterButton,
-            {
-              backgroundColor: isFilterActive ? theme.selectedFill : theme.card,
-              borderColor: isFilterActive ? theme.selectedBorder : theme.border,
-            },
-          ]}>
-          <MaterialCommunityIcons name="tune-variant" size={20} color={theme.text} />
-          {isFilterActive && (
-            <View
-              style={[styles.filterDot, { backgroundColor: theme.accent, borderColor: theme.card }]}
-            />
-          )}
-        </Pressable>
+            isFilterActive
+              ? { backgroundColor: theme.accent }
+              : [{ backgroundColor: theme.card, borderColor: theme.edge }, shadows.raised],
+          ]}
+          pressedStyle={styles.pressed}>
+          <LineIcon name="filter" size={20} color={isFilterActive ? theme.onAccent : theme.text} />
+          {isFilterActive && <View style={[styles.filterDot, { backgroundColor: theme.text }]} />}
+        </PressableView>
       </View>
 
       {/* Quick filters (P12): the four views people switch between most, one
@@ -1025,7 +1044,7 @@ export default function TransactionsScreen() {
           horizontal
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          style={styles.chipScroll}
+          style={[styles.chipScroll, styles.quickChipScroll]}
           contentContainerStyle={styles.chips}>
           {QUICK_FILTERS.map((quick) => {
             const selected = isQuickFilterSelected(quick.key, filters, new Date());
@@ -1040,18 +1059,21 @@ export default function TransactionsScreen() {
                   setFilters((prev) => applyQuickFilter(quick.key, prev, new Date()));
                   clearRouteParams();
                 }}
+                // Chosen: the soft tint with a tick. Not chosen: raised.
                 style={[
-                  styles.quickChip,
-                  {
-                    backgroundColor: selected ? theme.selectedFill : theme.card,
-                    borderColor: selected ? theme.selectedBorder : theme.border,
-                  },
+                  styles.chip,
+                  selected
+                    ? { backgroundColor: theme.soft }
+                    : [{ backgroundColor: theme.card, borderColor: theme.edge }, shadows.raised],
                 ]}
                 pressedStyle={styles.pressed}>
+                {selected ? (
+                  <LineIcon name="check" size={15} color={theme.accentInk} strokeWidth={2.6} />
+                ) : null}
                 <ThemedText
                   style={[
-                    styles.quickChipLabel,
-                    { color: theme.text, fontWeight: selected ? '700' : '500' },
+                    styles.chipLabel,
+                    { color: theme.text, fontWeight: selected ? '800' : '700' },
                   ]}>
                   {quick.label}
                 </ThemedText>
@@ -1082,13 +1104,12 @@ export default function TransactionsScreen() {
                 setFilters((prev) => clearFilterFields(prev, chip.clears));
                 clearRouteParams();
               }}
-              style={[
-                styles.chip,
-                { backgroundColor: theme.selectedFill, borderColor: theme.selectedBorder },
-              ]}
+              style={[styles.chip, { backgroundColor: theme.soft }]}
               pressedStyle={styles.pressed}>
-              <ThemedText style={[styles.chipLabel, { color: theme.text }]}>{chip.label}</ThemedText>
-              <MaterialCommunityIcons name="close" size={14} color={theme.text} />
+              <ThemedText style={[styles.chipLabel, styles.chipLabelOn, { color: theme.text }]}>
+                {chip.label}
+              </ThemedText>
+              <LineIcon name="x" size={14} color={theme.muted} strokeWidth={2.4} />
             </PressableView>
           ))}
           {appliedChips.length > 1 && (
@@ -1101,9 +1122,7 @@ export default function TransactionsScreen() {
               }}
               style={styles.clearAll}
               pressedStyle={styles.pressed}>
-              <ThemedText tone="muted" style={styles.chipLabel}>
-                Clear all
-              </ThemedText>
+              <ThemedText style={[styles.clearAllLabel, { color: theme.text }]}>Clear all</ThemedText>
             </PressableView>
           )}
         </ScrollView>
@@ -1131,7 +1150,7 @@ export default function TransactionsScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: isSelecting ? 120 : 40 }}
+        contentContainerStyle={{ paddingBottom: isSelecting ? SELECTING_LIST_END : LIST_END }}
         // Applying a filter leaves the previous rows on screen until the new
         // ones arrive — the full-screen loader only covers the empty case.
         // Without this the list spends a beat showing results that contradict
@@ -1140,54 +1159,62 @@ export default function TransactionsScreen() {
       />
 
       {isSelecting && (
+        // Pinned over the end of the list, on the page's own colour (board
+        // R29-Txn-List, "Choosing several"): the rule in one line, then the
+        // action. The drawing fades its top edge; this one is a flat fill.
         <View
           testID="transactions-selection-bar"
           style={[
             styles.selectionBar,
-            { backgroundColor: theme.card, borderTopColor: theme.border, paddingBottom: selectionBarBottom },
+            { backgroundColor: theme.background, paddingBottom: selectionBarBottom },
           ]}>
-          {selectedIds.size === 0 ? (
-            <ThemedText tone="muted" style={[styles.caption, styles.selectionHint]}>
-              Tap the expenses that belong together. Income and card bill payments can’t go in an event.
-            </ThemedText>
-          ) : pickForEventId !== null ? (
-            <Button
-              testID="transactions-selection-add-here"
-              label={pickForEvent ? `Add to ${pickForEvent.name}` : 'Add to event'}
-              icon="party-popper"
-              height={48}
-              loading={isGrouping}
-              style={styles.selectionButton}
-              onPress={() =>
-                void groupSelection(
-                  pickForEvent ?? ({ id: pickForEventId, name: 'the event', emoji: '' } as FinnriEvent),
-                  'add'
-                )
-              }
-            />
-          ) : (
-            <>
-              {filteredEvent ? (
+          <ThemedText tone="muted" style={styles.selectionHint}>
+            {selectedIds.size === 0
+              ? 'Tap the expenses that belong together. Income and card bill payments can’t go in an event.'
+              : 'Income and card bill payments can’t go in an event.'}
+          </ThemedText>
+          {selectedIds.size === 0 ? null : (
+            <View style={styles.selectionButtons}>
+              {pickForEventId !== null ? (
                 <Button
-                  testID="transactions-selection-remove"
-                  label="Remove from event"
-                  variant="outline"
-                  height={48}
-                  disabled={isGrouping}
+                  testID="transactions-selection-add-here"
+                  label={pickForEvent ? `Add to ${pickForEvent.name}` : 'Add to event'}
+                  icon="party-popper"
+                  height={52}
+                  loading={isGrouping}
                   style={styles.selectionButton}
-                  onPress={() => void groupSelection(filteredEvent, 'remove')}
+                  onPress={() =>
+                    void groupSelection(
+                      pickForEvent ?? ({ id: pickForEventId, name: 'the event', emoji: '' } as FinnriEvent),
+                      'add'
+                    )
+                  }
                 />
-              ) : null}
-              <Button
-                testID="transactions-selection-add"
-                label="Add to event"
-                icon="party-popper"
-                height={48}
-                loading={isGrouping}
-                style={styles.selectionButton}
-                onPress={() => setIsEventPickerOpen(true)}
-              />
-            </>
+              ) : (
+                <>
+                  {filteredEvent ? (
+                    <Button
+                      testID="transactions-selection-remove"
+                      label="Remove from event"
+                      variant="outline"
+                      height={52}
+                      disabled={isGrouping}
+                      style={styles.selectionButton}
+                      onPress={() => void groupSelection(filteredEvent, 'remove')}
+                    />
+                  ) : null}
+                  <Button
+                    testID="transactions-selection-add"
+                    label="Add to event"
+                    icon="party-popper"
+                    height={52}
+                    loading={isGrouping}
+                    style={styles.selectionButton}
+                    onPress={() => setIsEventPickerOpen(true)}
+                  />
+                </>
+              )}
+            </View>
           )}
         </View>
       )}
@@ -1292,7 +1319,12 @@ export default function TransactionsScreen() {
   );
 }
 
-/** A day over its card (board R3-List): the label, and the day's total when it is complete. */
+/**
+ * A day over its card (board R29-Txn-List): the label, and the day's total
+ * when it is complete, both in the quiet tone. The total is what the day came
+ * to: spent more than it took in, the figure with no sign; took in more, the
+ * figure with a plus.
+ */
 function DayHeading({
   title,
   total,
@@ -1302,10 +1334,20 @@ function DayHeading({
   first: boolean;
 }) {
   return (
-    <GroupHeader
-      label={title}
-      total={total !== null ? formatMoney(total, { sign: total > 0 ? 'always' : 'auto' }) : undefined}
-    />
+    <View style={styles.dayHeading}>
+      <ThemedText
+        accessibilityRole="header"
+        numberOfLines={1}
+        tone="muted"
+        style={[styles.dayHeadingText, styles.dayHeadingLabel]}>
+        {title}
+      </ThemedText>
+      {total !== null ? (
+        <ThemedText numberOfLines={1} tone="muted" style={styles.dayHeadingText}>
+          {formatMoney(total, { sign: total > 0 ? 'always' : 'never' })}
+        </ThemedText>
+      ) : null}
+    </View>
   );
 }
 
@@ -1342,21 +1384,27 @@ const TransferRow = memo(function TransferRow({
       testID={`transfer-row-${transfer.id}`}
       style={[
         styles.rowSlice,
-        { backgroundColor: theme.card, borderColor: theme.border },
+        { backgroundColor: theme.card, borderColor: theme.edge },
         groupFirst && styles.sliceFirst,
         groupLast && styles.sliceLast,
       ]}>
-      <ListRow
-        icon="swap-horizontal"
-        hue={theme.muted}
-        title={title}
-        meta={['Transfer · not spending', transfer.note].filter(Boolean).join(' · ')}
-        amount={formatMoney(transfer.amount)}
-        amountTone="muted"
-        divider={dividerAbove}
-        accessibilityLabel={`Transfer, ${title}, ${formatMoney(transfer.amount)}. Not spending.`}
-        onPress={() => router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })}
-      />
+      {/* Its own line, so it stops 16 short of the edge like the rows above it. */}
+      {dividerAbove ? <View style={[styles.sliceDivider, { backgroundColor: theme.border }]} /> : null}
+      {/* Two in from the right: the shared row pads 14, a transaction row 16. */}
+      <View style={styles.transferRow}>
+        <ListRow
+          icon="swap-horizontal"
+          lineIcon="swap"
+          hue={theme.muted}
+          tint="tag"
+          title={title}
+          meta={['Transfer · not spending', transfer.note].filter(Boolean).join(' · ')}
+          amount={formatMoney(transfer.amount)}
+          amountTone="muted"
+          accessibilityLabel={`Transfer, ${title}, ${formatMoney(transfer.amount)}. Not spending.`}
+          onPress={() => router.push({ pathname: '/transfers/manage', params: { id: String(transfer.id) } })}
+        />
+      </View>
     </View>
   );
 });
@@ -1401,12 +1449,13 @@ const TransactionRow = memo(function TransactionRow({
   const theme = useThemeTokens().colors;
 
   // Each row draws its slice of the day's card, so the list stays one flat,
-  // virtualised list while it reads as a card per day.
+  // virtualised list while it reads as a card per day. No shadow: it would
+  // have to be one per row.
   return (
     <View
       style={[
         styles.rowSlice,
-        { backgroundColor: theme.card, borderColor: theme.border },
+        { backgroundColor: theme.card, borderColor: theme.edge },
         groupFirst && styles.sliceFirst,
         groupLast && styles.sliceLast,
       ]}>
@@ -1499,122 +1548,132 @@ function ExportOption({
 }
 
 const styles = StyleSheet.create({
+  // 56 tall, the buttons 6 in: their 44 targets hold 40 circles, so the
+  // arrow sits where the drawing has it.
   header: {
     height: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
   },
-  headerButton: {
+  headerSpacer: {
     width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  headerActions: {
-    width: 88,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  // Centred between equal sides: the back button's 44 is padded to the
-  // actions' 88 so the title sits in the middle of the screen.
   title: {
     flex: 1,
-    marginLeft: 44,
+    minWidth: 0,
     textAlign: 'center',
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '700',
   },
   searchRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
-    marginTop: 4,
     marginHorizontal: SCREEN_GUTTER,
   },
   search: {
     flex: 1,
-    height: 44,
+    height: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
+    gap: 10,
+    paddingHorizontal: 14,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 18,
   },
   searchInput: {
     flex: 1,
     minWidth: 0,
     height: '100%',
     padding: 0,
+    fontFamily: Fonts.body,
     fontSize: 15,
   },
   filterButton: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderRadius: 12,
+    borderColor: 'transparent',
+    borderRadius: 24,
   },
   filterDot: {
     position: 'absolute',
-    top: 8,
-    right: 8,
+    top: 9,
+    right: 9,
     width: 9,
     height: 9,
     borderRadius: 5,
-    borderWidth: 1.5,
-  },
-  // On the search row's gutter, and clear of it: the card used to sit flush
-  // under the search box and 8pt narrower on each side than it.
-  emptyState: {
-    marginHorizontal: SCREEN_GUTTER,
-    marginTop: 16,
   },
   chipScroll: {
     flexGrow: 0,
     // A ScrollView may shrink by default, and the list under it took the
     // chips' last few points: their bottom edge was cut off on Android.
     flexShrink: 0,
-    marginTop: 10,
+    marginTop: 8 - CHIP_ROOM_ABOVE,
+    // The list starts where the chips end; the room below is only for their
+    // shadow, which the scroller would otherwise clip.
+    marginBottom: -CHIP_ROOM_BELOW,
+  },
+  // 12 under the search row; the applied filters sit 8 under these.
+  quickChipScroll: {
+    marginTop: 12 - CHIP_ROOM_ABOVE,
   },
   chips: {
+    alignItems: 'center',
     gap: 8,
     paddingHorizontal: SCREEN_GUTTER,
-    // Android's horizontal scroller clips to its content box, which shaved
-    // the chips' bottom border off. Two points of air keep the outline whole.
-    paddingVertical: 2,
+    // Android's horizontal scroller clips to its own box, which would cut the
+    // raised chips' shadow off. See `chipScroll`.
+    paddingTop: CHIP_ROOM_ABOVE,
+    paddingBottom: CHIP_ROOM_BELOW,
   },
   chip: {
-    height: 32,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderWidth: 1,
-    borderRadius: 16,
+    borderColor: 'transparent',
+    borderRadius: 22,
   },
   chipLabel: {
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
   },
-  quickChip: {
-    height: 36,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderRadius: 18,
-  },
-  quickChipLabel: {
-    fontSize: 14,
-    lineHeight: 18,
+  chipLabelOn: {
+    fontWeight: '800',
   },
   clearAll: {
-    height: 32,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
+  },
+  clearAllLabel: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '800',
+  },
+  dayHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 14,
+    marginBottom: 6,
+    marginHorizontal: 20,
+  },
+  dayHeadingText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  dayHeadingLabel: {
+    flex: 1,
+    minWidth: 0,
   },
   rowSlice: {
     marginHorizontal: SCREEN_GUTTER,
@@ -1624,18 +1683,37 @@ const styles = StyleSheet.create({
   },
   sliceFirst: {
     borderTopWidth: 1,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    borderTopLeftRadius: DAY_CARD_RADIUS,
+    borderTopRightRadius: DAY_CARD_RADIUS,
   },
   sliceLast: {
     borderBottomWidth: 1,
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
+    borderBottomLeftRadius: DAY_CARD_RADIUS,
+    borderBottomRightRadius: DAY_CARD_RADIUS,
+  },
+  sliceDivider: {
+    height: 1,
+    marginLeft: 66,
+    marginRight: 16,
+  },
+  transferRow: {
+    paddingRight: 2,
   },
   footer: {
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 28,
+    marginTop: 18,
+    marginHorizontal: SCREEN_GUTTER,
+  },
+  footerEnd: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  footerEndLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
   },
   caption: {
     fontSize: 12,
@@ -1686,19 +1764,22 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+    gap: 8,
+    paddingTop: 12,
+    paddingHorizontal: SCREEN_GUTTER,
+  },
+  selectionButtons: {
     flexDirection: 'row',
     gap: 10,
-    paddingTop: 12,
-    paddingHorizontal: 16,
-    borderTopWidth: 1,
   },
   selectionButton: {
     flex: 1,
   },
   selectionHint: {
-    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
     textAlign: 'center',
-    paddingVertical: 14,
   },
   pressed: {
     opacity: 0.7,
