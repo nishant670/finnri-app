@@ -217,7 +217,8 @@ describe('AutopayReviewCard in stealth mode', () => {
     const text = allText(screen.toJSON());
     expect(text).not.toMatch(FIGURE);
     expect(text).not.toContain('13,776');
-    expect(screen.getByText(`−${MASKED_AMOUNT}`)).toBeTruthy();
+    // Visual refresh: money out is drawn without a minus, masked or not.
+    expect(screen.getByText(MASKED_AMOUNT)).toBeTruthy();
     expect(text).toContain('Car loan EMI, amount hidden');
   });
 });

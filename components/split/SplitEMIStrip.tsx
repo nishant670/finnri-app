@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { SplitListCard } from '@/components/split/primitives/SplitChrome';
-import { ListRow } from '@/components/ui/ListRow';
+import {
+  SplitRowsCard,
+  SplitRowDivider,
+  SplitSectionHead,
+  SplitTag,
+} from '@/components/split/primitives/SplitChrome';
+import { SplitRow, SplitTileLead } from '@/components/split/rows/SplitRow';
 import { useScrollReveal } from '@/components/ui/RevealScrollView';
-import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import type { EMIStripItem } from '@/lib/emi-payer';
 
 const REVEAL_KEY = 'split-emi-strip';
@@ -24,6 +28,11 @@ const REVEAL_KEY = 'split-emi-strip';
  *
  * Nothing is drawn when there are none: most people have no friend's EMI, and
  * an empty heading would only be clutter.
+ *
+ * Drawn as board R33-Splits-Tab has it: a lone EMI is its own row under an
+ * "EMIs · 1" heading, with a "Needs you" tag when it waits on the reader.
+ * Several stay folded into the one line, which the board does not draw; it
+ * takes the same row and tag.
  */
 export function SplitEMIStrip({
   items,
@@ -32,8 +41,6 @@ export function SplitEMIStrip({
   items: EMIStripItem[];
   onOpen: (item: EMIStripItem) => void;
 }) {
-  // The mood's accent, as the Activity rows use: no colour of its own.
-  const theme = useThemeTokens().colors;
   const reveal = useScrollReveal();
   const [open, setOpen] = useState(false);
   if (items.length === 0) return null;
@@ -42,61 +49,76 @@ export function SplitEMIStrip({
   const waiting = items.filter((item) => item.needsYou).length;
   const needsYou = waiting === 0 ? undefined : `${waiting} need${waiting === 1 ? 's' : ''} you`;
   const count = `EMIs · ${items.length}`;
+  const tile = <SplitTileLead icon="ccard" tint="card" />;
+
+  if (only) {
+    return (
+      <View testID="split-emi-strip" {...reveal?.target(REVEAL_KEY)}>
+        <SplitSectionHead title={count} />
+        <SplitRowsCard>
+          <SplitRow
+            testID="split-emi-line"
+            minHeight={62}
+            leading={tile}
+            title={only.heading}
+            meta={`${only.title} · ${only.line}`}
+            metaLines={2}
+            trailing={only.needsYou ? <SplitTag label="Needs you" /> : undefined}
+            chevron
+            accessibilityLabel={[count, needsYou, `${only.heading}, ${only.title}, ${only.line}`]
+              .filter(Boolean)
+              .join(', ')}
+            onPress={() => onOpen(only)}
+          />
+        </SplitRowsCard>
+      </View>
+    );
+  }
 
   return (
-    <View testID="split-emi-strip" {...reveal?.target(REVEAL_KEY)} style={styles.strip}>
-      <SplitListCard>
-        <ListRow
+    <View testID="split-emi-strip" {...reveal?.target(REVEAL_KEY)} style={styles.folded}>
+      <SplitRowsCard>
+        <SplitRow
           testID="split-emi-line"
-          icon="credit-card-clock-outline"
-          hue={theme.accent}
+          minHeight={62}
+          leading={tile}
           title={count}
-          amount={needsYou}
-          amountTone="warning"
+          trailing={needsYou ? <SplitTag label={needsYou} /> : undefined}
           chevron
-          expanded={only ? undefined : open}
-          accessibilityLabel={[
-            count,
-            needsYou,
-            only ? `${only.heading}, ${only.title}, ${only.line}` : null,
-          ]
-            .filter(Boolean)
-            .join(', ')}
+          expanded={open}
+          accessibilityLabel={[count, needsYou].filter(Boolean).join(', ')}
           onPress={() => {
-            if (only) {
-              onOpen(only);
-              return;
-            }
             if (!open) reveal?.expect(REVEAL_KEY, { align: 'end' });
             setOpen(!open);
           }}
         />
-        {!only && open
+        {open
           ? items.map((item) => (
-              <ListRow
-                key={item.key}
-                testID={`split-emi-${item.key}`}
-                icon={item.side === 'owner' ? 'calendar-arrow-left' : 'calendar-arrow-right'}
-                hue={theme.accent}
-                title={item.heading}
-                meta={`${item.title} · ${item.line}`}
-                metaLines={2}
-                status={item.needsYou ? 'Needs you' : undefined}
-                statusTone={item.needsYou ? 'warning' : 'muted'}
-                divider
-                chevron
-                accessibilityLabel={`${item.heading}, ${item.title}, ${item.line}`}
-                onPress={() => onOpen(item)}
-              />
+              <Fragment key={item.key}>
+                <SplitRowDivider />
+                <SplitRow
+                  testID={`split-emi-${item.key}`}
+                  minHeight={62}
+                  leading={tile}
+                  title={item.heading}
+                  meta={`${item.title} · ${item.line}`}
+                  metaLines={2}
+                  trailing={item.needsYou ? <SplitTag label="Needs you" /> : undefined}
+                  chevron
+                  accessibilityLabel={`${item.heading}, ${item.title}, ${item.line}`}
+                  onPress={() => onOpen(item)}
+                />
+              </Fragment>
             ))
           : null}
-      </SplitListCard>
+      </SplitRowsCard>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  strip: {
-    marginTop: 16,
+  // No heading over the folded line: it carries the count itself.
+  folded: {
+    marginTop: 14,
   },
 });

@@ -294,7 +294,8 @@ describe('AccountFormSuccess', () => {
     const done = await setup({ createdAccount: created({ is_default: true }) });
     const on = done.screen.getByLabelText('Make it my default account');
     expect(on.props.value).toBe(true);
-    expect(on.props.disabled).toBe(true);
+    // Finnri's own switch says so the way any control does, not with a prop.
+    expect(on).toBeDisabled();
   });
 
   it('lists the details still worth adding', async () => {

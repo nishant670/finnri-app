@@ -1,4 +1,3 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -12,16 +11,19 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
+import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 /**
- * The capture card, shrinking to a pill as the feed scrolls under it.
+ * The capture card, shrinking to a bar as the feed scrolls under it.
  *
- * The mic card is ~286px and never changed size, so on an 812dp screen it and
- * the header owned the first viewport outright and the feed started below the
- * fold — permanently, no matter how far you scrolled. This gives that space
- * back after the first flick without moving capture off the screen: at rest it
- * is the full card, and collapsed it is a 56dp pill with the mic still on it.
+ * The mic card never changed size, so on an 812dp screen it and the header
+ * owned the first viewport outright and the feed started below the fold —
+ * permanently, no matter how far you scrolled. This gives that space back
+ * after the first flick without moving capture off the screen: at rest it is
+ * the full card, and collapsed it is a 60dp bar with the mic still on it
+ * (visual refresh, board R25-A-Home-Scrolled).
  *
  * ## Why the collapse distance is not the 120px the backlog asked for
  *
@@ -29,38 +31,44 @@ import { useThemeTokens } from '@/hooks/use-theme-tokens';
  * the feed scrolls 1:1 with the finger while this block shrinks. For the top of
  * the feed to stay glued to the bottom of the shrinking card, the card has to
  * lose exactly one pixel of height per pixel scrolled — so the scroll range
- * *is* the collapse distance (expanded height − 56), around 230px in practice.
+ * *is* the collapse distance (the card's height − 60).
  *
  * Collapsing over a shorter 120px would run the card up faster than the content
- * beneath it, opening a gap between the pill and the first row that then closes
+ * beneath it, opening a gap between the bar and the first row that then closes
  * again as you kept scrolling. Same class of correction as S5: the stated
  * number described the intent, not a mechanism that works.
+ *
+ * ## Nothing behind it
+ *
+ * The card and the bar float: the tinted block shows above them and the feed
+ * passes below. The region that clips the collapse is therefore see-through,
+ * lets touches through where it is empty, and is a little taller than what it
+ * holds, so the soft shadow under the card is not cut off by the clip.
  */
 
-/** Height of the collapsed pill, per the spec. */
-export const CAPTURE_PILL_HEIGHT = 56;
+/** Height of the collapsed bar, as drawn. */
+export const CAPTURE_PILL_HEIGHT = 60;
 
 /** Horizontal inset, matching the capture card's own `marginHorizontal: 16`. */
 const CAPTURE_INSET = 16;
 
-/** The pill is fully formed before the card is completely gone. */
+/** The bar is fully formed before the card is completely gone. */
 const CROSSFADE_END = 0.55;
 
-/**
- * Air below the pill. Without it the pinned block ends on the pill's own edge
- * and feed rows slide up to touch it, so the two surfaces read as one.
- */
-const PILL_BOTTOM_GAP = 12;
+/** The gap between the month and the card, as drawn. It belongs to this region so the shadow has room above too. */
+const TOP_GAP = 14;
+
+/** See-through room under the card, inside the clip, for its shadow. */
+const SHADOW_ROOM = 28;
 
 /**
- * What the whole capture region shrinks to.
+ * What the whole capture region shrinks to: the gap above and the bar.
  *
  * Exported because the screen has to guarantee the collapse can *finish*: the
  * scroll range it needs is the expanded height minus this, and a feed shorter
  * than that strands the crossfade half-done. See `app/(tabs)/index.tsx`.
  */
-export const CAPTURE_COLLAPSED_HEIGHT = CAPTURE_PILL_HEIGHT + PILL_BOTTOM_GAP;
-const COLLAPSED_HEIGHT = CAPTURE_COLLAPSED_HEIGHT;
+export const CAPTURE_COLLAPSED_HEIGHT = TOP_GAP + CAPTURE_PILL_HEIGHT;
 
 type CollapsibleCaptureProps = {
   scrollY: SharedValue<number>;
@@ -68,10 +76,10 @@ type CollapsibleCaptureProps = {
   children: ReactNode;
   /** Expand back to the card and put the cursor in the text field. */
   onExpand: () => void;
-  /** Start or stop recording straight from the pill. */
+  /** Start or stop recording straight from the bar. */
   onMicPress: () => void;
   /**
-   * Open manual entry from the pill (P11). The floating + is gone, so the bar
+   * Open manual entry from the bar (P11). The floating + is gone, so the bar
    * that stays on screen while scrolling carries both ways in.
    */
   onAddPress?: () => void;
@@ -85,7 +93,10 @@ type CollapsibleCaptureProps = {
    * be worth reclaiming space from; see `MIN_ENTRIES_FOR_COLLAPSE` there.
    */
   locked?: boolean;
-  /** Reports the expanded height so the list can pad itself to match. */
+  /**
+   * Reports the expanded height (the gap above and the card) so the list can
+   * pad itself to match.
+   */
   onExpandedHeightChange: (height: number) => void;
 };
 
@@ -100,27 +111,28 @@ export function CollapsibleCapture({
   locked = false,
   onExpandedHeightChange,
 }: CollapsibleCaptureProps) {
-  const theme = useThemeTokens().colors;
+  const { colors, shadows } = useThemeTokens();
   const reducedMotion = useReducedMotion();
-  const [expandedHeight, setExpandedHeight] = useState(0);
+  /** The card's own height, without the gap above or the room below. */
+  const [cardHeight, setCardHeight] = useState(0);
   const [pillActive, setPillActive] = useState(false);
 
   // Reduced motion keeps the card open. A scroll-linked resize is finger-driven
   // rather than autonomous, but it is still a large moving surface, and the
   // honest degrade is no movement at all — the screen simply behaves the way it
   // did before this component existed.
-  const collapsible = !reducedMotion && !locked && expandedHeight > COLLAPSED_HEIGHT;
-  const collapseDistance = collapsible ? expandedHeight - COLLAPSED_HEIGHT : 0;
+  const collapsible = !reducedMotion && !locked && cardHeight > CAPTURE_PILL_HEIGHT;
+  const collapseDistance = collapsible ? cardHeight - CAPTURE_PILL_HEIGHT : 0;
 
   const containerStyle = useAnimatedStyle(() => {
-    if (!collapsible) return { height: expandedHeight || undefined };
+    if (!collapsible) {
+      return { height: cardHeight ? TOP_GAP + cardHeight + SHADOW_ROOM : undefined };
+    }
     return {
-      height: interpolate(
-        scrollY.value,
-        [0, collapseDistance],
-        [expandedHeight, COLLAPSED_HEIGHT],
-        'clamp'
-      ),
+      height:
+        TOP_GAP +
+        SHADOW_ROOM +
+        interpolate(scrollY.value, [0, collapseDistance], [cardHeight, CAPTURE_PILL_HEIGHT], 'clamp'),
     };
   });
 
@@ -155,38 +167,32 @@ export function CollapsibleCapture({
   );
 
   return (
-    <Animated.View style={[{ overflow: 'hidden' }, containerStyle]}>
+    <Animated.View pointerEvents="box-none" style={[styles.clip, containerStyle]}>
       {/* The card is measured where it sits. Its height changes with state —
           the text field opening, "Listening…" appearing — and a constant here
           would be wrong for every state but one. */}
       <Animated.View
-        style={cardStyle}
+        style={[styles.card, cardStyle]}
         pointerEvents={pillActive ? 'none' : 'auto'}
         onLayout={(event) => {
           const height = Math.round(event.nativeEvent.layout.height);
-          if (height > 0 && height !== expandedHeight) {
-            setExpandedHeight(height);
-            onExpandedHeightChange(height);
+          if (height > 0 && height !== cardHeight) {
+            setCardHeight(height);
+            onExpandedHeightChange(TOP_GAP + height);
           }
         }}>
         {children}
       </Animated.View>
 
-      <Animated.View
-        style={[
-          {
-            position: 'absolute',
-            left: CAPTURE_INSET,
-            right: CAPTURE_INSET,
-            bottom: PILL_BOTTOM_GAP,
-            height: CAPTURE_PILL_HEIGHT,
-          },
-          pillStyle,
-        ]}
-        pointerEvents={pillActive ? 'auto' : 'none'}>
+      <Animated.View style={[styles.bar, pillStyle]} pointerEvents={pillActive ? 'auto' : 'none'}>
         {/* The label, camera, +, and mic are siblings: a button inside a button is
             invalid on web and confuses screen readers. */}
-        <View style={[styles.pill, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <View
+          style={[
+            styles.pill,
+            { backgroundColor: colors.card, borderColor: colors.edge },
+            shadows.lifted,
+          ]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Expand capture and write an expense"
@@ -197,38 +203,41 @@ export function CollapsibleCapture({
             </ThemedText>
           </Pressable>
           {onScanPress && !isRecording ? (
-            <Pressable
+            <PressableView
               testID="capture-bar-scan"
               accessibilityRole="button"
               accessibilityLabel="Scan a bill"
               onPress={onScanPress}
-              hitSlop={4}
-              style={styles.pillScan}>
-              <MaterialCommunityIcons name="camera-outline" size={22} color={theme.text} />
-            </Pressable>
+              style={styles.pillButton}
+              pressedStyle={styles.pressed}>
+              <LineIcon name="camera" size={21} color={colors.text} />
+            </PressableView>
           ) : null}
           {onAddPress && !isRecording ? (
-            <Pressable
+            <PressableView
               accessibilityRole="button"
               accessibilityLabel="Add manually"
               onPress={onAddPress}
-              hitSlop={4}
-              style={[styles.pillAdd, { backgroundColor: theme.card, borderColor: theme.borderStrong }]}>
-              <MaterialCommunityIcons name="plus" size={22} color={theme.text} />
-            </Pressable>
+              style={styles.pillButton}
+              pressedStyle={styles.pressed}>
+              <LineIcon name="plus" size={21} color={colors.text} />
+            </PressableView>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isRecording ? 'Stop recording' : 'Start recording'}
-            onPress={onMicPress}
-            hitSlop={8}
-            style={[styles.pillMic, { backgroundColor: theme.accent }]}>
-            <MaterialCommunityIcons
-              name={isRecording ? 'stop' : 'microphone'}
-              size={22}
-              color={theme.onAccent}
-            />
-          </Pressable>
+          <View style={styles.pillMicSlot}>
+            <View pointerEvents="none" style={[styles.pillMicHalo, { backgroundColor: colors.halo }]} />
+            <PressableView
+              accessibilityRole="button"
+              accessibilityLabel={isRecording ? 'Stop recording' : 'Start recording'}
+              onPress={onMicPress}
+              style={[styles.pillButton, { backgroundColor: colors.accent }]}
+              pressedStyle={styles.pressed}>
+              {isRecording ? (
+                <View style={[styles.stop, { backgroundColor: colors.onAccent }]} />
+              ) : (
+                <LineIcon name="mic" size={21} color={colors.onAccent} strokeWidth={2.1} />
+              )}
+            </PressableView>
+          </View>
         </View>
       </Animated.View>
     </Animated.View>
@@ -236,17 +245,31 @@ export function CollapsibleCapture({
 }
 
 /**
- * Board R3-Home-Proposals: a 56dp bar on the card, an outlined 44dp + and the
- * mic as a 44dp accent circle at its end. Round 22 added the camera before them.
+ * Board R25-A-Home-Scrolled: a 60dp bar in the card's colour on the lifted
+ * shadow; the camera and the + with no ring of their own, and the mic as a
+ * 44dp accent circle in its halo at the end.
  */
 const styles = StyleSheet.create({
+  clip: {
+    overflow: 'hidden',
+  },
+  card: {
+    marginTop: TOP_GAP,
+  },
+  bar: {
+    position: 'absolute',
+    left: CAPTURE_INSET,
+    right: CAPTURE_INSET,
+    bottom: SHADOW_ROOM,
+    height: CAPTURE_PILL_HEIGHT,
+  },
   pill: {
     height: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingLeft: 0,
-    paddingRight: 6,
+    gap: 2,
+    paddingLeft: 4,
+    paddingRight: 8,
     borderRadius: CAPTURE_PILL_HEIGHT / 2,
     borderWidth: 1,
   },
@@ -254,33 +277,40 @@ const styles = StyleSheet.create({
     flex: 1,
     alignSelf: 'stretch',
     justifyContent: 'center',
-    paddingLeft: 20,
+    paddingLeft: 18,
   },
   pillLabel: {
     fontSize: 15,
     lineHeight: 20,
+    fontWeight: '500',
   },
-  /** No ring of its own: three circles in a row crowded the bar. */
-  pillScan: {
+  pillButton: {
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pillAdd: {
+  pillMicSlot: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginLeft: 6,
   },
-  pillMic: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
+  /** The mic's ring: 5 wider than the button all round, and not part of its layout. */
+  pillMicHalo: {
+    position: 'absolute',
+    top: -5,
+    left: -5,
+    right: -5,
+    bottom: -5,
+    borderRadius: 27,
+  },
+  stop: {
+    width: 14,
+    height: 14,
+    borderRadius: 4,
+  },
+  pressed: {
+    opacity: 0.7,
   },
 });

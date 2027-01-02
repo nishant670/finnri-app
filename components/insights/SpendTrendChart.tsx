@@ -261,6 +261,27 @@ function Plot({
   );
 }
 
+/**
+ * What a selected bar says about itself against the average. Shared with the
+ * Insights tab's own chart card (`TrendCard`), so the two never word it apart.
+ *
+ * S5's rule, not a second one: past 300% a percentage stops reading as a
+ * quantity, so it becomes a multiplier. A rent day is genuinely 6× the
+ * average — "521% above" makes that look like a broken sum.
+ */
+export const bucketVerdict = (bucket: SpendBucket, average: number, averageLabel: string) => {
+  const delta = average > 0 ? ((bucket.amount - average) / average) * 100 : 0;
+  const unit = averageLabel.replace('per ', '');
+  if (bucket.amount === 0) return 'Nothing logged.';
+  if (average <= 0 || Math.abs(delta) < 5) return `Tracking close to the average ${unit}.`;
+  if (delta > 300) return `${formatChangeMagnitude(delta)} the average ${unit}.`;
+  return `${formatChangeMagnitude(delta)} ${delta > 0 ? 'above' : 'below'} the average ${unit}.`;
+};
+
+/** A trailing week that holds fewer than seven days. */
+export const isPartialWeek = (bucket: SpendBucket, averageLabel: string) =>
+  averageLabel === 'per week' && bucket.days < 7;
+
 function SelectionPanel({
   bucket,
   average,
@@ -286,12 +307,9 @@ function SelectionPanel({
     );
   }
 
-  const delta = average > 0 ? ((bucket.amount - average) / average) * 100 : 0;
-  const above = delta > 0;
-  const unit = averageLabel.replace('per ', '');
   // A short trailing bucket is genuinely below a full-length average and it is
   // not a finding, so it says which it is rather than reporting a fall.
-  const partial = averageLabel === 'per week' && bucket.days < 7;
+  const partial = isPartialWeek(bucket, averageLabel);
 
   return (
     <Pressable
@@ -316,17 +334,8 @@ function SelectionPanel({
           <MaterialCommunityIcons name="chevron-right" size={18} color={theme.text} />
         </View>
       </View>
-      {/* S5's rule, not a second one: past 300% a percentage stops reading as
-          a quantity, so it becomes a multiplier. A rent day is genuinely 6×
-          the average — "521% above" makes that look like a broken sum. */}
       <ThemedText tone="muted" style={[insightText.caption, { marginTop: 2 }]}>
-        {bucket.amount === 0
-          ? 'Nothing logged.'
-          : average <= 0 || Math.abs(delta) < 5
-            ? `Tracking close to the average ${unit}.`
-            : delta > 300
-              ? `${formatChangeMagnitude(delta)} the average ${unit}.`
-              : `${formatChangeMagnitude(delta)} ${above ? 'above' : 'below'} the average ${unit}.`}
+        {bucketVerdict(bucket, average, averageLabel)}
       </ThemedText>
     </Pressable>
   );

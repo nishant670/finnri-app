@@ -140,8 +140,17 @@ describe('SplitGroupsSection', () => {
 
   it('explains an empty search instead, with no create action', async () => {
     const { screen } = await setup({ groups: [], normalizedSearch: 'zzz' });
+    expect(screen.getByText('Groups · 0')).toBeTruthy();
     expect(screen.getByText('No matching groups')).toBeTruthy();
     expect(screen.queryByText('New group')).toBeNull();
+  });
+
+  it('heads the first-group card with a plain "Groups", and no link beside it', async () => {
+    const { screen } = await setup({ groups: [], hideFilter: true });
+    expect(screen.getByText('Groups')).toBeTruthy();
+    // One "New group": the card's own button, not a second one on the heading.
+    expect(screen.getAllByText('New group')).toHaveLength(1);
+    expect(screen.queryByLabelText('Filter split balances')).toBeNull();
   });
 
 });
@@ -173,7 +182,10 @@ describe('SplitFriendsSection', () => {
   });
 
   it('invites adding the first friend, and offers the action', async () => {
-    const { screen, onAddFriend } = await setup({ visibleFriends: [], hasAnyFriends: false });
+    const { screen, onAddFriend } = await setup({ visibleFriends: [], hasAnyFriends: false, label: 'People' });
+    // Day one: the heading is there, with nothing to filter yet.
+    expect(screen.getByText('People')).toBeTruthy();
+    expect(screen.queryByLabelText('Filter split balances')).toBeNull();
     expect(screen.getByText('Add friends to split bills')).toBeTruthy();
     await fireEvent.press(screen.getByText('Add friend'));
     expect(onAddFriend).toHaveBeenCalledTimes(1);
@@ -189,6 +201,7 @@ describe('SplitFriendsSection', () => {
 
   it('says nothing matched when a search or filter hides every friend', async () => {
     const { screen } = await setup({ visibleFriends: [], normalizedSearch: 'zz' });
+    expect(screen.getByText('Friends · 0')).toBeTruthy();
     expect(screen.getByText('No matching friends')).toBeTruthy();
     expect(screen.queryByText('Add friend')).toBeNull();
   });

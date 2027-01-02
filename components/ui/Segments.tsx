@@ -83,18 +83,15 @@ export function Segments<Key extends string>({
             style={[
               styles.part,
               selected && [
-                { backgroundColor: colors.trackSelected },
-                // The boards lift the pill with a hairline shadow in light mode
-                // and draw it flat in dark, where a shadow does not read.
-                theme.mode === 'light'
-                  ? [styles.lifted, { shadowColor: colors.shadow }]
-                  : undefined,
+                // Raised: a soft shadow in light, a hairline in dark.
+                { backgroundColor: colors.trackSelected, borderColor: colors.edge },
+                theme.shadows.raised,
               ],
             ]}>
             <ThemedText
               numberOfLines={1}
               tone={selected ? 'default' : 'muted'}
-              style={[styles.label, { fontSize: labelSize, fontWeight: selected ? '700' : '500' }]}>
+              style={[styles.label, { fontSize: labelSize, fontWeight: selected ? '800' : '700' }]}>
               {option.label}
             </ThemedText>
             {option.count ? (
@@ -123,10 +120,11 @@ export function Segments<Key extends string>({
 
 const styles = StyleSheet.create({
   track: {
-    height: 40,
+    height: 44,
     flexDirection: 'row',
-    padding: 3,
-    borderRadius: 20,
+    gap: 2,
+    padding: 4,
+    borderRadius: 22,
   },
   part: {
     flex: 1,
@@ -136,13 +134,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingHorizontal: 6,
-    borderRadius: 17,
-  },
-  lifted: {
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 2,
-    elevation: 1,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   label: {
     flexShrink: 1,

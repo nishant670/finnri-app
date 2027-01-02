@@ -3,10 +3,11 @@ import { View } from 'react-native';
 import {
   BalanceFilterButton,
   SettledHint,
-  SplitEmptyCard,
-  SplitListCard,
+  SplitDayOneCard,
+  SplitRowsCard,
+  SplitNoMatch,
+  SplitSectionHead,
 } from '@/components/split/primitives/SplitChrome';
-import { GroupHeader } from '@/components/ui/theme-primitives';
 import { type SplitFriend } from '@/lib/splits';
 
 import type { ReactNode } from 'react';
@@ -32,7 +33,11 @@ type SplitFriendsSectionProps = {
   label?: string;
 };
 
-/** Friends: "Friends · N" over one card of rows, as Groups is laid out. */
+/**
+ * People (board R33-Splits-Tab): "People · N" over one card of rows, with the
+ * balance filter on the heading's right. With nobody added yet it is the day
+ * one card; when a search finds nobody, two quiet lines under the heading.
+ */
 export function SplitFriendsSection({
   visibleFriends,
   hasAnyFriends,
@@ -51,35 +56,31 @@ export function SplitFriendsSection({
   if (label === 'People' && hasAnyFriends && !hasRows && !normalizedSearch) return null;
   return (
     <View>
-      {hasRows || hasAnyFriends ? (
-        <GroupHeader
-          label={hasRows ? `${label} · ${visibleFriends.length}` : label}
-          accessory={<BalanceFilterButton active={filterActive} onPress={onOpenFilter} />}
-        />
-      ) : null}
+      <SplitSectionHead
+        title={hasRows ? `${label} · ${visibleFriends.length}` : normalizedSearch ? `${label} · 0` : label}
+        // Nothing to filter before the first friend.
+        accessory={
+          hasRows || hasAnyFriends ? (
+            <BalanceFilterButton active={filterActive} onPress={onOpenFilter} />
+          ) : undefined
+        }
+      />
       {hasRows ? (
-        <>
-          <SplitListCard>
-            {visibleFriends.map((friend, index) => renderFriendRow(friend, index, index > 0))}
-          </SplitListCard>
-          <SettledHint noun="friend" settledCount={hiddenSettledCount} onShowSettled={onShowSettled} />
-        </>
+        <SplitRowsCard>
+          {visibleFriends.map((friend, index) => renderFriendRow(friend, index, index > 0))}
+        </SplitRowsCard>
+      ) : normalizedSearch ? (
+        <SplitNoMatch title="No matching friends" message="Try another search or balance filter." />
       ) : (
-        <View style={hasAnyFriends ? undefined : { marginTop: 16 }}>
-          <SplitEmptyCard
-            icon={!hasAnyFriends ? 'account-plus-outline' : 'account-search-outline'}
-            title={normalizedSearch ? 'No matching friends' : 'Add friends to split bills'}
-            message={
-              normalizedSearch
-                ? 'Try another search or balance filter.'
-                : 'Create friends, then add them to groups, bills, and settlements.'
-            }
-            actionLabel={normalizedSearch ? undefined : 'Add friend'}
-            onAction={onAddFriend}
-          />
-          <SettledHint noun="friend" settledCount={hiddenSettledCount} onShowSettled={onShowSettled} />
-        </View>
+        <SplitDayOneCard
+          icon={hasAnyFriends ? 'search' : 'addfriend'}
+          title="Add friends to split bills"
+          message="Create friends, then add them to groups, bills, and settlements."
+          actionLabel="Add friend"
+          onAction={onAddFriend}
+        />
       )}
+      <SettledHint noun="friend" settledCount={hiddenSettledCount} onShowSettled={onShowSettled} />
     </View>
   );
 }

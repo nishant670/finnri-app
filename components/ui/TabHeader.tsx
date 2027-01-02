@@ -29,7 +29,7 @@ export function TabHeader({
   /** A back chevron before the title, for a full list opened inside a tab. */
   onBack?: () => void;
 }) {
-  const { colors } = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   return (
     <View style={[styles.header, onBack ? styles.headerWithBack : null]}>
       {onBack ? (
@@ -45,7 +45,8 @@ export function TabHeader({
       <ThemedText
         accessibilityRole="header"
         numberOfLines={1}
-        style={[styles.title, { color: colors.text }]}>
+        variant="tabTitle"
+        style={styles.title}>
         {title}
       </ThemedText>
       <View style={styles.actions}>
@@ -58,7 +59,9 @@ export function TabHeader({
             accessibilityLabel={action.accessibilityLabel}
             onPress={action.onPress}
             style={styles.button}>
-            <MaterialCommunityIcons name={action.icon} size={24} color={colors.text} />
+            <View style={[styles.round, { backgroundColor: colors.card, borderColor: colors.edge }, shadows.raised]}>
+              <MaterialCommunityIcons name={action.icon} size={20} color={colors.text} />
+            </View>
           </Pressable>
         ))}
       </View>
@@ -72,7 +75,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: 16,
-    paddingRight: 8,
+    paddingRight: 10,
   },
   headerWithBack: {
     paddingLeft: 4,
@@ -85,9 +88,6 @@ const styles = StyleSheet.create({
   },
   title: {
     flex: 1,
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '700',
   },
   actions: {
     flexDirection: 'row',
@@ -99,6 +99,14 @@ const styles = StyleSheet.create({
   button: {
     width: 44,
     height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  round: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

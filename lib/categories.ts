@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
-import { mixHex, withAlpha, type ThemeMode } from '@/constants/theme';
+import { CategoryTints, mixHex, withAlpha, type CategoryTintName, type ThemeMode } from '@/constants/theme';
 
 /**
  * Canonical transaction categories — the single source of truth for the app.
@@ -53,25 +53,33 @@ export type CategoryVisual = {
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   color: string;
   bgColor: string;
+  /**
+   * The tile the visual refresh draws for this category (`CategoryTints`):
+   * a fill and an icon colour for each mode. Where it is set `categoryTile`
+   * uses it; `color` stays the category's hue for charts. The drawings tint
+   * seven kinds of tile, so Health, Family/Gifts and the income categories
+   * have none yet and keep their own colours.
+   */
+  tint?: CategoryTintName;
 };
 
 /** One icon and colour per canonical category, keyed lowercase. */
 export const CATEGORY_VISUALS: Record<string, CategoryVisual> = {
-  'food & drinks': { icon: 'silverware-fork-knife', color: '#D4A017', bgColor: '#FFF9C4' },
-  transport: { icon: 'bus', color: '#E57373', bgColor: '#FFEBEE' },
-  travel: { icon: 'airplane', color: '#7E57C2', bgColor: '#EDE7F6' },
-  shopping: { icon: 'cart-outline', color: '#42A5F5', bgColor: '#E3F2FD' },
-  bills: { icon: 'file-document-outline', color: '#26A69A', bgColor: '#E0F2F1' },
-  entertainment: { icon: 'play-circle-outline', color: '#5C6BC0', bgColor: '#E8EAF6' },
+  'food & drinks': { icon: 'silverware-fork-knife', color: '#D4A017', bgColor: '#FFF9C4', tint: 'food' },
+  transport: { icon: 'bus', color: '#E57373', bgColor: '#FFEBEE', tint: 'move' },
+  travel: { icon: 'airplane', color: '#7E57C2', bgColor: '#EDE7F6', tint: 'move' },
+  shopping: { icon: 'cart-outline', color: '#42A5F5', bgColor: '#E3F2FD', tint: 'shop' },
+  bills: { icon: 'file-document-outline', color: '#26A69A', bgColor: '#E0F2F1', tint: 'bills' },
+  entertainment: { icon: 'play-circle-outline', color: '#5C6BC0', bgColor: '#E8EAF6', tint: 'fun' },
   health: { icon: 'medical-bag', color: '#0097A7', bgColor: '#E0F7FA' },
   'family/gifts': { icon: 'gift-outline', color: '#EC407A', bgColor: '#FCE4EC' },
-  misc: { icon: 'dots-horizontal', color: '#90A4AE', bgColor: '#F5F5F5' },
+  misc: { icon: 'dots-horizontal', color: '#90A4AE', bgColor: '#F5F5F5', tint: 'tag' },
   salary: { icon: 'briefcase-outline', color: '#16A34A', bgColor: '#DCFCE7' },
   freelance: { icon: 'account-cash-outline', color: '#0D9488', bgColor: '#CCFBF1' },
   interest: { icon: 'percent-outline', color: '#2563EB', bgColor: '#DBEAFE' },
   dividend: { icon: 'chart-line', color: '#EA580C', bgColor: '#FFEDD5' },
   refund: { icon: 'cash-refund', color: '#7C3AED', bgColor: '#EDE9FE' },
-  other: { icon: 'dots-horizontal', color: '#64748B', bgColor: '#F1F5F9' },
+  other: { icon: 'dots-horizontal', color: '#64748B', bgColor: '#F1F5F9', tint: 'tag' },
 };
 
 /** Legacy fallback for an income row whose old category cannot be resolved. */
@@ -90,6 +98,7 @@ export const UNKNOWN_VISUAL: CategoryVisual = {
   icon: 'tag-outline',
   color: '#64748B',
   bgColor: '#F1F5F9',
+  tint: 'tag',
 };
 
 /**
@@ -227,15 +236,20 @@ export const categoryVisual = (
 /**
  * The icon tile's fill and glyph colour for a category, in either mode.
  *
- * The category palette is a set of light pastels, which glare on a dark card.
- * In dark mode the tile is the category's own colour at 18%, and the glyph is
- * that colour lifted 40% toward white — the pair the dark boards draw (pink
- * #EC407A becomes a #F48FB1 glyph on a faint pink tile).
+ * A category the visual refresh has drawn a tile for (`tint`) takes that
+ * tile's pair for the mode. One it has not keeps its own light pastel, and in
+ * dark the category's colour at 18% under a glyph lifted 40% toward white,
+ * since a light pastel glares on a dark card.
  */
 export const categoryTile = (
-  visual: Pick<CategoryVisual, 'color' | 'bgColor'>,
+  visual: Pick<CategoryVisual, 'color' | 'bgColor' | 'tint'>,
   mode: ThemeMode
-): { background: string; foreground: string } =>
-  mode === 'dark'
+): { background: string; foreground: string } => {
+  if (visual.tint) {
+    const [background, foreground] = CategoryTints[mode][visual.tint];
+    return { background, foreground };
+  }
+  return mode === 'dark'
     ? { background: withAlpha(visual.color, 0.18), foreground: mixHex(visual.color, '#FFFFFF', 0.4) }
     : { background: visual.bgColor, foreground: visual.color };
+};

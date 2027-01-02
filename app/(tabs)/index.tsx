@@ -10,11 +10,8 @@ import { File } from 'expo-file-system';
 import { useRouter, useFocusEffect, useLocalSearchParams, useScrollToTop } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Animated as RNAnimated, Easing, Linking, Platform, View } from 'react-native';
-import Animated, {
-  useAnimatedRef,
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from 'react-native-reanimated';
+import Animated, { interpolate, useAnimatedRef, useDerivedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GiftPassModal } from '@/components/billing/GiftPassModal';
 import { describeAutopayCharge } from '@/components/home/AutopayReviewCard';
@@ -54,11 +51,12 @@ import { useBudgetAlert } from '@/hooks/use-budget-alert';
 import { usePlansPrompt } from '@/hooks/use-plans-prompt';
 import { noteSessionQuestion } from '@/lib/session-popups';
 import type { PlansSheetReason } from '@/lib/plans-prompt';
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { TintedBlock, useBlockScroll } from '@/components/ui/TintedBlock';
 import { Screen } from '@/components/ui/theme-primitives';
 import { useAppSettingsStore } from '@/hooks/use-app-settings-store';
 import { useMotion } from '@/hooks/use-motion';
-import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import {
   isBillingActionURL,
   fetchNotifications,
@@ -149,10 +147,23 @@ import {
 } from '@/components/transactions/TransactionFormModal';
 
 /**
- * A gap of air under the last row. There is no floating button to clear any
- * more (P11: + and the mic ride the capture bar), so every state uses it.
+ * The gap between the capture card and the first thing in the feed, and
+ * between the feed's cards (board R25-A-Home).
  */
-const BOTTOM_PADDING = 24;
+const FEED_GAP = 14;
+
+/**
+ * The tinted block behind the top of Home (board R25-A-Home). It is drawn
+ * ending 68 into the capture card, which starts 14 under the month, and no
+ * shorter than a new Home's (R38-Home-States, "Home, day one"). When the card
+ * folds into its bar the block comes up 38 with it, to end half-way down the
+ * bar (R25-A-Home-Scrolled: 306 tall at rest, 268 scrolled).
+ */
+const BLOCK_BELOW_MONTH = 82;
+const BLOCK_MIN_HEIGHT = 210;
+const BLOCK_FOLD_SHIFT = 38;
+/** The header and the month with both chips, until they are measured. */
+const PINNED_TOP_GUESS = 184;
 
 /**
  * How many entries the feed needs before the capture card is allowed to
@@ -221,7 +232,6 @@ const TOAST_OUT_EASING = Easing.bezier(...Motion.ease.exit);
 
 
 export default function HomeScreen() {
-  const themeTokens = useThemeTokens();
   const dialog = useAppDialog();
   const router = useRouter();
   const {
@@ -385,10 +395,9 @@ export default function HomeScreen() {
   // Re-tapping the Home tab returns the feed to the top. The reanimated ref
   // holds the same ScrollView instance react-navigation's helper looks for.
   useScrollToTop(scrollRef as unknown as React.RefObject<Animated.ScrollView>);
-  const scrollY = useSharedValue(0);
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  const { scrollY, onScroll } = useBlockScroll();
+  const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
   const [saveConfirmation, setSaveConfirmation] = useState<string | null>(null);
   /** Entries the save toast's Undo deletes (P115); empty when it has no Undo. */
   const [saveUndoIds, setSaveUndoIds] = useState<number[]>([]);
@@ -602,6 +611,8 @@ export default function HomeScreen() {
 
   const getInitialPromptData = () => quickPromptEditorData(editingPrompt, accounts, new Date());
 
+  // Whose rows are on screen: the sign-in the last good load was for.
+  const entriesLoadedFor = useRef<string | null>(null);
   const fetchEntries = useCallback(
     async (silent = false) => {
       if (!token) return;
@@ -613,6 +624,7 @@ export default function HomeScreen() {
         setTransactions(mapped);
         setEntryTotal(total);
         setHasLoadedEntries(true);
+        entriesLoadedFor.current = token;
       } catch (error) {
         setEntriesError(getFriendlyErrorMessage(error, "Couldn't load your activity."));
       } finally {
@@ -935,7 +947,11 @@ export default function HomeScreen() {
       }
       const singleBill = takeSingleBill();
       if (singleBill) void scanReceiptRef.current?.(singleBill);
-      void fetchEntries();
+      // Coming back to Home refreshes the rows where they are. Swapping them
+      // for the loading rows and back built every row again on each return,
+      // which cost one long frame; the loading rows are for the first load of
+      // a sign-in, when there is nothing to keep on screen.
+      void fetchEntries(entriesLoadedFor.current === token);
       void fetchMonthSummary();
       void fetchAccountOptions();
       void fetchSplitOptions();
@@ -1223,6 +1239,20 @@ export default function HomeScreen() {
 
   /** Whether the collapse is worth running at all — see the constant. */
   const isCaptureCollapsible = transactions.length >= MIN_ENTRIES_FOR_COLLAPSE;
+
+  // The block behind the header moves only as far as the card folds, and only
+  // when it folds: on the UI thread, off the same scroll offset.
+  const captureFolds = isCaptureCollapsible && !isCaptureLocked && !motion.reduced;
+  const captureFoldDistance = Math.max(0, captureExpandedHeight - CAPTURE_COLLAPSED_HEIGHT);
+  const blockShift = useDerivedValue(() =>
+    captureFolds && captureFoldDistance > 0
+      ? interpolate(scrollY.value, [0, captureFoldDistance], [0, BLOCK_FOLD_SHIFT], 'clamp')
+      : 0
+  );
+  const blockHeight = Math.max(
+    (pinnedTopHeight || PINNED_TOP_GUESS) + BLOCK_BELOW_MONTH,
+    BLOCK_MIN_HEIGHT
+  );
 
   useEffect(() => {
     if (!saveConfirmation) return undefined;
@@ -2302,9 +2332,6 @@ export default function HomeScreen() {
   );
   return (
     <Screen>
-      {/* One positioning context for the pinned block and the feed it floats
-          over. Without it the block anchors to the SafeAreaView and renders
-          under the status bar. */}
       <View className="flex-1">
         {/* The scroll view's frame never changes, so the feed always moves 1:1
           with the finger while the block pinned over it collapses. Its top
@@ -2313,7 +2340,7 @@ export default function HomeScreen() {
           recording, while a draft is in hand, and with the text field open. */}
         <Animated.ScrollView
           ref={scrollRef}
-          onScroll={scrollHandler}
+          onScroll={onScroll}
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
           onLayout={(event) => setViewportHeight(Math.round(event.nativeEvent.layout.height))}
@@ -2321,8 +2348,9 @@ export default function HomeScreen() {
             // Every card below can be the first feed item. Keep the breathing
             // room on the container instead of relying on a previous sibling's
             // bottom margin (the low-credit card exposed that assumption).
-            paddingTop: pinnedTopHeight + captureExpandedHeight + themeTokens.spacing.md,
-            paddingBottom: keyboardInset > 0 ? keyboardInset + 24 : BOTTOM_PADDING,
+            paddingTop: pinnedTopHeight + captureExpandedHeight + FEED_GAP,
+            // The bottom bar floats over the page: the last row scrolls clear of it.
+            paddingBottom: keyboardInset > 0 ? keyboardInset + 24 : tabBarSpace,
             // The card shrinks one pixel per pixel scrolled, so it needs a
             // scroll range of exactly its collapse distance to finish. A feed
             // that runs out before then leaves the card stranded halfway with
@@ -2352,6 +2380,8 @@ export default function HomeScreen() {
             onSelect={handleQuickPromptSelect}
             onAdd={handleAddPrompt}
             onLongPress={handleLongPressPrompt}
+            hideAmounts={isStealthMode}
+            accounts={accounts}
           />
 
           {/* One line for everything that asks for something (cleaner
@@ -2392,68 +2422,77 @@ export default function HomeScreen() {
 
           {renderRecentActivity()}
         </Animated.ScrollView>
+      </View>
 
-        {/* Pinned above the feed: identity, the month, and capture. The month
-          strip staying put is the point of W2 — a figure you have to hunt for
-          is not a reason to open the app. Friends-owe and the goal are chips
-          inside it now, so nothing else is pinned (cleaner screens, C2). */}
+      {/* The tinted block, over the feed and under what is pinned: rows that
+          scroll up go behind it, and the header, the month and the top of the
+          capture card sit on it. Straight inside the screen so it reaches up
+          under the status bar. */}
+      <TintedBlock line height={blockHeight} scrollY={blockShift} />
+
+      {/* Pinned above the feed: identity, the month, and capture. The month
+          staying put is the point of W2 — a figure you have to hunt for is not
+          a reason to open the app. Friends-owe and the goal are chips under it
+          now, so nothing else is pinned (cleaner screens, C2). Nothing here
+          has a background: the block shows through, and below it the capture
+          card floats over the feed. */}
+      <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top, left: 0, right: 0 }}>
+        {/* Kept as a real view, so a touch on the block's empty part stops
+            here instead of reaching a row the block is hiding. */}
         <View
-          className="absolute inset-x-0 top-0"
-          style={{ backgroundColor: themeTokens.colors.background }}>
-          <View
-            onLayout={(event) => setPinnedTopHeight(Math.round(event.nativeEvent.layout.height))}>
-            <HomeHeader
-              welcome={isBrandNewHome}
-              unreadCount={unreadNotifications}
-              hasNews={whatsNew.notesWaiting}
-              onNotificationsPress={() => router.push('/notifications')}
-              onAskPress={() => router.push('/ask' as never)}
-            />
+          collapsable={false}
+          onLayout={(event) => setPinnedTopHeight(Math.round(event.nativeEvent.layout.height))}>
+          <HomeHeader
+            welcome={isBrandNewHome}
+            unreadCount={unreadNotifications}
+            hasNews={whatsNew.notesWaiting}
+            onNotificationsPress={() => router.push('/notifications')}
+            onAskPress={() => router.push('/ask' as never)}
+          />
 
-            <MonthStrip
-              dashboard={monthDashboard}
-              loading={isMonthLoading}
-              hideAmounts={isStealthMode}
-              onPress={() =>
-                router.push({ pathname: '/(tabs)/insight', params: { period: 'this_month' } })
-              }
-              owedAmount={owedTotal}
-              onOwedPress={() => router.push('/(tabs)/split')}
-            />
-          </View>
-
-          <CollapsibleCapture
-            scrollY={scrollY}
-            onExpand={handleExpandCapture}
-            onMicPress={handlePillMicPress}
-            onAddPress={handleOpenManualEntry}
-            onScanPress={openReceiptScan}
-            isRecording={isRecording}
-            locked={isCaptureLocked || !isCaptureCollapsible}
-            onExpandedHeightChange={setCaptureExpandedHeight}>
-            <VoiceInputCard
-              recorder={audioRecorder}
-              onMicPress={handleToggleRecording}
-              onMicLongPress={() => router.push('/ask' as never)}
-              isRecording={isRecording}
-              hasRecording={!!recordedUri}
-              inputText={inputText}
-              onChangeText={setInputText}
-              onProcess={handleSubmitPrompt}
-              onClear={handleClearRecording}
-              onDiscardRecording={() => void discardRecording()}
-              onCancelProcessing={cancelParse}
-              hasFailed={Boolean(parseFailure)}
-              isProcessing={isSubmitting}
-              isTextInputVisible={isTextInputVisible}
-              onToggleTextInput={() => setIsTextInputVisible((current) => !current)}
-              onScanBill={openReceiptScan}
-              onAddManually={handleOpenManualEntry}
-              creditBlock={captureCreditBlock}
-              creditNote={captureCreditNote}
-            />
-          </CollapsibleCapture>
+          <MonthStrip
+            dashboard={monthDashboard}
+            loading={isMonthLoading}
+            hideAmounts={isStealthMode}
+            onPress={() =>
+              router.push({ pathname: '/(tabs)/insight', params: { period: 'this_month' } })
+            }
+            owedAmount={owedTotal}
+            onOwedPress={() => router.push('/(tabs)/split')}
+          />
         </View>
+
+        <CollapsibleCapture
+          scrollY={scrollY}
+          onExpand={handleExpandCapture}
+          onMicPress={handlePillMicPress}
+          onAddPress={handleOpenManualEntry}
+          onScanPress={openReceiptScan}
+          isRecording={isRecording}
+          locked={isCaptureLocked || !isCaptureCollapsible}
+          onExpandedHeightChange={setCaptureExpandedHeight}>
+          <VoiceInputCard
+            recorder={audioRecorder}
+            onMicPress={handleToggleRecording}
+            onMicLongPress={() => router.push('/ask' as never)}
+            isRecording={isRecording}
+            hasRecording={!!recordedUri}
+            inputText={inputText}
+            onChangeText={setInputText}
+            onProcess={handleSubmitPrompt}
+            onClear={handleClearRecording}
+            onDiscardRecording={() => void discardRecording()}
+            onCancelProcessing={cancelParse}
+            hasFailed={Boolean(parseFailure)}
+            isProcessing={isSubmitting}
+            isTextInputVisible={isTextInputVisible}
+            onToggleTextInput={() => setIsTextInputVisible((current) => !current)}
+            onScanBill={openReceiptScan}
+            onAddManually={handleOpenManualEntry}
+            creditBlock={captureCreditBlock}
+            creditNote={captureCreditNote}
+          />
+        </CollapsibleCapture>
       </View>
 
       {saveConfirmation && (
@@ -2462,6 +2501,8 @@ export default function HomeScreen() {
           // ₹1,240"); stealth mode hides them like every other figure here.
           message={maskAmountsInText(saveConfirmation, isStealthMode)}
           anim={saveConfirmationAnim}
+          // Above the floating tab bar, where the app's other toasts sit.
+          bottom={tabBarSpace}
           {...(saveUndoIds.length > 0
             ? { actionLabel: 'Undo', onAction: () => void undoDaySave() }
             : saveConfirmation === budgetToast

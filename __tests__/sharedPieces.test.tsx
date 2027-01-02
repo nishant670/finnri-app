@@ -35,18 +35,20 @@ describe('the transaction row', () => {
     variant: 'list' as const,
   };
 
-  it('signs an expense with a real minus and keeps the amount in ink', async () => {
+  it('shows money out with no sign, in ink', async () => {
+    // Visual refresh: a minus on every row was noise, since most rows are spending.
     const screen = await render(<TransactionItem {...row} />);
-    const amount = screen.getByText(`${MINUS_SIGN}₹1,766`);
+    const amount = screen.getByText('₹1,766');
 
     expect(flat(amount.props.style).color).toBe(getMoodColors('finnri').light.text);
+    expect(screen.queryByText(`${MINUS_SIGN}₹1,766`)).toBeNull();
   });
 
-  it('keeps income in ink too — colour lives only in the tile', async () => {
+  it('shows money in with a plus, in green', async () => {
     const screen = await render(<TransactionItem {...row} isIncome />);
 
     expect(flat(screen.getByText('+₹1,766').props.style).color).toBe(
-      getMoodColors('finnri').light.text
+      getMoodColors('finnri').light.positive
     );
   });
 
@@ -68,7 +70,7 @@ describe('the transaction row', () => {
 describe('category tiles', () => {
   it('shows an unknown category as a neutral tag, not the transfer arrows', () => {
     expect(categoryVisual('Fitness supplements').icon).toBe('tag-outline');
-    expect(UNKNOWN_VISUAL).toEqual({ icon: 'tag-outline', color: '#64748B', bgColor: '#F1F5F9' });
+    expect(UNKNOWN_VISUAL).toEqual({ icon: 'tag-outline', color: '#64748B', bgColor: '#F1F5F9', tint: 'tag' });
   });
 
   it('uses the pastel tile in light mode', () => {
@@ -91,17 +93,18 @@ describe('colour roles the pieces draw with', () => {
   it('derives an outline a step stronger than the card border, in both modes', () => {
     const { light, dark } = getMoodColors('finnri');
 
-    // Board values: #E6D3D8 and #4A4A4A.
-    expect(light.borderStrong).toBe('#E2D8DA');
-    expect(dark.borderStrong).toBe('#494949');
+    // The hairline (#EBDDD6, #3C312C), 7% of the way to the ink.
+    expect(light.borderStrong).toBe('#DED1CA');
+    expect(dark.borderStrong).toBe('#4A3F3A');
   });
 
-  it('draws the segmented track from the border in light and secondary in dark', () => {
+  it('draws the segmented track as a sunk well with a raised pill, in both modes', () => {
     for (const mood of ['finnri', 'mint', 'sky', 'plum'] as const) {
       const colors = getMoodColors(mood);
-      expect(colors.light.track).toBe(colors.light.border);
-      expect(colors.dark.track).toBe(colors.dark.secondary);
-      expect(colors.light.trackSelected).toBe(colors.light.card);
+      for (const mode of ['light', 'dark'] as const) {
+        expect(colors[mode].track).toBe(colors[mode].sunk);
+        expect(colors[mode].trackSelected).toBe(colors[mode].card);
+      }
     }
   });
 });
@@ -120,7 +123,7 @@ describe('Button', () => {
     expect(flat(screen.getByText('Save').props.style).color).toBe('#FFFFFF');
   });
 
-  it('draws the outline variant in ink with the stronger border', async () => {
+  it('draws the outline variant as a raised pill in ink: the card fill on a soft shadow, no ring', async () => {
     const screen = await render(
       <Button variant="outline" icon="plus" label="Add" onPress={jest.fn()} />
     );
@@ -129,7 +132,9 @@ describe('Button', () => {
     expect(flat(screen.getByText('Add').props.style).color).toBe(
       getMoodColors('finnri').light.text
     );
-    expect(flat(button.props.style).borderColor).toBe(getMoodColors('finnri').light.borderStrong);
+    expect(flat(button.props.style).backgroundColor).toBe(getMoodColors('finnri').light.card);
+    expect(flat(button.props.style).borderColor).toBe('transparent');
+    expect(flat(button.props.style).boxShadow).toContain('rgba(140, 62, 30');
     expect(flat(button.props.style).height).toBe(36);
   });
 
@@ -196,8 +201,8 @@ describe('Segments', () => {
     const label = flat(screen.getByText('Groups').props.style);
 
     expect(label.color).toBe(getMoodColors('finnri').light.text);
-    expect(label.fontWeight).toBe('700');
-    expect(flat(screen.getByText('Friends').props.style).fontWeight).toBe('500');
+    expect(label.fontWeight).toBe('800');
+    expect(flat(screen.getByText('Friends').props.style).fontWeight).toBe('700');
   });
 
   it('announces the dot on a part with something new', async () => {

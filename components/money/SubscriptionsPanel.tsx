@@ -2,6 +2,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter, useScrollToTop } from 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { recurringVisuals } from '@/components/money/money-visuals';
 import { PanelActionRow } from '@/components/money/PanelActionRow';
 import {
@@ -145,6 +146,8 @@ export function SubscriptionsPanel({
 }) {
   const router = useRouter();
   const sheetBottom = useBottomInset(24);
+  // The bottom bar floats over the page: the last row scrolls clear of it.
+  const tabBarSpace = useTabBarSpace();
   const params = useLocalSearchParams();
   const scrollRef = useRef<ScrollView>(null);
   useScrollToTop(scrollRef);
@@ -976,7 +979,7 @@ export function SubscriptionsPanel({
       <RevealScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingBottom: embedded ? 40 : 32 }]}>
+        contentContainerStyle={[styles.content, { paddingBottom: embedded ? tabBarSpace : 32 }]}>
         {header && filter === 'all'
           ? header({
               reload: () => void load(),

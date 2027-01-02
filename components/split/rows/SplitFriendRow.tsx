@@ -1,15 +1,14 @@
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { AvatarCircle } from '@/components/split/primitives/SplitPrimitives';
+import { SplitRowDivider } from '@/components/split/primitives/SplitChrome';
+import { SplitPersonLead, SplitRow } from '@/components/split/rows/SplitRow';
 import { SwipeActionRow } from '@/components/split/rows/SwipeActionRow';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
-import { ListRow } from '@/components/ui/ListRow';
 import { formatBalance } from '@/components/split/split-utils';
 import { type SplitFriend } from '@/lib/splits';
 import { useMotion } from '@/hooks/use-motion';
-import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 type SplitFriendRowProps = {
   friend: SplitFriend;
@@ -35,10 +34,14 @@ type SplitFriendRowProps = {
 const LARGE_TEXT_SCALE = 1.15;
 
 /**
- * One friend as a row of the People card: initials, name, the balance — green
- * and "owes you", red and "you owe" — and how to reach them. The one button on
- * the right is the likelier next step: Remind when they owe the user, Settle
- * up when the user owes them. The friend's page has both.
+ * One friend as a row of the People card (board R42-New, "Rows pulled
+ * sideways"): initials, the name, and under it the balance in its colour —
+ * green and "owes you", red and "you owe" — then how to reach them. The one
+ * button on the right is the likelier next step: Remind when they owe the
+ * user, Settle up when the user owes them. The friend's page has both.
+ *
+ * A friend with no button (settled up) keeps the amount on the right with the
+ * word under it, as the group rows do.
  */
 export function SplitFriendRow({
   friend,
@@ -55,7 +58,6 @@ export function SplitFriendRow({
   onRemind,
   onSettle,
 }: SplitFriendRowProps) {
-  const theme = useThemeTokens().colors;
   const motion = useMotion();
   const isReceivable = netBalance > 0;
   const isPayable = netBalance < 0;
@@ -83,8 +85,9 @@ export function SplitFriendRow({
   const button = action ? (
     <Button
       label={action.label}
-      variant="outline"
-      height={36}
+      // Remind is the quiet sunk pill; Settle up, the user's own move, the soft one.
+      variant={action.label === 'Remind' ? 'sunk' : 'soft'}
+      height={44}
       accessibilityLabel={action.spoken}
       onPress={action.onPress}
       style={largeText ? styles.actionBelow : styles.actionBeside}
@@ -93,6 +96,7 @@ export function SplitFriendRow({
 
   return (
     <Animated.View entering={motion.rowEntering(entranceIndex)} layout={motion.reflow()}>
+      {divider ? <SplitRowDivider /> : null}
       <SwipeActionRow
         open={isOpen}
         onOpenChange={onOpenChange}
@@ -100,63 +104,70 @@ export function SplitFriendRow({
           { label: 'Edit', icon: 'pencil-outline', onPress: onEdit },
           { label: 'Archive', icon: 'archive-outline', tone: 'destructive', onPress: onArchive },
         ]}>
-        <ListRow
-          icon="account-outline"
-          hue={theme.text}
-          leading={<AvatarCircle label={friend.name} size={36} />}
+        <SplitRow
+          leading={<SplitPersonLead name={friend.name} />}
           title={friend.name}
-          // A settled friend has no button, so the amount keeps the right side.
-          {...(button ? null : { meta: caption, amount, amountTone: tone, status })}
+          // With a button, the balance goes under the name and the button takes
+          // the right. Without one the amount keeps the right side.
+          meta={
+            button ? (
+              <View style={styles.balanceLine}>
+                <ThemedText tone={tone} style={styles.balance}>
+                  {amount}
+                </ThemedText>
+                <ThemedText tone={tone} style={styles.balance}>
+                  {status}
+                </ThemedText>
+                <ThemedText tone="muted" variant="rowSub">
+                  ·
+                </ThemedText>
+                <ThemedText tone="muted" numberOfLines={1} variant="rowSub" style={styles.caption}>
+                  {caption}
+                </ThemedText>
+              </View>
+            ) : (
+              caption
+            )
+          }
+          {...(button ? null : { amount, status, statusTone: tone })}
           accessory={largeText ? undefined : button}
-          divider={divider}
           accessibilityLabel={`Open ${friend.name}, ${spokenBalance}, ${caption}`}
           onPress={onOpen}
           onLongPress={onLongPress}>
-          {button ? (
-            <>
-              <View style={styles.balance}>
-                <ThemedText tone={tone} style={styles.amount}>
-                  {amount}
-                </ThemedText>
-                <ThemedText tone="muted" style={styles.caption}>
-                  {status}
-                </ThemedText>
-              </View>
-              <ThemedText tone="muted" numberOfLines={1} style={styles.caption}>
-                {caption}
-              </ThemedText>
-              {largeText ? button : null}
-            </>
-          ) : null}
-        </ListRow>
+          {largeText ? button : null}
+        </SplitRow>
       </SwipeActionRow>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  // Wraps rather than cuts: the amount is never shortened.
-  balance: {
+  // One line: the balance is never shortened, what follows it gives way.
+  balanceLine: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'baseline',
-    columnGap: 4,
+    columnGap: 3,
   },
-  amount: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
+  balance: {
+    flexShrink: 0,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   caption: {
-    fontSize: 12,
-    lineHeight: 16,
+    flexShrink: 1,
+    minWidth: 0,
   },
   actionBeside: {
-    marginRight: 10,
+    flexShrink: 0,
+    paddingLeft: 17,
+    paddingRight: 17,
   },
   actionBelow: {
     alignSelf: 'flex-start',
     marginTop: 8,
+    paddingLeft: 17,
+    paddingRight: 17,
   },
 });

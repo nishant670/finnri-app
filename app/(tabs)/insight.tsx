@@ -1,14 +1,17 @@
 import { router, useFocusEffect, useLocalSearchParams, useScrollToTop } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmptyPeriodCard } from '@/components/insights/EmptyPeriodCard';
 import { OverviewBand } from '@/components/insights/OverviewBand';
 import { DateRange, PeriodPicker } from '@/components/insights/PeriodPicker';
 import { InsightsSkeleton } from '@/components/insights/InsightsSkeleton';
-import { ErrorBanner } from '@/components/ui/ErrorBanner';
-import { StateView } from '@/components/ui/StateView';
+import { RefreshFailedNotice, TabEmptyState } from '@/components/insights/tab-kit';
+import { useTabBarSpace } from '@/components/FloatingTabBar';
+import { SCREEN_GUTTER } from '@/components/ui/theme-primitives';
+import { TintedBlock, useBlockScroll } from '@/components/ui/TintedBlock';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useMoneyCheck } from '@/hooks/use-money-check';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
@@ -38,6 +41,17 @@ import { getInsightLevel, getNeedsReview } from '@/lib/insight-summary';
 import { isKeptWeek } from '@/lib/kept';
 import { considerRatingPrompt } from '@/lib/rating-prompt';
 
+/*
+ * The tinted block behind the top of the tab, as the boards draw it, less the
+ * 40 status bar they include: 320 behind the big number and its chart (board
+ * R41-Insights, "Insights"), 150 where there is no big number to stand on it
+ * (board R34-Insights-States: first days, an empty period, did not load).
+ */
+const HERO_BLOCK = 280;
+const QUIET_BLOCK = 110;
+/** Clear of the floating tab bar, with the page's own breath above it. */
+const GAP_ABOVE_BAR = 16;
+
 const defaultRange = (): DateRange => {
   const current = new Date();
   return {
@@ -49,8 +63,10 @@ const defaultRange = (): DateRange => {
 };
 
 export default function InsightScreen() {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<Animated.ScrollView>(null);
   useScrollToTop(scrollRef);
+  const { scrollY, onScroll } = useBlockScroll();
+  const tabBarSpace = useTabBarSpace();
   const themeTokens = useThemeTokens();
   const theme = themeTokens.colors;
   const { token } = useAuthStore();
@@ -166,6 +182,7 @@ export default function InsightScreen() {
         className="flex-1"
         style={{ backgroundColor: theme.background }}
         edges={['top', 'left', 'right']}>
+        <TintedBlock height={HERO_BLOCK} />
         <InsightsHeader
           rangeLabel={currentRange.label}
           refreshing={false}
@@ -185,40 +202,64 @@ export default function InsightScreen() {
     );
   }
 
+  // Nothing to show: the tab still wears its header (board
+  // R34-Insights-States, "Did not load"), so another period is one tap away.
   if (!dashboard) {
     return (
-      <View className="flex-1 justify-center" style={{ backgroundColor: theme.background }}>
-        <StateView
-          icon={error ? 'wifi-off' : 'chart-box-outline'}
+      <SafeAreaView
+        className="flex-1"
+        style={{ backgroundColor: theme.background }}
+        edges={['top', 'left', 'right']}>
+        <TintedBlock height={QUIET_BLOCK} />
+        <InsightsHeader
+          rangeLabel={currentRange.label}
+          refreshing={false}
+          onPickPeriod={() => setPickerVisible(true)}
+        />
+        <TabEmptyState
+          look={error ? { lineIcon: 'refresh' } : { icon: 'chart-box-outline' }}
           title={error ? 'Insights did not load' : 'No insights yet'}
           message={error || 'Capture a transaction to start seeing insights.'}
           actionLabel="Try again"
           onAction={() => void loadData()}
         />
-      </View>
+        <PeriodPicker
+          visible={pickerVisible}
+          onClose={() => setPickerVisible(false)}
+          onSelect={setCurrentRange}
+          currentRange={currentRange}
+        />
+      </SafeAreaView>
     );
   }
+
+  // The big number stands on the tall block; every other state of the tab
+  // opens on a card, under the short one.
+  const hasHero = insightLevel >= 2 && !periodIsEmpty;
 
   return (
     <SafeAreaView
       className="flex-1"
       style={{ backgroundColor: theme.background }}
       edges={['top', 'left', 'right']}>
+      <TintedBlock height={hasHero ? HERO_BLOCK : QUIET_BLOCK} scrollY={scrollY} />
       <InsightsHeader
         rangeLabel={currentRange.label}
         refreshing={loading}
         onPickPeriod={() => setPickerVisible(true)}
       />
 
-      <ScrollView
+      {/* Each piece holds itself 16 from the edges, so a section's heading
+          and its card line up without the page padding either. */}
+      <Animated.ScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingTop: 4,
-          paddingBottom: 110,
-          gap: 16,
-        }}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={[
+          hasHero && !error ? styles.contentHero : styles.content,
+          { paddingBottom: tabBarSpace + GAP_ABOVE_BAR },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -229,7 +270,7 @@ export default function InsightScreen() {
             tintColor={theme.muted}
           />
         }>
-        {error && <ErrorBanner message={error} onRetry={() => void loadData()} />}
+        {error ? <RefreshFailedNotice message={error} onRetry={() => void loadData()} /> : null}
 
         {/* An empty period (every 1st of the month) leads with what is still
             true: last month's check, and the months to go back to. With a
@@ -238,11 +279,13 @@ export default function InsightScreen() {
         {periodIsEmpty && moneyCheck ? <MoneyCheckCard check={moneyCheck} /> : null}
         {overview?.has_history && periodIsEmpty ? (
           <Reflow>
-            <OverviewBand
-              overview={overview}
-              selectedMonth={selectedMonthKey(currentRange)}
-              onSelectMonth={(month) => setCurrentRange(rangeForOverviewMonth(month))}
-            />
+            <View style={styles.inset}>
+              <OverviewBand
+                overview={overview}
+                selectedMonth={selectedMonthKey(currentRange)}
+                onSelectMonth={(month) => setCurrentRange(rangeForOverviewMonth(month))}
+              />
+            </View>
           </Reflow>
         ) : null}
 
@@ -306,13 +349,13 @@ export default function InsightScreen() {
 
         {insightLevel >= 2 ? (
           <Reflow>
-            <View style={{ gap: 12 }}>
+            <View style={styles.tail}>
               <AskLine thisMonth={currentRange.preset === 'this_month'} />
               <ReviewChips />
             </View>
           </Reflow>
         ) : null}
-      </ScrollView>
+      </Animated.ScrollView>
 
       <PeriodPicker
         visible={pickerVisible}
@@ -324,3 +367,21 @@ export default function InsightScreen() {
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  // Under the short block the page opens on a card, 8 below the header.
+  content: {
+    gap: 12,
+    paddingTop: 8,
+  },
+  // The big number sits straight under the header, on the block.
+  contentHero: {
+    gap: 14,
+  },
+  inset: {
+    marginHorizontal: SCREEN_GUTTER,
+  },
+  tail: {
+    gap: 4,
+  },
+});

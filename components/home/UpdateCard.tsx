@@ -1,9 +1,9 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, PrimaryButton } from '@/components/ui/Button';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useAppUpdateStore } from '@/lib/app-update';
@@ -15,10 +15,14 @@ import { useAppUpdateStore } from '@/lib/app-update';
  *
  * The text is the next build's headline from the API: this build can't know
  * what the next one contains.
+ *
+ * Visual refresh (board R37-Start-Updates, "Updates you can skip"): a raised
+ * card with a round tile (soft with the download mark, sunk while it
+ * downloads), a thin progress line, and 44dp buttons with the quiet one first.
  */
 export function UpdateCard() {
   const router = useRouter();
-  const { colors } = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   const offer = useAppUpdateStore((state) => state.offer);
   const download = useAppUpdateStore((state) => state.download);
   const startUpdate = useAppUpdateStore((state) => state.startUpdate);
@@ -53,15 +57,16 @@ export function UpdateCard() {
 
   return (
     <View
-      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.edge }, shadows.raised]}
       accessibilityRole="summary"
       testID="update-card">
       <View style={styles.top}>
-        <View style={[styles.tile, { backgroundColor: colors.accent }]}>
-          <MaterialCommunityIcons
-            name={downloaded ? 'check-circle-outline' : 'creation'}
-            size={22}
-            color={colors.onAccent}
+        <View style={[styles.tile, { backgroundColor: downloading ? colors.sunk : colors.soft }]}>
+          <LineIcon
+            name={downloaded ? 'refresh' : 'download'}
+            size={21}
+            color={downloading ? colors.text : colors.accentInk}
+            strokeWidth={1.9}
           />
         </View>
         <View style={styles.text}>
@@ -77,7 +82,7 @@ export function UpdateCard() {
             accessibilityLabel="Hide for now"
             style={styles.close}
             pressedStyle={styles.pressed}>
-            <MaterialCommunityIcons name="close" size={18} color={colors.muted} />
+            <LineIcon name="x" size={18} color={colors.muted} />
           </PressableView>
         ) : null}
       </View>
@@ -85,7 +90,7 @@ export function UpdateCard() {
       {downloading ? (
         <View style={styles.progressBlock}>
           <View
-            style={[styles.track, { backgroundColor: colors.track }]}
+            style={[styles.track, { backgroundColor: colors.sunk }]}
             accessibilityRole="progressbar"
             accessibilityValue={{ min: 0, max: 100, now: percent }}>
             <View style={[styles.fill, { backgroundColor: colors.accent, width: `${Math.max(percent, 3)}%` }]} />
@@ -102,10 +107,10 @@ export function UpdateCard() {
       <View style={styles.actions}>
         {hasNotes ? (
           <Button
-            variant="outline"
+            variant="sunk"
             label="What’s new"
             height={44}
-            style={styles.action}
+            style={styles.quiet}
             onPress={() => router.push({ pathname: '/whats-new', params: { version: String(offer.versionCode) } })}
           />
         ) : null}
@@ -131,26 +136,24 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderRadius: 20,
-    paddingTop: 16,
-    paddingBottom: 16,
-    paddingLeft: 16,
-    paddingRight: 8,
-    gap: 14,
+    borderRadius: 24,
+    padding: 14,
   },
-  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
-  tile: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  text: { flex: 1, gap: 3, paddingTop: 1 },
-  title: { fontSize: 16, lineHeight: 20, fontWeight: '700' },
-  body: { fontSize: 13, lineHeight: 18 },
-  close: { width: 44, height: 44, marginTop: -10, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  tile: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  text: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
+  title: { fontSize: 15, lineHeight: 20, fontWeight: '800' },
+  body: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  // Out to the card's corner: a 44dp target with an 18dp mark.
+  close: { width: 44, height: 44, marginTop: -6, marginRight: -8, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
-  progressBlock: { gap: 8, paddingRight: 8 },
-  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: 8, borderRadius: 4 },
+  progressBlock: { marginTop: 12, gap: 6 },
+  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  fill: { height: 6, borderRadius: 3 },
   progressLine: { flexDirection: 'row', justifyContent: 'space-between' },
-  caption: { fontSize: 12, lineHeight: 16 },
+  caption: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
   bold: { fontWeight: '700' },
-  actions: { flexDirection: 'row', gap: 10, paddingRight: 8 },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  quiet: { paddingLeft: 18, paddingRight: 18 },
   action: { flex: 1 },
 });

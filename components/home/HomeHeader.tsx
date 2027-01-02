@@ -1,11 +1,12 @@
 import { ThemedText } from '@/components/themed-text';
 import { useAuthStore } from '@/hooks/use-auth-store';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { FinnriLogoMark } from '@/components/FinnriLogoMark';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
+import { RoundButton } from '@/components/ui/RoundButton';
 import { userDisplayName } from '@/lib/display-name';
 
 type HomeHeaderProps = {
@@ -24,7 +25,11 @@ type HomeHeaderProps = {
   welcome?: boolean;
 };
 
-/** The 56dp identity row over Home: the mark, the greeting, the bell (board R1-Home-Empty). */
+/**
+ * The 56dp identity row over Home: the mark, the greeting, Ask and the bell
+ * (visual refresh, board R25-A-Home). It has no background of its own: it
+ * sits on the screen's tinted block.
+ */
 export function HomeHeader({
   unreadCount = 0,
   hasNews = false,
@@ -32,11 +37,10 @@ export function HomeHeader({
   onAskPress,
   welcome = false,
 }: HomeHeaderProps) {
-  const theme = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   const { user } = useAuthStore();
   // A brand-new Home greets rather than names (board R13-FirstEntry-Proposals).
   const displayName = welcome ? 'welcome to Finnri!' : `${userDisplayName(user?.username)}!`;
-  const visibleCount = unreadCount > 99 ? '99+' : String(unreadCount);
 
   return (
     <View style={styles.header}>
@@ -46,7 +50,7 @@ export function HomeHeader({
         <ThemedText tone="muted" style={styles.hello}>
           Hey there,
         </ThemedText>
-        <ThemedText numberOfLines={1} style={[styles.name, { color: theme.colors.text }]}>
+        <ThemedText numberOfLines={1} style={[styles.name, { color: colors.text }]}>
           {displayName}
         </ThemedText>
       </View>
@@ -57,59 +61,39 @@ export function HomeHeader({
           accessibilityRole="button"
           accessibilityLabel="Ask Finnri about your money"
           onPress={onAskPress}
-          hitSlop={6}
           style={[
             styles.ask,
-            {
-              backgroundColor: theme.colors.selectedFill,
-              borderColor: theme.colors.selectedBorder,
-            },
+            { backgroundColor: colors.card, borderColor: colors.edge },
+            shadows.raised,
           ]}
           pressedStyle={styles.pressed}>
-          <MaterialCommunityIcons name="creation" size={16} color={theme.colors.accent} />
-          <ThemedText style={[styles.askLabel, { color: theme.colors.text }]}>Ask</ThemedText>
+          <LineIcon name="sparkle" size={18} color={colors.accentInk} />
+          <ThemedText style={[styles.askLabel, { color: colors.text }]}>Ask</ThemedText>
         </PressableView>
       ) : null}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          unreadCount > 0
-            ? `Notifications, ${unreadCount} unread`
-            : hasNews
-              ? 'Notifications, what’s new in Finnri'
-              : 'Notifications'
-        }
-        onPress={onNotificationsPress}
-        style={styles.bell}
-        hitSlop={4}>
-        <MaterialCommunityIcons name="bell-outline" size={24} color={theme.colors.text} />
-        {unreadCount > 0 && (
-          <View
-            style={[
-              styles.badge,
-              {
-                backgroundColor: theme.colors.accent,
-                // Cut out of whatever the header sits on, so the badge reads
-                // as lifted off the bell in both modes.
-                borderColor: theme.colors.background,
-              },
-            ]}>
-            <ThemedText tone="onAccent" style={styles.badgeLabel}>
-              {visibleCount}
-            </ThemedText>
-          </View>
-        )}
+      <View>
+        <RoundButton
+          icon="bell"
+          badge={unreadCount}
+          accessibilityLabel={
+            unreadCount > 0
+              ? `Notifications, ${unreadCount} unread`
+              : hasNews
+                ? 'Notifications, what’s new in Finnri'
+                : 'Notifications'
+          }
+          onPress={() => onNotificationsPress?.()}
+        />
+        {/* An update's notes, with nothing unread: the badge's dot without a count. */}
         {unreadCount === 0 && hasNews ? (
           <View
             testID="home-bell-dot"
-            style={[
-              styles.dot,
-              { backgroundColor: theme.colors.accent, borderColor: theme.colors.background },
-            ]}
+            pointerEvents="none"
+            style={[styles.dot, { backgroundColor: colors.badge }]}
           />
         ) : null}
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -119,76 +103,50 @@ const styles = StyleSheet.create({
     height: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingTop: 4,
+    gap: 10,
     paddingLeft: 16,
-    paddingRight: 8,
+    paddingRight: 10,
   },
   greeting: {
     flex: 1,
     minWidth: 0,
+    marginLeft: 2,
   },
   hello: {
     fontSize: 12,
     lineHeight: 16,
+    fontWeight: '500',
   },
   name: {
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: '700',
+    fontSize: 18,
+    lineHeight: 23,
+    fontWeight: '800',
+    letterSpacing: -0.2,
   },
   ask: {
-    height: 32,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingLeft: 10,
-    paddingRight: 12,
-    borderRadius: 16,
+    gap: 6,
+    paddingLeft: 12,
+    paddingRight: 16,
+    borderRadius: 22,
     borderWidth: 1,
   },
   askLabel: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '700',
   },
   pressed: {
     opacity: 0.7,
   },
-  bell: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 4,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   dot: {
     position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-  },
-  badgeLabel: {
-    width: '100%',
-    textAlign: 'center',
-    fontSize: 10,
-    lineHeight: 10,
-    fontWeight: '900',
-    includeFontPadding: false,
+    top: 3,
+    right: 3,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
 });

@@ -1,173 +1,293 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * The app's colours, type, spacing, shadows and motion, in one place.
+ * Screens read roles from here (through `useThemeTokens`), never a hex.
  */
 
 import { Platform } from 'react-native';
 
-const palette = {
-  backgroundLight: '#FDF5F7', // Light pinkish background
-  backgroundDark: '#1A1A1A',
-  textLight: '#2D2D2D',
-  textDark: '#FAFAFA',
-  accent: '#FF8865', // Orange primary
-  accentSecondary: '#FFE8E5', // Light orange/pink card bg
-  cardLight: '#FFFFFF',
-  borderLight: '#F0E5E7',
-  borderDark: '#3C3C3C',
+/**
+ * Direction A, "Warm layers" — the visual refresh the owner chose on
+ * 19 Dec 2026. Every value below is read off the drawings
+ * (`docs/visual-refresh/boards/src/dir_a.py`, `a_kit.py`); none is invented
+ * here. A mood is one accent on a warm or cool ground, with:
+ *
+ *  - a tinted **block** behind the top of a screen and the head of a sheet,
+ *  - **raised** cards in white (a step lighter than the ground in dark) that
+ *    sit on soft, mood-tinted shadows instead of hairline borders,
+ *  - **sunk** wells for fields, tracks and tiles inside a card,
+ *  - a **soft** accent tint for anything chosen, and the accent as words in
+ *    `accentInk`, which is dark enough to read (4.5:1) where the fill is not.
+ */
+type MoodSide = {
+  /** The fill of the one primary action, and the mic. */
+  accent: string;
+  /** Ink for words and icons drawn on an accent fill. */
+  onAccent: string;
+  /** The page itself ("ground"). */
+  background: string;
+  /** Ink. */
+  text: string;
+  /** The tinted block behind the top of a screen. */
+  block: string;
+  /** A well: a field, a segment track, a stat tile inside a card. */
+  sunk: string;
+  /** Hairlines between rows ("line"). */
+  border: string;
+  /** The soft accent tint ("soft"): a chosen chip, a quiet button, the open tab. */
+  secondary: string;
+  /** The pen line drawn on the block, and a sheet's handle. */
+  art: string;
+  /** The accent as words and small icons. */
+  accentInk: string;
+  /** Chart bars. */
+  bar: string;
+  /** Cards, tiles, round buttons and the bottom bar ("raised"). */
+  card: string;
+  /** The ring round the mic; the open tab's pill in dark. */
+  halo: string;
+  /** What this mood's soft shadows are tinted with, as `r, g, b`. */
+  shadow: string;
+  /**
+   * The second colour beside the accent (the "On EMI" ring): violet, or teal
+   * in Sky and Plum, whose accents are already blue and purple (Round 27).
+   */
+  second: string;
 };
 
 type MoodPalette = {
   id: string;
   label: string;
   message: string;
+  /** The swatch App mood shows for this mood: its light block. */
   preview: string;
-  accent: string;
   /**
-   * Ink for text and icons drawn *on* an accent fill.
-   *
-   * Per mood because the accents are not equally dark: white reads on Sky's
-   * and Plum's deeper accents (4.9:1, 5.5:1) but not on Finnri's coral or
-   * Mint's green (2.3:1, 3.0:1), which take the mood's own dark ink instead.
-   * Shared by both modes, like `accent` — the fill under it does not invert.
+   * The light mode's accent and its ink, kept at the top for the places that
+   * name a mood without a mode (the mood picker, the card art). A screen reads
+   * `colors.accent` / `colors.onAccent`, which follow the mode: Sky and Plum
+   * take a lighter accent in dark (Round 26, option 2).
    */
+  accent: string;
   onAccent: string;
-  light: {
-    background: string;
-    text: string;
-    secondary: string;
-    card: string;
-    border: string;
-    positive: string;
-    negative: string;
-    neutral: string;
-  };
-  dark: {
-    background: string;
-    text: string;
-    secondary: string;
-    card: string;
-    border: string;
-    positive: string;
-    negative: string;
-    neutral: string;
-  };
+  light: MoodSide;
+  dark: MoodSide;
 };
+
+const VIOLET = { light: '#5E35B1', dark: '#B9A2FF' } as const;
+const TEAL = { light: '#12796F', dark: '#5FD0C3' } as const;
 
 export const ThemeMoods = {
   finnri: {
     id: 'finnri',
     label: 'Finnri',
     message: 'The current Finnri look stays as your default.',
-    preview: palette.backgroundLight,
-    accent: palette.accent,
-    onAccent: palette.textLight,
+    preview: '#FFD9CB',
+    accent: '#FF8865',
+    onAccent: '#2D2D2D',
     light: {
-      background: palette.backgroundLight,
-      text: palette.textLight,
-      secondary: palette.accentSecondary,
-      card: palette.cardLight,
-      border: palette.borderLight,
-      positive: '#16825D',
-      negative: '#C43D52',
-      neutral: '#6B7280',
+      accent: '#FF8865',
+      onAccent: '#2D2D2D',
+      background: '#F6EDE8',
+      text: '#2D2D2D',
+      block: '#FFD9CB',
+      sunk: '#EFE2DB',
+      border: '#EBDDD6',
+      secondary: '#FFE6DC',
+      art: '#F2B29B',
+      accentInk: '#B8431F',
+      bar: '#F0693F',
+      card: '#FFFFFF',
+      halo: 'rgba(255, 136, 101, 0.24)',
+      shadow: '140, 62, 30',
+      second: VIOLET.light,
     },
     dark: {
-      background: palette.backgroundDark,
-      text: palette.textDark,
-      secondary: '#2C2C2C',
-      card: '#242424',
-      border: palette.borderDark,
-      positive: '#6EE7B7',
-      negative: '#FB7185',
-      neutral: '#A3A3A3',
+      accent: '#FF8865',
+      onAccent: '#2D2D2D',
+      background: '#1A1513',
+      text: '#FFF5F0',
+      block: '#3B2319',
+      sunk: '#231C19',
+      border: '#3C312C',
+      secondary: '#3B2319',
+      art: '#5E3828',
+      accentInk: '#FFA98C',
+      bar: '#FF8865',
+      card: '#2B2320',
+      halo: 'rgba(255, 136, 101, 0.26)',
+      shadow: '0, 0, 0',
+      second: VIOLET.dark,
     },
   },
   mint: {
     id: 'mint',
     label: 'Mint',
     message: 'Fresh green accents for a quieter money dashboard.',
-    preview: '#EAF8F1',
+    preview: '#C9EEDD',
     accent: '#17A978',
     onAccent: '#182C24',
     light: {
-      background: '#F3FBF7',
+      accent: '#17A978',
+      onAccent: '#182C24',
+      background: '#EDF5F0',
       text: '#182C24',
-      secondary: '#DDF6EA',
+      block: '#C9EEDD',
+      sunk: '#DDEBE3',
+      border: '#D3E4DA',
+      secondary: '#DCF3E8',
+      art: '#9AD6BA',
+      accentInk: '#0C7A55',
+      bar: '#17A978',
       card: '#FFFFFF',
-      border: '#D7EEE3',
-      positive: '#0F8A5F',
-      negative: '#C2415A',
-      neutral: '#66736D',
+      halo: 'rgba(23, 169, 120, 0.24)',
+      shadow: '20, 90, 60',
+      second: VIOLET.light,
     },
     dark: {
-      background: '#0F1D19',
+      accent: '#17A978',
+      onAccent: '#182C24',
+      background: '#101A16',
       text: '#F1FFF8',
-      secondary: '#17362B',
-      card: '#162621',
-      border: '#28483D',
-      positive: '#6EE7B7',
-      negative: '#FDA4AF',
-      neutral: '#A7B7AF',
+      block: '#173A2D',
+      sunk: '#17221E',
+      border: '#2A3D35',
+      secondary: '#173A2D',
+      art: '#27604A',
+      accentInk: '#6FE0B5',
+      bar: '#2DBB8A',
+      card: '#1B2924',
+      halo: 'rgba(23, 169, 120, 0.30)',
+      shadow: '0, 0, 0',
+      second: VIOLET.dark,
     },
   },
   sky: {
     id: 'sky',
     label: 'Sky',
     message: 'Cool blue surfaces for a crisp planning feel.',
-    preview: '#EAF4FC',
+    preview: '#CFE3FA',
     accent: '#1F6FD6',
     onAccent: '#FFFFFF',
     light: {
-      background: '#F4F9FE',
+      accent: '#1F6FD6',
+      onAccent: '#FFFFFF',
+      background: '#EDF2F8',
       text: '#172437',
-      secondary: '#DCEEFF',
+      block: '#CFE3FA',
+      sunk: '#DEE7F1',
+      border: '#D3DEEA',
+      secondary: '#DFECFB',
+      art: '#A3C8F2',
+      accentInk: '#1A5BB0',
+      bar: '#1F6FD6',
       card: '#FFFFFF',
-      border: '#D7E7F7',
-      positive: '#17845B',
-      negative: '#C2415A',
-      neutral: '#64748B',
+      halo: 'rgba(31, 111, 214, 0.22)',
+      shadow: '30, 70, 130',
+      second: TEAL.light,
     },
     dark: {
-      background: '#101A25',
+      accent: '#5D9CED',
+      onAccent: '#172437',
+      background: '#10171F',
       text: '#F2F8FF',
-      secondary: '#172C42',
-      card: '#172331',
-      border: '#29425E',
-      positive: '#6EE7B7',
-      negative: '#FDA4AF',
-      neutral: '#AAB8C8',
+      block: '#1A3357',
+      sunk: '#18212B',
+      border: '#2B3A4D',
+      secondary: '#1A3357',
+      art: '#2C5490',
+      accentInk: '#8FC0FF',
+      bar: '#5D9CED',
+      card: '#1B2632',
+      halo: 'rgba(31, 111, 214, 0.36)',
+      shadow: '0, 0, 0',
+      second: TEAL.dark,
     },
   },
   plum: {
     id: 'plum',
     label: 'Plum',
     message: 'Warmer contrast with richer highlight moments.',
-    preview: '#F5ECF7',
+    preview: '#E6D3F6',
     accent: '#8B3FD9',
     onAccent: '#FFFFFF',
     light: {
-      background: '#FCF6FD',
+      accent: '#8B3FD9',
+      onAccent: '#FFFFFF',
+      background: '#F4EEF7',
       text: '#2E2134',
-      secondary: '#F0DDF8',
+      block: '#E6D3F6',
+      sunk: '#E8DFEE',
+      border: '#DFD4E7',
+      secondary: '#EEE0F8',
+      art: '#C7A6E8',
+      accentInk: '#7431BE',
+      bar: '#8B3FD9',
       card: '#FFFFFF',
-      border: '#EBDCF0',
-      positive: '#16825D',
-      negative: '#C2415A',
-      neutral: '#76697A',
+      halo: 'rgba(139, 63, 217, 0.22)',
+      shadow: '90, 50, 130',
+      second: TEAL.light,
     },
     dark: {
-      background: '#1F1724',
+      accent: '#B47FEB',
+      onAccent: '#2E2134',
+      background: '#1B1520',
       text: '#FFF6FF',
-      secondary: '#35213F',
-      card: '#291E30',
-      border: '#47304F',
-      positive: '#6EE7B7',
-      negative: '#FDA4AF',
-      neutral: '#C0B2C5',
+      block: '#3A2548',
+      sunk: '#241B2A',
+      border: '#3F3049',
+      secondary: '#3A2548',
+      art: '#5C3D72',
+      accentInk: '#CFA9F7',
+      bar: '#B47FEB',
+      card: '#2B2132',
+      halo: 'rgba(139, 63, 217, 0.34)',
+      shadow: '0, 0, 0',
+      second: TEAL.dark,
     },
   },
 } as const satisfies Record<string, MoodPalette>;
+
+/**
+ * What every mood shares in a mode: the money colours, the notices and the few
+ * fixed marks. Flat across moods because they carry meaning, not mood.
+ */
+const SHARED = {
+  light: {
+    positive: '#0F6B4B',
+    positiveSurface: '#DDF1E8',
+    negative: '#B02A40',
+    negativeSurface: '#FCE7E4',
+    warning: '#8A5300',
+    warningSurface: '#FFF0D2',
+    /** The red dot on the bell. */
+    badge: '#C43D52',
+    violet: VIOLET.light,
+    /** A pale outline: the dashed "New" tile, an unfilled ring. */
+    faint: '#D9CBC4',
+    /** Dark draws a hairline round raised things instead of a shadow; light has none. */
+    edge: 'transparent',
+    scrim: 'rgba(45, 45, 45, 0.46)',
+    scrimStop: 'rgba(70, 10, 10, 0.66)',
+  },
+  dark: {
+    positive: '#6EE7B7',
+    positiveSurface: '#17362B',
+    negative: '#FB7185',
+    negativeSurface: '#3A1D1A',
+    warning: '#FCD34D',
+    warningSurface: '#3A2C1C',
+    /**
+     * The light mode's red on purpose: the drawn dark red (#E5484D) carries
+     * the white "1" at 3.9:1, and the design check asked the build for this
+     * one (5.1:1).
+     */
+    badge: '#C43D52',
+    violet: VIOLET.dark,
+    faint: '#5A4C46',
+    edge: 'rgba(255, 255, 255, 0.06)',
+    scrim: 'rgba(0, 0, 0, 0.62)',
+    scrimStop: 'rgba(36, 4, 4, 0.76)',
+  },
+} as const;
 
 export type ThemeMoodId = keyof typeof ThemeMoods;
 export type IconStyle = 'whimsical' | 'minimal';
@@ -214,35 +334,6 @@ export const DefaultAppMood: AppMoodSettings = {
  */
 const MUTED_ALPHA = 'BF';
 const MUTED_STRONG_ALPHA = 'BF';
-
-/**
- * Caution text, as a colour rather than an alpha.
- *
- * The third rank beside `positive` and `negative`, and the one they were
- * missing: the warning cards draw their surface with `bg-amber-50` /
- * `dark:bg-amber-900/20` on a `View`, which works, and then wrote the text with
- * `text-amber-700 dark:text-amber-300`, which did not — see the note on
- * `ThemedText`. These are the two values those classes were asking for.
- *
- * Flat rather than per-mood: the surface under it is amber in every mood, so
- * tinting the ink per mood would only pull it off that surface.
- * It inverts between modes for the ordinary reason — the light value is a deep
- * amber to be read on a pale card, the dark value a pale one to be read on a
- * dark card.
- */
-const WARNING_LIGHT = '#B45309';
-const WARNING_DARK = '#FCD34D';
-
-/**
- * The amber notice the warning ink sits on — Home's "No AI credits left today"
- * (boards R1-Home-CreditsLow, -Dark, -UsedUp): its fill, its hairline, and the
- * outline of a button drawn on it. Flat across moods for the same reason as
- * the ink.
- */
-const WARNING_SURFACE: Record<'light' | 'dark', { surface: string; border: string; outline: string }> = {
-  light: { surface: '#FFFBEB', border: '#F6E7C1', outline: '#E9D9AE' },
-  dark: { surface: '#35271F', border: '#4A3820', outline: '#5C4628' },
-};
 
 /**
  * `from` moved `amount` of the way toward `to`, as an opaque `#RRGGBB`.
@@ -304,113 +395,105 @@ export function accentTextOn(surfaces: string | string[], accent: string, fallba
 }
 
 /**
- * A chosen chip, tile or row (boards R2-Entry, R2-Category, R2-Payment): the
- * card tinted toward the accent, with a firmer ring of the same tint. The
- * label goes bold in ink; the accent itself is never the text.
- */
-const SELECTED_FILL_MIX = 0.18;
-const SELECTED_BORDER_MIX = 0.38;
-
-/**
  * How far an outlined button's border sits past `border`, toward the text.
- *
- * The boards draw outlined buttons ("+ Add", "Settle up", "Add") one step
- * stronger than card borders: #E6D3D8 against #F0E5E7 in light, #4A4A4A
- * against #3C3C3C in dark. 7% of the way to the text colour lands on both.
  */
 const BORDER_STRONG_MIX = 0.07;
 
+/** A button outline on the amber notice: the notice, a quarter of the way to its ink. */
+const WARNING_OUTLINE_MIX = 0.25;
+
+function createSide(mood: MoodPalette, mode: 'light' | 'dark') {
+  const side = mood[mode];
+  const shared = SHARED[mode];
+  return {
+    text: side.text,
+    muted: `${side.text}${MUTED_ALPHA}`,
+    mutedStrong: `${side.text}${MUTED_STRONG_ALPHA}`,
+    /** Something switched off: the ink at 42%. */
+    off: withAlpha(side.text, 0.42),
+    background: side.background,
+    tint: side.accent,
+    accent: side.accent,
+    /** The soft accent tint. `soft` is the same colour under the drawings' name. */
+    secondary: side.secondary,
+    soft: side.secondary,
+    /** Cards, tiles and round buttons: the drawings' "raised". */
+    card: side.card,
+    icon: side.text,
+    /** Hairlines between rows: the drawings' "line". */
+    border: side.border,
+    block: side.block,
+    sunk: side.sunk,
+    art: side.art,
+    /** The accent as words and small icons. */
+    accentInk: side.accentInk,
+    /** Chart bars. */
+    bar: side.bar,
+    halo: side.halo,
+    /** The second colour beside the accent: the "On EMI" ring. */
+    second: side.second,
+    positive: shared.positive,
+    positiveSurface: shared.positiveSurface,
+    negative: shared.negative,
+    negativeSurface: shared.negativeSurface,
+    /**
+     * A quiet third hue for "about the same" and "settled": the muted ink,
+     * blended onto the ground so it can be used where an alpha cannot.
+     */
+    neutral: mixHex(side.background, side.text, 0.75),
+    warning: shared.warning,
+    warningSurface: shared.warningSurface,
+    /** Notices are flat tints in direction A: the hairline is the fill. */
+    warningBorder: shared.warningSurface,
+    warningOutline: mixHex(shared.warningSurface, shared.warning, WARNING_OUTLINE_MIX),
+    badge: shared.badge,
+    violet: shared.violet,
+    faint: shared.faint,
+    edge: shared.edge,
+    scrim: shared.scrim,
+    scrimStop: shared.scrimStop,
+    /** The toast is the ink itself, with the card's colour as its words. */
+    toast: side.text,
+    onToast: side.card,
+    /**
+     * A chosen chip, tile or row: the soft tint, label in bold. The drawings
+     * add a tick and no ring; `selectedBorder` is the pen-line tint so a
+     * screen that still draws a ring stays in the mood.
+     */
+    selectedFill: side.secondary,
+    selectedBorder: side.art,
+    onAccent: side.onAccent,
+    /**
+     * Accent-coloured words on a card, the ground or a soft tile: "See all",
+     * "Remind". Use this, never `accent`, for text; a label *on* an accent
+     * fill is `onAccent`.
+     */
+    accentText: side.accentInk,
+    accentTextOnSecondary: side.accentInk,
+    /**
+     * White on the light mode's deep red. In dark the red is a pale rose,
+     * picked to be read and not filled with, so the ground inverts it back.
+     */
+    onNegative: mode === 'light' ? '#FFFFFF' : side.background,
+    /** Outlined buttons. See `BORDER_STRONG_MIX`. */
+    borderStrong: mixHex(side.border, side.text, BORDER_STRONG_MIX),
+    /** The groove a segmented control's pill slides in: a sunk well. */
+    track: side.sunk,
+    /** The selected pill inside `track`: raised. */
+    trackSelected: side.card,
+    shadow: '#000000',
+    tabIconDefault: `${side.text}${MUTED_ALPHA}`,
+    tabIconSelected: side.accentInk,
+    /** The Finnri mark keeps its own colours in every mood: coral F on charcoal. */
+    logoTile: '#2D2D2D',
+    logoMark: '#FF8865',
+  };
+}
+
 function createColors(mood: MoodPalette) {
   return {
-    light: {
-      text: mood.light.text,
-      muted: `${mood.light.text}${MUTED_ALPHA}`,
-      mutedStrong: `${mood.light.text}${MUTED_STRONG_ALPHA}`,
-      background: mood.light.background,
-      tint: mood.accent,
-      accent: mood.accent,
-      secondary: mood.light.secondary,
-      card: mood.light.card,
-      icon: mood.light.text,
-      border: mood.light.border,
-      positive: mood.light.positive,
-      negative: mood.light.negative,
-      neutral: mood.light.neutral,
-      warning: WARNING_LIGHT,
-      warningSurface: WARNING_SURFACE.light.surface,
-      warningBorder: WARNING_SURFACE.light.border,
-      warningOutline: WARNING_SURFACE.light.outline,
-      selectedFill: mixHex(mood.light.card, mood.accent, SELECTED_FILL_MIX),
-      selectedBorder: mixHex(mood.light.card, mood.accent, SELECTED_BORDER_MIX),
-      onAccent: mood.onAccent,
-      /**
-       * Accent-coloured words on a card or the screen: an inline action such
-       * as "Remind" or "Add income". Use this, never `accent`, for text; a
-       * label *on* an accent fill is `onAccent`. See `accentTextOn`.
-       */
-      accentText: accentTextOn([mood.light.card, mood.light.background], mood.accent, mood.light.text),
-      /** The same words on a `secondary` tile or pill, which is a shade further from the accent. */
-      accentTextOnSecondary: accentTextOn(mood.light.secondary, mood.accent, mood.light.text),
-      onNegative: '#FFFFFF',
-      /** Outlined buttons. See `BORDER_STRONG_MIX`. */
-      borderStrong: mixHex(mood.light.border, mood.light.text, BORDER_STRONG_MIX),
-      /**
-       * The groove a segmented control's pill slides in, and the circle behind
-       * a sheet's close ×. The light boards draw it at the border's weight;
-       * the dark ones use `secondary`, since a border-weight groove vanishes
-       * against a dark card.
-       */
-      track: mood.light.border,
-      /** The selected pill inside `track`: the card, lifted by a small shadow. */
-      trackSelected: mood.light.card,
-      shadow: '#000000',
-      tabIconDefault: '#9BA1A6',
-      tabIconSelected: mood.accent,
-    },
-    dark: {
-      text: mood.dark.text,
-      muted: `${mood.dark.text}${MUTED_ALPHA}`,
-      mutedStrong: `${mood.dark.text}${MUTED_STRONG_ALPHA}`,
-      background: mood.dark.background,
-      tint: mood.accent,
-      accent: mood.accent,
-      secondary: mood.dark.secondary,
-      card: mood.dark.card,
-      icon: mood.dark.text,
-      border: mood.dark.border,
-      positive: mood.dark.positive,
-      negative: mood.dark.negative,
-      neutral: mood.dark.neutral,
-      warning: WARNING_DARK,
-      warningSurface: WARNING_SURFACE.dark.surface,
-      warningBorder: WARNING_SURFACE.dark.border,
-      warningOutline: WARNING_SURFACE.dark.outline,
-      selectedFill: mixHex(mood.dark.card, mood.accent, SELECTED_FILL_MIX),
-      selectedBorder: mixHex(mood.dark.card, mood.accent, SELECTED_BORDER_MIX),
-      onAccent: mood.onAccent,
-      accentText: accentTextOn([mood.dark.card, mood.dark.background], mood.accent, mood.dark.text),
-      accentTextOnSecondary: accentTextOn(mood.dark.secondary, mood.accent, mood.dark.text),
-      /**
-       * Not white, because `negative` is not the same kind of colour in the
-       * two modes. In light it is a deep red that white sits on cleanly; in
-       * dark it is a pale rose — picked to be *read* against a dark
-       * background, not to be filled with. White on `#FDA4AF` is the roughly
-       * 1.7:1 that made a swipe-to-archive label hard to read. The mode's own
-       * background inverts it back to legible without hand-picking a fill per
-       * mood.
-       */
-      onNegative: mood.dark.background,
-      borderStrong: mixHex(mood.dark.border, mood.dark.text, BORDER_STRONG_MIX),
-      track: mood.dark.secondary,
-      /**
-       * A card-coloured pill would sink into the groove in dark mode, so the
-       * selected part is drawn a step lighter than the border instead.
-       */
-      trackSelected: mixHex(mood.dark.border, mood.dark.text, BORDER_STRONG_MIX),
-      shadow: '#000000',
-      tabIconDefault: '#9BA1A6',
-      tabIconSelected: mood.accent,
-    },
+    light: createSide(mood, 'light'),
+    dark: createSide(mood, 'dark'),
   };
 }
 
@@ -487,34 +570,57 @@ export function getMoodIconName(name: string, iconStyle: IconStyle, active = fal
   return active ? (filledIconNames[name] ?? name) : name;
 }
 
+/**
+ * Plus Jakarta Sans, bundled (`assets/fonts`, SIL OFL). It is registered
+ * natively as one family with five weights (400–800) by the `expo-font`
+ * plugin in `app.json`, so a style names the family and a `fontWeight` and
+ * Android picks the file. There is no 900: the heaviest cut is 800.
+ */
+const FAMILY = 'Plus Jakarta Sans';
+
 export const Fonts = Platform.select({
   ios: {
-    sans: 'Inter',
+    sans: FAMILY,
     serif: 'Times New Roman',
-    rounded: 'SF Pro Rounded',
+    rounded: FAMILY,
     mono: 'SFMono-Regular',
-    title: 'Inter-SemiBold',
-    body: 'Inter-Regular',
+    title: FAMILY,
+    body: FAMILY,
   },
   default: {
-    sans: 'Inter',
+    sans: FAMILY,
     serif: 'serif',
-    rounded: 'Manrope',
+    rounded: FAMILY,
     mono: 'monospace',
-    title: 'Inter-SemiBold',
-    body: 'Inter-Regular',
+    title: FAMILY,
+    body: FAMILY,
   },
   web: {
-    sans: "'Inter', 'SF Pro Text', 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-    serif: "'Inter', 'SF Pro Text', 'Manrope', serif",
-    rounded: "'SF Pro Rounded', 'Manrope', 'Inter', sans-serif",
+    sans: "'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    serif: "'Plus Jakarta Sans', serif",
+    rounded: "'Plus Jakarta Sans', system-ui, sans-serif",
     mono: "'SFMono-Regular', 'Menlo', 'Consolas', 'Liberation Mono', 'Courier New', monospace",
-    title: "'Inter', 'SF Pro Display', 'Manrope', sans-serif",
-    body: "'Inter', 'SF Pro Text', 'Manrope', sans-serif",
+    title: "'Plus Jakarta Sans', system-ui, sans-serif",
+    body: "'Plus Jakarta Sans', system-ui, sans-serif",
   },
 });
 
 export const Typography = {
+  /** A tab's own title: "Money", "Splits". */
+  tabTitle: {
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    fontFamily: Fonts.title,
+  },
+  /** The centred title of an inner screen. */
+  headerTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '800',
+    fontFamily: Fonts.title,
+  },
   screenTitle: {
     fontSize: 20,
     lineHeight: 26,
@@ -523,7 +629,7 @@ export const Typography = {
   },
   sectionTitle: {
     fontSize: 16,
-    lineHeight: 21,
+    lineHeight: 22,
     fontWeight: '800',
     fontFamily: Fonts.title,
   },
@@ -533,6 +639,25 @@ export const Typography = {
     fontWeight: '700',
     fontFamily: Fonts.title,
   },
+  /** A row's name. */
+  rowTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+    fontFamily: Fonts.title,
+  },
+  /** The line under a row's name. */
+  rowSub: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    fontFamily: Fonts.body,
+  },
+  /**
+   * No weight of its own, like `caption`: a preset's weight would beat a
+   * `font-bold` class (the style prop outranks `className`), and these two
+   * are the ones screens re-weight by class.
+   */
   body: {
     fontSize: 14,
     lineHeight: 21,
@@ -543,6 +668,13 @@ export const Typography = {
     lineHeight: 21,
     fontWeight: '700',
     fontFamily: Fonts.title,
+  },
+  /** A label over a field, a hero's caption, a day heading. */
+  label: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    fontFamily: Fonts.body,
   },
   caption: {
     fontSize: 12,
@@ -562,21 +694,29 @@ export const Typography = {
     fontFamily: Fonts.title,
   },
   button: {
-    fontSize: 13,
-    lineHeight: 17,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '800',
     fontFamily: Fonts.title,
   },
   amount: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '900',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
     fontFamily: Fonts.title,
   },
   amountHero: {
     fontSize: 28,
     lineHeight: 34,
-    fontWeight: '900',
+    fontWeight: '800',
+    fontFamily: Fonts.title,
+  },
+  /** The one big number at the top of a tab. */
+  heroAmount: {
+    fontSize: 46,
+    lineHeight: 52,
+    fontWeight: '800',
+    letterSpacing: -1.4,
     fontFamily: Fonts.title,
   },
 } as const;
@@ -588,10 +728,10 @@ export const Typography = {
  * A `lineHeight` smaller than the glyphs need does not overflow — it *clips*,
  * at the bottom of the line box, which on a money screen is not cosmetic:
  * digits have no descenders but the grouping comma does, so `₹40,486` loses
- * the comma's tail and reads as `₹40.486`. Inter needs about 1.21x its font
- * size; 1.3 is that plus the leading the presets already sit at (they run
- * 1.26-1.5, and the two display sizes that were hand-tuned on a handset landed
- * at 1.26 and 1.33).
+ * the comma's tail and reads as `₹40.486`. Plus Jakarta Sans draws its digits
+ * and the comma's tail inside 1.0x of the font size, so the drawings' display
+ * sizes (46/52, 26/32) are safe; 1.3 is what a size with no line height of
+ * its own is given.
  */
 export const LineHeightRatio = 1.3;
 
@@ -622,23 +762,103 @@ export const Radius = {
   round: 999,
 } as const;
 
-export const Shadows = {
-  none: {},
-  soft: {
-    shadowColor: 'rgba(0,0,0,0.08)',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.22,
-    shadowRadius: 16,
-    elevation: 2,
+/**
+ * Soft shadows, as the drawings give them (`sh1`, `sh2`, `shBtn`, `shCard`).
+ *
+ * In light a raised thing sits on a shadow tinted with its mood; in dark it
+ * sits on nothing and wears a hairline (`colors.edge`) instead, so most of
+ * these are empty there. They are plain `boxShadow` strings: no blur view, no
+ * image, and only on the few things the drawings lift (a card, a round
+ * button, the bottom bar), never on each row of a list.
+ */
+export type ShadowStyle = { boxShadow?: string };
+
+const NO_SHADOW: ShadowStyle = {};
+/** Drawn the same in light and dark: the knob is always the lightest thing on its track. */
+const KNOB_SHADOW: ShadowStyle = { boxShadow: '0 1px 3px rgba(0, 0, 0, 0.28)' };
+
+function hexToRgb(hex: string): string {
+  return [0, 1, 2].map((index) => parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16)).join(', ');
+}
+
+export function getShadows(mode: 'light' | 'dark', themeColor: ThemeMoodId = DefaultAppMood.themeColor) {
+  const mood = ThemeMoods[themeColor] ?? ThemeMoods[DefaultAppMood.themeColor];
+  if (mode === 'dark') {
+    const lifted: ShadowStyle = { boxShadow: '0 10px 26px rgba(0, 0, 0, 0.35)' };
+    return {
+      none: NO_SHADOW,
+      /** A card, a tile, a round button. */
+      raised: NO_SHADOW,
+      soft: NO_SHADOW,
+      /** The capture card, the scrolled capture bar, a dialog. */
+      lifted,
+      /** The primary button and the mic. */
+      button: NO_SHADOW,
+      accent: NO_SHADOW,
+      /** A drawn bank card. */
+      cardArt: { boxShadow: '0 16px 30px rgba(0, 0, 0, 0.45)' } as ShadowStyle,
+      sheet: { boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.5)' } as ShadowStyle,
+      /** The floating bottom bar. */
+      bar: { boxShadow: '0 12px 28px rgba(0, 0, 0, 0.5)' } as ShadowStyle,
+      /** The knob of a switch. */
+      knob: KNOB_SHADOW,
+    };
+  }
+  const tint = mood.light.shadow;
+  const raised: ShadowStyle = { boxShadow: `0 4px 14px rgba(${tint}, 0.09), 0 1px 2px rgba(${tint}, 0.07)` };
+  const lifted: ShadowStyle = { boxShadow: `0 10px 26px rgba(${tint}, 0.14), 0 2px 4px rgba(${tint}, 0.08)` };
+  const button: ShadowStyle = { boxShadow: `0 8px 18px rgba(${hexToRgb(mood.light.accent)}, 0.34)` };
+  return {
+    none: NO_SHADOW,
+    raised,
+    soft: raised,
+    lifted,
+    button,
+    accent: button,
+    cardArt: { boxShadow: `0 16px 30px rgba(${tint}, 0.3)` } as ShadowStyle,
+    sheet: { boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.16)' } as ShadowStyle,
+    bar: lifted,
+    knob: KNOB_SHADOW,
+  };
+}
+
+/** The light Finnri set, for the rare reader with no mood to hand. */
+export const Shadows = getShadows('light', 'finnri');
+
+/**
+ * Category tiles (a 40 round tile with a 20 icon), as the drawings tint them:
+ * the tile's fill, then the icon's colour. Flat across moods.
+ */
+export const CategoryTints = {
+  light: {
+    food: ['#FFF1CF', '#A05E00'],
+    shop: ['#E1F0FC', '#1F6FB5'],
+    bills: ['#DDF1EF', '#12796F'],
+    move: ['#ECE5F7', '#5E35B1'],
+    fuel: ['#FFEBD6', '#A85200'],
+    fun: ['#FCE7E4', '#B8362A'],
+    tag: ['#EEF1F5', '#4B5B6E'],
+    goal: ['#FFE6DC', '#B8431F'],
+    card: ['#ECE7FA', '#5B3FD6'],
+    users: ['#E1F0FC', '#1F6FB5'],
+    clock: ['#EEF1F5', '#4B5B6E'],
   },
-  accent: {
-    shadowColor: palette.accent,
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.24,
-    shadowRadius: 18,
-    elevation: 7,
+  dark: {
+    food: ['#3A2E14', '#F5C15A'],
+    shop: ['#152C40', '#7CC0F5'],
+    bills: ['#12302D', '#5FD0C3'],
+    move: ['#281F40', '#B9A2FF'],
+    fuel: ['#3A2814', '#FFB067'],
+    fun: ['#3A1D1A', '#FF9C8F'],
+    tag: ['#262B31', '#B5C3D3'],
+    goal: ['#3A2219', '#FFA98C'],
+    card: ['#251F3D', '#B3A0FF'],
+    users: ['#152C40', '#7CC0F5'],
+    clock: ['#262B31', '#B5C3D3'],
   },
 } as const;
+
+export type CategoryTintName = keyof (typeof CategoryTints)['light'];
 
 /**
  * Motion tokens — the shared timing vocabulary.
@@ -682,6 +902,11 @@ export const Motion = {
     standard: [0.22, 1, 0.36, 1],
     /** Anything leaving. */
     exit: [0.4, 0, 1, 1],
+    /**
+     * The bottom bar's pill sliding to another tab: even in and out, no
+     * overshoot (board R25-TabBar-Motion). It runs for `duration.sheet`.
+     */
+    glide: [0.4, 0, 0.2, 1],
   },
   spring: {
     /** Buttons, FAB, mic. */
@@ -770,7 +995,8 @@ export function getThemeTokens(mode: ThemeMode, mood: AppMoodSettings = DefaultA
     typography: Typography,
     spacing: Spacing,
     radius: Radius,
-    shadows: Shadows,
+    shadows: getShadows(mode, mood.themeColor),
+    tints: CategoryTints[mode],
     motion: Motion,
     components: Components,
     mood,

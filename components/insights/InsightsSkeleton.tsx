@@ -1,73 +1,95 @@
-import { View } from 'react-native';
+import { StyleSheet, View, type DimensionValue } from 'react-native';
 
 import { Shimmer } from '@/components/ui/Shimmer';
-import {
-  SkeletonCard,
-  SkeletonFrame,
-  SkeletonStat,
-  SkeletonTextCard,
-} from '@/components/ui/Skeleton';
+import { SkeletonFrame } from '@/components/ui/Skeleton';
+import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { RaisedCard } from './tab-kit';
 
 /**
- * The Insights stack before it has anything to say.
+ * The Insights stack before it has anything to say (board
+ * R34-Insights-States, "Loading").
  *
- * Insights is the screen a spinner served worst: it is nine cards of wildly
- * different heights, so the whole screen used to assemble itself in one frame
- * after a blank one. The shape here is the first three cards — the takeaway,
- * the period pulse, and the spending analysis with its donut — because those
- * are what fits above the fold and the rest arrives below the scroll anyway.
+ * Insights is the screen a spinner served worst: it is a stack of cards of
+ * wildly different heights, so the whole screen used to assemble itself in
+ * one frame after a blank one. The shape here is what fits above the fold:
+ * the big number on the block, the chart's card, the four facts and the top
+ * of the list under them. The rest arrives below the scroll anyway.
  *
- * The donut is drawn as a ring rather than a disc. A filled circle where a
- * ring is coming is the one placeholder on this screen that would visibly
- * *change shape* when the data lands, rather than just filling in.
+ * The cards are drawn for real, since a card is the part that is known before
+ * the data arrives; only what goes in them is a placeholder.
  */
-
-/** Matches `CategoryDonut`'s footprint, so the card lands at its own height. */
-const DONUT_SIZE = 168;
-const DONUT_THICKNESS = 26;
-
 export function InsightsSkeleton() {
-  return (
-    <SkeletonFrame
-      label="Loading insights"
-      testID="insights-skeleton"
-      style={{ paddingHorizontal: 16, paddingTop: 4, gap: 16 }}>
-      <SkeletonTextCard index={0} lines={2} />
-      <SkeletonTextCard index={1} lines={1} />
+  const { colors, shadows } = useThemeTokens();
+  // The drawn placeholder is the sunk fill; the sweep still runs across it.
+  const block = { backgroundColor: colors.sunk, opacity: 1 };
+  const bar = (width: DimensionValue, height: number, index: number, radius = 6) => (
+    <Shimmer width={width} height={height} radius={radius} index={index} style={block} />
+  );
 
-      <SkeletonCard radius={16} padding={16}>
-        <Shimmer width="46%" height={14} index={8} />
-        <View style={{ marginTop: 20, alignItems: 'center' }}>
+  return (
+    <SkeletonFrame label="Loading insights" testID="insights-skeleton" style={styles.frame}>
+      <View style={styles.hero}>
+        {bar('40%', 12, 0)}
+        {bar('62%', 40, 1, 10)}
+        {bar('78%', 12, 2)}
+      </View>
+
+      <RaisedCard lifted style={styles.padded}>
+        {bar('100%', 96, 3)}
+      </RaisedCard>
+
+      <View style={styles.facts}>
+        {[0, 1, 2, 3].map((fact) => (
           <View
-            style={{
-              width: DONUT_SIZE,
-              height: DONUT_SIZE,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-            <Shimmer width={DONUT_SIZE} height={DONUT_SIZE} radius={DONUT_SIZE / 2} index={9} />
-            {/* The hole. It reads the card's own surface rather than a shimmer,
-                because the middle of a donut is not content that is loading. */}
-            <View
-              style={{
-                position: 'absolute',
-                width: DONUT_SIZE - DONUT_THICKNESS * 2,
-                height: DONUT_SIZE - DONUT_THICKNESS * 2,
-                borderRadius: DONUT_SIZE,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-              }}>
-              <Shimmer width={48} height={9} index={10} />
-              <Shimmer width={76} height={18} radius={8} index={11} />
-            </View>
+            key={fact}
+            style={[
+              styles.fact,
+              { backgroundColor: colors.card, borderColor: colors.edge },
+              shadows.raised,
+            ]}>
+            {bar('50%', 10, 4 + fact)}
+            {bar('70%', 16, 5 + fact)}
           </View>
-        </View>
-        <View style={{ marginTop: 24, flexDirection: 'row', gap: 20 }}>
-          <SkeletonStat index={6} />
-          <SkeletonStat index={7} />
-        </View>
-      </SkeletonCard>
+        ))}
+      </View>
+
+      <RaisedCard style={[styles.padded, styles.lines]}>
+        {bar('46%', 12, 9)}
+        {bar('100%', 14, 10)}
+        {bar('82%', 14, 11)}
+      </RaisedCard>
     </SkeletonFrame>
   );
 }
+
+const styles = StyleSheet.create({
+  frame: {
+    gap: 12,
+  },
+  hero: {
+    gap: 10,
+    marginTop: 10,
+    marginHorizontal: 20,
+  },
+  padded: {
+    padding: 16,
+  },
+  lines: {
+    gap: 10,
+  },
+  facts: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginHorizontal: 16,
+  },
+  // The four facts' own tile, so the placeholder lands at their size.
+  fact: {
+    flexBasis: '45%',
+    flexGrow: 1,
+    gap: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderRadius: 20,
+  },
+});

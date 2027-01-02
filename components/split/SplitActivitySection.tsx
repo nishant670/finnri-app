@@ -1,13 +1,13 @@
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { SplitEmptyCard } from '@/components/split/primitives/SplitChrome';
+import { SplitDayOneCard, SplitErrorNotice, SplitNoMatch } from '@/components/split/primitives/SplitChrome';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/Button';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 /*
  * The Activity section's parts. The rows themselves are the Splits screen's
- * list items, each drawing its slice of its day's card (board R6-Activity),
+ * list items, each drawing its slice of its day's card (board R33-Splits-Tab),
  * so the section is an empty state in place of them and a footer below them,
  * rather than one view that mapped every row at once.
  */
@@ -35,27 +35,30 @@ export function SplitActivityEmpty({
   }
   if (error) {
     return (
-      <View style={styles.empty}>
-        <SplitEmptyCard
-          icon="wifi-off"
+      <View style={[styles.empty, styles.gutter]}>
+        <SplitErrorNotice
+          testID="split-activity-error"
           title="Activity did not load"
           message={error}
-          actionLabel="Try again"
-          onAction={onRetry}
+          onRetry={onRetry}
+          retryLabel="Try again"
         />
+      </View>
+    );
+  }
+  if (normalizedSearch) {
+    return (
+      <View style={styles.empty}>
+        <SplitNoMatch title="No matching activity" message="Try another search." />
       </View>
     );
   }
   return (
     <View style={styles.empty}>
-      <SplitEmptyCard
+      <SplitDayOneCard
         icon="history"
-        title={normalizedSearch ? 'No matching activity' : 'No activity yet'}
-        message={
-          normalizedSearch
-            ? 'Try another search.'
-            : 'Group, friend, bill, and settlement activity will appear here.'
-        }
+        title="No activity yet"
+        message="Group, friend, bill, and settlement activity will appear here."
       />
     </View>
   );
@@ -83,7 +86,7 @@ export function SplitActivityFooter({
         <ThemedText tone="muted" style={styles.caption}>
           {error}
         </ThemedText>
-        <Button variant="outline" label="Try again" onPress={onRetry} style={styles.retry} />
+        <Button variant="raised" height={44} label="Try again" onPress={onRetry} style={styles.retry} />
       </View>
     );
   }
@@ -103,7 +106,10 @@ const styles = StyleSheet.create({
     paddingVertical: 40,
   },
   empty: {
-    marginTop: 16,
+    marginTop: 14,
+  },
+  gutter: {
+    marginHorizontal: 16,
   },
   footer: {
     alignItems: 'center',
@@ -113,10 +119,12 @@ const styles = StyleSheet.create({
   },
   caption: {
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 17,
+    fontWeight: '500',
     textAlign: 'center',
   },
   retry: {
-    paddingHorizontal: 18,
+    paddingLeft: 17,
+    paddingRight: 17,
   },
 });

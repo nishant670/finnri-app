@@ -261,4 +261,53 @@ describe('Money overview (P17, P18)', () => {
       'Food',
     ]);
   });
+
+  // Visual refresh (board R30-Money-Tab): the rows are redrawn, what they say and do is not.
+  it('keeps a budget’s and a goal’s figures, state and press after the redraw', async () => {
+    jest.spyOn(insights, 'fetchDashboard').mockResolvedValue({
+      budget_statuses: [
+        { budget_id: 1, name: 'Bills', category: 'Bills', limit_amount: 64000, spent_amount: 58150, status: 'watch' },
+      ],
+    } as never);
+    useGoals.setState({
+      goals: [
+        goalsLib.readGoal({
+          id: 5,
+          name: 'Goa',
+          target_amount: 60000,
+          status: 'active',
+          pinned: true,
+          progress: { saved: 45000, percent: 75, state: 'behind', month_needed: 5000, month_set_aside: 2000 },
+        }),
+        goalsLib.readGoal({
+          id: 6,
+          name: 'Laptop',
+          target_amount: 90000,
+          status: 'paused',
+          progress: { saved: 9000, percent: 10, state: 'paused' },
+        }),
+      ],
+      loadedFor: 'test-token',
+      loadedAt: Date.now(),
+    });
+    const onOpenList = jest.fn();
+    const ui = await render(<MoneyOverview onOpenList={onOpenList} onAddTo={jest.fn()} />);
+
+    // The budget: its share as a tag, and the whole row opens the list.
+    expect(await ui.findByText('91%')).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText('Bills, ₹58,150 of ₹64,000'));
+    expect(onOpenList).toHaveBeenLastCalledWith('budgets');
+
+    // The goal: saved of target, this month's line, its state, and it opens the goal.
+    expect(ui.getByText('₹45,000 of ₹60,000 · On Home')).toBeTruthy();
+    expect(ui.getByText('₹2,000 of ₹5,000 this month')).toBeTruthy();
+    expect(ui.getByText('Behind')).toBeTruthy();
+    await fireEvent.press(ui.getByTestId('goal-row-5'));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/goals/[id]', params: { id: '5' } });
+
+    // A paused goal says its figures once, in the app's own words.
+    expect(ui.getByText('₹9,000 of ₹90,000 so far')).toBeTruthy();
+    expect(ui.queryByText('₹9,000 of ₹90,000')).toBeNull();
+    expect(ui.getByText('Paused')).toBeTruthy();
+  });
 });

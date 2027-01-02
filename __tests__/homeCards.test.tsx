@@ -186,7 +186,9 @@ describe('AutopayReviewCard', () => {
     const screen = await render(<AutopayReviewCard items={[item]} {...props} />);
     expect(screen.getByText('Autopay added this')).toBeTruthy();
     expect(screen.getByText('Car loan EMI')).toBeTruthy();
-    expect(screen.getByText('−₹13,776')).toBeTruthy();
+    // Visual refresh: money out is drawn without a minus; money in keeps its plus.
+    expect(screen.getByText('₹13,776')).toBeTruthy();
+    expect(screen.queryByText('−₹13,776')).toBeNull();
     expect(screen.getByText(/from SBI Bank/)).toBeTruthy();
     expect(screen.queryByTestId('autopay-review-see-all')).toBeNull();
 
@@ -266,24 +268,30 @@ describe('SaveConfirmationToast', () => {
 
   // 9 Dec: `paddingRight: undefined` on the plain toast erased px-3's right
   // padding (NativeWind merges style over className) and clipped "Saved".
+  // Since the visual refresh the toast has no className: every padding is a
+  // number in its own style, so there is nothing for an undefined to erase.
   const pillStyle = (screen: { getByText: (text: string) => { parent: unknown } }, text: string) => {
     let node = screen.getByText(text) as unknown as { parent: any; props: any };
     while (node && node.props?.accessibilityLiveRegion !== 'polite') node = node.parent;
     return StyleSheet.flatten(node.props.style) as Record<string, unknown>;
   };
 
-  it('leaves the class padding alone without an action', async () => {
+  it('keeps its own padding without an action, never an undefined one', async () => {
     const screen = await render(<SaveConfirmationToast message="Saved" anim={new RNAnimated.Value(1)} />);
     const style = pillStyle(screen, 'Saved');
-    expect('paddingRight' in style).toBe(false);
-    expect('paddingVertical' in style).toBe(false);
+    expect(style.paddingLeft).toBe(16);
+    expect(style.paddingRight).toBe(18);
+    expect(style.paddingVertical).toBe(8);
+    expect(Object.values(style)).not.toContain(undefined);
   });
 
   it('keeps a long message inside the screen, wrapping instead of overflowing', async () => {
     const message = 'QA Home insurance and every other long autopay name confirmed';
     const screen = await render(<SaveConfirmationToast message={message} anim={new RNAnimated.Value(1)} />);
     const style = pillStyle(screen, message);
-    expect(typeof style.maxWidth).toBe('number');
+    // Pinned to both screen edges, so it can never be wider than the screen.
+    expect(style.left).toBe(16);
+    expect(style.right).toBe(16);
     const text = screen.getByTestId('save-toast-message');
     expect(text.props.numberOfLines).toBe(2);
     expect(StyleSheet.flatten(text.props.style)).toEqual(expect.objectContaining({ flexShrink: 1 }));
@@ -294,7 +302,8 @@ describe('SaveConfirmationToast', () => {
       <SaveConfirmationToast message="3 saved" anim={new RNAnimated.Value(1)} actionLabel="Undo" onAction={jest.fn()} />
     );
     const style = pillStyle(screen, '3 saved');
-    expect(style.paddingRight).toBe(4);
-    expect(style.paddingVertical).toBe(2);
+    expect(style.paddingRight).toBe(8);
+    expect(style.paddingVertical).toBe(8);
+    expect(Object.values(style)).not.toContain(undefined);
   });
 });

@@ -41,8 +41,12 @@ type CardProps = ViewProps & {
   inset?: boolean;
 };
 
-/** The redesign's card: flat, `card` fill, a 1dp `border`, radius 16. */
-export const CARD_RADIUS = 16;
+/**
+ * The card ("raised" in the visual refresh): white on the ground, radius 24,
+ * lifted by a soft shadow tinted with the mood. Dark has no shadow and wears
+ * a hairline instead (`colors.edge`, which is transparent in light).
+ */
+export const CARD_RADIUS = 24;
 export const SCREEN_GUTTER = 16;
 
 export function Card({ style, compact = false, inset = false, children, ...props }: CardProps) {
@@ -54,11 +58,12 @@ export function Card({ style, compact = false, inset = false, children, ...props
       style={[
         {
           backgroundColor: theme.colors.card,
-          borderColor: theme.colors.border,
+          borderColor: theme.colors.edge,
           borderRadius: CARD_RADIUS,
           borderWidth: 1,
           padding: card.padding,
         },
+        theme.shadows.raised,
         inset ? { marginHorizontal: SCREEN_GUTTER } : undefined,
         style,
       ]}
@@ -119,12 +124,11 @@ export function SectionHeader({ title, actionLabel, onAction }: SectionHeaderPro
 
   return (
     <View style={styles.sectionHeader}>
-      <ThemedText variant="sectionTitle" style={{ color: theme.colors.text, fontSize: 14, lineHeight: 18 }}>
+      <ThemedText accessibilityRole="header" variant="sectionTitle" style={styles.sectionTitle}>
         {title}
       </ThemedText>
       {actionLabel && onAction ? (
-        // A link is ink, bolder, with a chevron — never accent text on a light
-        // surface (palette rule, 11 Oct).
+        // A link is ink, bold, with a chevron.
         <Pressable
           accessibilityRole="button"
           onPress={onAction}
@@ -179,19 +183,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 12,
-    paddingHorizontal: 24,
+    gap: 8,
+    minHeight: 44,
+    marginBottom: 2,
+    paddingHorizontal: SCREEN_GUTTER,
+  },
+  sectionTitle: {
+    flexShrink: 1,
+    letterSpacing: -0.1,
   },
   sectionAction: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: 2,
-    minHeight: 32,
+    minHeight: 44,
   },
   sectionActionLabel: {
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   groupHeader: {
     alignItems: 'center',
@@ -206,7 +216,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   groupTotal: {
     fontSize: 13,

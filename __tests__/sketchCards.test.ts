@@ -32,7 +32,7 @@ const numbersIn = (d: string) => (d.match(/-?\d*\.?\d+(e-?\d+)?/g) ?? []).map(Nu
 describe('Sketch card art (canvas Round 18–19)', () => {
   it('derives every tone from the mood alone', () => {
     // Deep is the mood's dark background mixed with its accent.
-    expect(cardTone('finnri', 'dark', 'deep').top).toBe(mixHex('#1A1A1A', '#FF8865', 0.22));
+    expect(cardTone('finnri', 'dark', 'deep').top).toBe(mixHex('#1A1513', '#FF8865', 0.22));
     expect(cardTone('sky', 'light', 'solid').text).toBe('#FFFFFF');
     expect(cardTone('finnri', 'light', 'solid').text).toBe('#2D2D2D');
     // Tint follows Light/Dark; Pale is pale in both.

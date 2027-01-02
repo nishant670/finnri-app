@@ -1,7 +1,7 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { firstWeekCard, type FirstWeek } from '@/lib/first-week';
@@ -20,7 +20,7 @@ export function FirstWeekCard({
   /** Stealth mode: no figures or names on Home. */
   hideAmounts?: boolean;
 }) {
-  const { colors } = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   const card = firstWeekCard(week, hideAmounts);
   if (!card) return null;
   const recap = week?.step === 'day7';
@@ -31,22 +31,20 @@ export function FirstWeekCard({
       accessibilityRole="button"
       accessibilityLabel={`${card.title}. ${card.body}`}
       onPress={onPress}
-      pressedStyle={{ opacity: 0.75 }}
-      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.accent }]}>
-      <View style={[styles.icon, { backgroundColor: colors.secondary }]}>
-        <MaterialCommunityIcons
-          name={recap ? 'calendar-star' : 'water-alert-outline'}
-          size={20}
-          color={colors.accent}
-        />
+      pressedStyle={styles.pressed}
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.edge }, shadows.raised]}>
+      <View style={[styles.icon, { backgroundColor: colors.soft }]}>
+        <LineIcon name={recap ? 'cal' : 'bulb'} size={19} color={colors.accentInk} strokeWidth={1.9} />
       </View>
       <View style={styles.text}>
-        <ThemedText style={[styles.title, { color: colors.text }]}>{card.title}</ThemedText>
+        <ThemedText numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+          {card.title}
+        </ThemedText>
         <ThemedText tone="muted" style={styles.body}>
           {card.body}
         </ThemedText>
       </View>
-      <MaterialCommunityIcons name="chevron-right" size={20} color={colors.muted} />
+      <LineIcon name="chev" size={18} color={colors.muted} />
     </PressableView>
   );
 }
@@ -55,11 +53,13 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: 16,
     marginBottom: 16,
-    padding: 14,
+    minHeight: 66,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    borderRadius: 16,
+    borderRadius: 24,
     borderWidth: 1,
   },
   icon: {
@@ -71,15 +71,20 @@ const styles = StyleSheet.create({
   },
   text: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
+    gap: 1,
   },
   title: {
     fontSize: 15,
     lineHeight: 20,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   body: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  pressed: {
+    opacity: 0.75,
   },
 });

@@ -1,13 +1,18 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/theme-primitives';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 
 /**
  * The ask to turn a guest into an account, shown on Home once the guest has
  * entries worth keeping. It names the count on purpose: "Save your data" is an
  * abstraction, "Save these 7 transactions" is a thing the user just made.
+ *
+ * Visual refresh (board R38-Home-States, "Cards when something went wrong"):
+ * a plain raised card, the question as its heading, and the two answers as a
+ * pair of buttons with the way out first and quiet.
  */
 export function GuestUpgradePrompt({
   entryCount,
@@ -18,47 +23,60 @@ export function GuestUpgradePrompt({
   onUpgrade: () => void;
   onDismiss: () => void;
 }) {
-  const theme = useThemeTokens();
+  const { colors } = useThemeTokens();
 
   return (
-    <View
-      accessibilityRole="summary"
-      className="mx-4 mb-3 rounded-2xl border p-4"
-      style={{ backgroundColor: theme.colors.card, borderColor: theme.colors.accent }}>
-      <View className="flex-row items-start gap-3">
-        <View
-          className="h-9 w-9 items-center justify-center rounded-full"
-          style={{ backgroundColor: theme.colors.secondary }}>
-          <MaterialCommunityIcons name="cloud-upload" size={18} color={theme.colors.accent} />
-        </View>
-        <View className="min-w-0 flex-1">
-          <ThemedText className="font-black" style={{ color: theme.colors.text }}>
-            Save {entryCount === 1 ? 'this transaction' : `these ${entryCount} transactions`} to
-            your account?
-          </ThemedText>
-          <ThemedText className="mt-1 text-xs" style={{ color: theme.colors.muted }}>
-            Your guest entries are linked to this phone. Sign in with Google so you can access them
-            on your next phone with the same account.
-          </ThemedText>
-          <View className="mt-3 flex-row items-center gap-2">
-            <Pressable
-              accessibilityRole="button"
-              onPress={onUpgrade}
-              className="rounded-full px-4 py-2"
-              style={{ backgroundColor: theme.colors.accent }}>
-              <ThemedText tone="onAccent" className="text-xs font-black">Save my data</ThemedText>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onDismiss}
-              className="rounded-full px-4 py-2">
-              <ThemedText className="text-xs font-bold" style={{ color: theme.colors.muted }}>
-                Not now
-              </ThemedText>
-            </Pressable>
-          </View>
-        </View>
+    <Card inset accessibilityRole="summary" style={styles.card}>
+      <ThemedText style={[styles.title, { color: colors.text }]}>
+        Save {entryCount === 1 ? 'this transaction' : `these ${entryCount} transactions`} to
+        your account?
+      </ThemedText>
+      <ThemedText tone="muted" style={styles.body}>
+        Your guest entries are linked to this phone. Sign in with Google so you can access them
+        on your next phone with the same account.
+      </ThemedText>
+      <View style={styles.actions}>
+        <Button label="Not now" variant="sunk" height={44} onPress={onDismiss} style={styles.quiet} />
+        <Button label="Save my data" height={44} onPress={onUpgrade} style={styles.main} />
       </View>
-    </View>
+    </Card>
   );
 }
+
+const styles = StyleSheet.create({
+  // `padding` restated so it replaces Card's own.
+  card: {
+    padding: 16,
+    marginBottom: 12,
+  },
+  title: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '800',
+  },
+  body: {
+    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '500',
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 14,
+  },
+  // 46 tall, as drawn: between two of the shared button's own heights.
+  quiet: {
+    height: 46,
+    borderRadius: 23,
+    paddingLeft: 18,
+    paddingRight: 18,
+  },
+  main: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    paddingLeft: 18,
+    paddingRight: 18,
+  },
+});

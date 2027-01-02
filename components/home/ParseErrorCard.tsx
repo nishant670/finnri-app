@@ -1,6 +1,5 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   interpolate,
   useAnimatedStyle,
@@ -9,6 +8,8 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/Button';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PressableView } from '@/components/ui/PressableView';
 import { useMotion } from '@/hooks/use-motion';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
@@ -34,6 +35,11 @@ import type { ParseFailure } from '@/lib/parse';
  * The examples are tappable and land in the capture field rather than
  * submitting. A person who just had a sentence rejected should get to look at
  * the replacement before it costs them anything.
+ *
+ * Visual refresh (board R38-Home-States, "Cards when something went wrong"):
+ * a raised card like any other, not a red panel. What was heard sits in a
+ * sunk well, the examples are 44dp sunk pills, and the two ways on are a pair
+ * of buttons along the foot.
  */
 
 const CARD_DROP = 10;
@@ -64,9 +70,8 @@ export function ParseErrorCard({
   keptRecording = false,
   style,
 }: ParseErrorCardProps) {
-  const theme = useThemeTokens();
+  const { colors, shadows } = useThemeTokens();
   const motion = useMotion();
-  const isDark = theme.mode === 'dark';
   const arrival = useSharedValue(0);
 
   // Re-runs on a new message: a second failure with different wording is also
@@ -82,178 +87,198 @@ export function ParseErrorCard({
     transform: [{ translateY: interpolate(arrival.value, [0, 1], [-CARD_DROP, 0]) }],
   }));
 
-  const dangerText = isDark ? '#FCA5A5' : '#DC2626';
-  const dangerSurface = isDark ? 'rgba(127,29,29,0.18)' : '#FEF2F2';
-  const dangerBorder = isDark ? 'rgba(153,27,27,0.35)' : '#FBD5D5';
-  const mutedText = theme.colors.muted;
-
   return (
     <Animated.View
       testID="parse-error-card"
       accessibilityRole="alert"
       style={[
-        {
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: dangerBorder,
-          backgroundColor: dangerSurface,
-          padding: theme.spacing.lg,
-          gap: theme.spacing.md,
-        },
+        styles.card,
+        { backgroundColor: colors.card, borderColor: colors.edge },
+        shadows.raised,
         style,
         arrivalStyle,
       ]}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: theme.spacing.sm }}>
-        <View
-          style={{
-            height: 36,
-            width: 36,
-            borderRadius: 18,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#FFFFFF',
-          }}>
-          <MaterialCommunityIcons name="alert-circle-outline" size={20} color={dangerText} />
+      <View style={styles.head}>
+        <View style={[styles.tile, { backgroundColor: colors.sunk }]}>
+          <LineIcon name={keptRecording ? 'mic' : 'info'} size={21} color={colors.text} strokeWidth={1.9} />
         </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <ThemedText style={{ fontSize: 15, fontWeight: '700', color: theme.colors.text }}>
-            {failure.title}
-          </ThemedText>
-          <ThemedText style={{ fontSize: 13, lineHeight: 18, color: mutedText }}>
+        <View style={styles.headText}>
+          <ThemedText style={[styles.title, { color: colors.text }]}>{failure.title}</ThemedText>
+          <ThemedText tone="muted" style={styles.message}>
             {failure.message}
           </ThemedText>
           {keptRecording ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-              <MaterialCommunityIcons name="microphone-outline" size={14} color={mutedText} />
-              <ThemedText style={{ fontSize: 12, lineHeight: 16, color: mutedText }}>
-                Your recording is saved for Try again.
-              </ThemedText>
-            </View>
+            <ThemedText tone="muted" style={styles.message}>
+              Your recording is saved for Try again.
+            </ThemedText>
           ) : null}
         </View>
         <PressableView
           accessibilityRole="button"
           accessibilityLabel={keptRecording ? 'Discard recording' : 'Dismiss'}
-          hitSlop={10}
           onPress={onDismiss}
-          style={{ paddingTop: 2 }}
-          pressedStyle={{ opacity: 0.6 }}>
-          <MaterialCommunityIcons name="close" size={18} color={mutedText} />
+          style={styles.close}
+          pressedStyle={styles.pressed}>
+          <LineIcon name="x" size={18} color={colors.muted} />
         </PressableView>
       </View>
 
       {failure.heard ? (
-        <View
-          style={{
-            borderRadius: theme.radius.md,
-            paddingHorizontal: theme.spacing.md,
-            paddingVertical: theme.spacing.sm,
-            backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.7)',
-          }}>
-          <ThemedText style={{ fontSize: 11, fontWeight: '700', color: mutedText }}>
+        <View style={[styles.well, { backgroundColor: colors.sunk }]}>
+          <ThemedText tone="muted" style={[styles.eyebrow, styles.wellLabel]}>
             WHAT FINNRI HEARD
           </ThemedText>
-          <ThemedText
-            numberOfLines={3}
-            style={{ marginTop: 2, fontSize: 13, lineHeight: 18, color: theme.colors.text }}>
+          <ThemedText numberOfLines={3} style={[styles.heard, { color: colors.text }]}>
             {failure.heard}
           </ThemedText>
         </View>
       ) : null}
 
       {failure.examples.length > 0 ? (
-        <View style={{ gap: theme.spacing.xs }}>
-          <ThemedText style={{ fontSize: 11, fontWeight: '700', color: mutedText }}>
+        <View style={styles.section}>
+          <ThemedText tone="muted" style={[styles.eyebrow, styles.examplesLabel]}>
             TRY SAYING
           </ThemedText>
-          {failure.examples.map((example) => (
-            <PressableView
-              key={example}
-              accessibilityRole="button"
-              onPress={() => onUseExample(example)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                borderRadius: theme.radius.lg,
-                borderWidth: 1,
-                borderColor: theme.colors.border,
-                backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#FFFFFF',
-                paddingHorizontal: theme.spacing.md,
-                paddingVertical: 10,
-              }}
-              pressedStyle={{ opacity: 0.8 }}>
-              <MaterialCommunityIcons
-                name="format-quote-close"
-                size={14}
-                color={theme.colors.accent}
-              />
-              <ThemedText
-                numberOfLines={2}
-                style={{ flex: 1, fontSize: 13, lineHeight: 18, color: theme.colors.text }}>
-                {example}
-              </ThemedText>
-              <MaterialCommunityIcons name="arrow-top-left" size={14} color={mutedText} />
-            </PressableView>
-          ))}
+          <View style={styles.examples}>
+            {failure.examples.map((example) => (
+              <PressableView
+                key={example}
+                accessibilityRole="button"
+                onPress={() => onUseExample(example)}
+                style={[styles.example, { backgroundColor: colors.sunk }]}
+                pressedStyle={styles.pressed}>
+                <ThemedText numberOfLines={2} style={[styles.exampleText, { color: colors.text }]}>
+                  {example}
+                </ThemedText>
+              </PressableView>
+            ))}
+          </View>
         </View>
       ) : null}
 
-      <View style={{ flexDirection: 'row', gap: theme.spacing.sm }}>
+      <View style={styles.actions}>
         {failure.canRetry ? (
-          <PressableView
-            accessibilityRole="button"
+          <Button
+            label="Try again"
+            icon="refresh"
+            height={44}
+            loading={isRetrying}
             onPress={onRetry}
-            disabled={isRetrying}
-            style={{ flex: 1, opacity: isRetrying ? 0.7 : 1 }}
-            pressedStyle={{ opacity: 0.9 }}>
-            <View
-              style={{
-                height: 40,
-                borderRadius: 20,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                backgroundColor: theme.colors.accent,
-              }}>
-              {isRetrying ? (
-                <ActivityIndicator size="small" color={theme.colors.onAccent} />
-              ) : (
-                <>
-                  <MaterialCommunityIcons name="refresh" size={15} color={theme.colors.onAccent} />
-                  <ThemedText style={{ fontSize: 13, fontWeight: '700', color: theme.colors.onAccent }}>
-                    Try again
-                  </ThemedText>
-                </>
-              )}
-            </View>
-          </PressableView>
+            style={styles.action}
+          />
         ) : null}
-        <PressableView
-          accessibilityRole="button"
+        <Button
+          label="Add manually"
+          variant="sunk"
+          height={44}
           onPress={onAddManually}
-          style={{ flex: 1 }}
-          pressedStyle={{ opacity: 0.8 }}>
-          <View
-            style={{
-              height: 40,
-              borderRadius: 20,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              borderWidth: 1,
-              borderColor: theme.colors.border,
-              backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#FFFFFF',
-            }}>
-            <MaterialCommunityIcons name="pencil-outline" size={15} color={theme.colors.text} />
-            <ThemedText style={{ fontSize: 13, fontWeight: '700', color: theme.colors.text }}>
-              Add manually
-            </ThemedText>
-          </View>
-        </PressableView>
+          style={styles.action}
+        />
       </View>
     </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  card: {
+    padding: 14,
+    borderRadius: 24,
+    borderWidth: 1,
+  },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  tile: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+  },
+  message: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  // Out to the card's corner: the × is a 44dp target with an 18dp mark.
+  close: {
+    width: 44,
+    height: 44,
+    marginTop: -6,
+    marginRight: -8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  well: {
+    marginTop: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+  },
+  section: {
+    marginTop: 12,
+  },
+  eyebrow: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  wellLabel: {
+    marginBottom: 4,
+  },
+  examplesLabel: {
+    marginBottom: 8,
+  },
+  heard: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  examples: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  example: {
+    maxWidth: '100%',
+    minHeight: 44,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    justifyContent: 'center',
+  },
+  exampleText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 14,
+  },
+  // 46 tall, as drawn: between two of the shared button's own heights.
+  action: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    paddingLeft: 18,
+    paddingRight: 18,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+});

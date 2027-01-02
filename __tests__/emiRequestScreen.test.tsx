@@ -293,6 +293,19 @@ describe('the Splits tab’s EMIs strip', () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ planId: 7 }));
   });
 
+  it('draws a lone EMI as its own row under the count, tagged when it needs the reader', async () => {
+    await render(<SplitEMIStrip items={[item({ needsYou: true })]} onOpen={jest.fn()} />);
+    expect(screen.getByText('EMIs · 1')).toBeTruthy();
+    expect(screen.getByText('Rahul pays you')).toBeTruthy();
+    expect(screen.getByText('Phone for mom · EMI 1 of 6 · ₹5,000 · Due 5 Feb')).toBeTruthy();
+    expect(screen.getByText('Needs you')).toBeTruthy();
+    expect(
+      screen.getByLabelText(
+        'EMIs · 1, 1 needs you, Rahul pays you, Phone for mom, EMI 1 of 6 · ₹5,000 · Due 5 Feb'
+      )
+    ).toBeTruthy();
+  });
+
   it('counts how many need the reader', async () => {
     await render(
       <SplitEMIStrip

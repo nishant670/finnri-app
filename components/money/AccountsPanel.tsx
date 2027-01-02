@@ -6,6 +6,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { AccountListSkeleton } from '@/components/accounts/AccountSkeletons';
 import { AccountThumb } from '@/components/accounts/AccountSketch';
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { Button } from '@/components/ui/Button';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { ListRow } from '@/components/ui/ListRow';
@@ -129,6 +130,8 @@ export function AccountsPanel({
   const scrollRef = useRef<ScrollView>(null);
   useScrollToTop(scrollRef);
   const theme = useThemeTokens().colors;
+  // The bottom bar floats over the page: the last row scrolls clear of it.
+  const tabBarSpace = useTabBarSpace();
   const { token } = useAuthStore();
 
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -345,7 +348,7 @@ export function AccountsPanel({
       <ScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.content}>
+        contentContainerStyle={[styles.content, { paddingBottom: tabBarSpace }]}>
         {error && (
           <ErrorBanner
             message={error}
@@ -502,7 +505,6 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingTop: 10,
-    paddingBottom: 40,
   },
   gutter: {
     marginHorizontal: SCREEN_GUTTER,
